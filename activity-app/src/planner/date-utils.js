@@ -1,3 +1,5 @@
+import {meetingTimeLabel} from '../../../src/meeting-time.js';
+
 /**
  * Calendar-date helpers for Bardo Planner.
  *
@@ -48,4 +50,10 @@ export function parseLocalDateIso(iso) {
 
 export function isValidLocalDateIso(iso) {
   return parseLocalDateIso(iso) !== null;
+}
+
+/** Origin, current space and viewer. Shared zones appear only once. */
+export function displayMeetingTime(meeting, options = {}) {
+  const spaceZone = typeof window !== 'undefined' ? window.__bardoChannelContext?.timeZone : undefined;
+  return meetingTimeLabel(meeting, {...options, spaceZone});
 }

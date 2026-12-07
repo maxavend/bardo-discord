@@ -74,10 +74,10 @@ Un solo sistema, con los tokens de `styles.source.css`:
 
 | Qué pasa | Movimiento | Duración y curva |
 | --- | --- | --- |
-| Cambiar de módulo o de vista (Hub, enlaces, pestañas internas) | La vista que entra aparece con fundido y sube 8 px. Sin animación de salida. | `--duration-fast` (250 ms), `--ease-smooth-out` |
+| Cambiar de módulo o de vista (Hub, enlaces, pestañas internas) | El contenido entra ya legible con un fundido corto. En Inicio y la biblioteca, el contenido sube 8 px. Las barras fijas conservan su posición. | Fundido de 150 ms y desplazamiento de 250 ms, `--ease-smooth-out` |
 | Pestaña activa del Hub (escritorio y móvil) | El fondo se desliza a la pestaña nueva. | `--duration-medium` (350 ms), `--ease-bounce` |
 | Paneles de pestañas (Ajustes) | Fundido corto con 4 px. | `--duration-quick` (150 ms) |
-| Diálogos, menús y popovers | Fundido + escala desde 95 %. Los popovers nunca abren hacia el costado. | 100 ms (componentes shadcn) |
+| Diálogos y popovers | Fundido en su posición final. Las áreas táctiles mantienen su tamaño durante la entrada y la salida. | 100 ms |
 | Hojas inferiores en móvil | Suben desde abajo, sin zoom. | 200 ms |
 | Hover y estados | Color, fondo y borde. | `--duration-quick` |
 

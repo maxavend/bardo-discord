@@ -44,6 +44,17 @@ El cliente solicita OAuth `identify`. El servidor consulta permisos mediante el 
 
 Para probar permisos, prepara dos cuentas y dos canales: uno compartido y otro restringido. Incluye un hilo privado al que solo una cuenta pertenezca. La caché normal de permisos dura hasta 60 segundos; el inicio de sesión vuelve a comprobar acceso. En un entorno de prueba puede usarse `DISCORD_PERMISSION_CACHE_TTL_MS=0` para verificar cambios inmediatos.
 
+### Aceptación de historial y zonas horarias en la versión candidata
+
+Los listados paginados y la apertura por enlace actualizan el permiso del canal. Con la pestaña visible y conectada, Bardo también comprueba el permiso cada 60 segundos, al regresar a la pestaña y al recuperar la conexión. La comprobación consulta el permiso vigente sin descargar el contenido del canal. Una denegación debe retirar la vista y conservar el trabajo pendiente de esa cuenta.
+
+1. En dos perfiles del navegador, entrar al mismo canal de ensayo con las cuentas A y B. Comprobar el canal y el nombre de la cuenta en cada perfil. Abrir un documento y una reunión desde sus enlaces. El canal restringido y el hilo privado deben respetar los permisos de cada cuenta.
+2. Anotar el estado inicial de «Ver canal» de B. Dejar en B una edición de ensayo pendiente en Documentos y otra en Reuniones. Retirar a B el permiso del canal y recuperar la conexión. Comprobar que el contenido desaparece también de un lector en reposo, de la búsqueda, de la agenda, al abrir un enlace y al volver con Atrás. Mientras B está bloqueada, guardar con A un cambio en otro documento y en otra reunión. Restituir el permiso original de B y reabrir el canal. Desde A, volver a abrir los originales y verificar que se guardaron las dos ediciones de B y se conservaron las dos de A.
+3. En un espacio con al menos 151 documentos y 26 reuniones, buscar uno de los más antiguos, abrirlo y repetir desde Archivados. Entre dos páginas, añadir dos elementos nuevos desde el otro perfil. La página siguiente debe continuar después de la última fila vista. Al iniciar una búsqueda nueva deben aparecer también las altas.
+4. Programar en la versión de ensayo una reunión para el 10 de julio de 2027 a las 22:30 en Santiago. Comparar el instante y la fecha local que muestran Inicio, la agenda y el aviso en perfiles con zonas Santiago y Madrid. Cambiar la zona predeterminada del espacio y volver a abrir la reunión. Debe conservar su instante. Abrir después una reunión anterior a la migración y confirmar su zona desde la agenda.
+
+Las pruebas automatizadas reproducen el cambio de permisos con dos cuentas simuladas. La aceptación en Discord requiere completar el recorrido con dos cuentas reales. [Pruebas de permisos e historial](test/web-history-permissions.test.js) · [Migración de zonas horarias](migrations/0022_meeting_time_zones.sql) · [Migración del historial](migrations/0023_planner_history.sql).
+
 ## Cinco recorridos de aceptación
 
 ### 1. Inicio y navegación

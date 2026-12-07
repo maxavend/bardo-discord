@@ -237,6 +237,39 @@ test('documentos nuevos que nunca llegaron al servidor reaparecen tras recargar 
   assert.equal(online.calls[0].method, 'POST');
 });
 
+test('recargar sin red conserva el texto y el archivo pendientes aunque la biblioteca local ya los muestre', async () => {
+  const storage = memoryStorage();
+  const original = serverDoc('d1', 'Texto confirmado', {updatedAt: 'u-base'});
+  const draft = {...serverDocToLocal(original), body: '<p>Texto pendiente</p>', archived: true};
+  const offline = () => { throw new HttpError(0); };
+  const first = createDocsSync({request: offline, storage, ...manualTimers()});
+  first.registerRemote([original]);
+  first.track({docs: [draft]});
+  await first.flush();
+
+  let connected = false;
+  const server = fakeServer(call => {
+    if (!connected) return offline();
+    if (call.method === 'GET') return {document: original};
+    return {document: {...original, ...call.body, updatedAt: 'u-confirmada'}};
+  });
+  const next = createDocsSync({request: server.request, storage, ...manualTimers()});
+  next.registerCached([draft]);
+  next.loadPending();
+  assert.equal(next.flushKeepalive(), 0);
+  await next.flush();
+  assert.equal(next.stateFor('d1').state, 'offline');
+  assert.equal(JSON.parse(storage.getItem(DOCS_PENDING_KEY)).entries.d1.doc.body, draft.body);
+
+  connected = true;
+  await next.retryNow();
+  assert.deepEqual(server.calls.map(call => call.method), ['GET', 'GET', 'PATCH', 'DELETE']);
+  assert.equal(server.calls[2].body.baseUpdatedAt, original.updatedAt);
+  assert.match(server.calls[2].body.markdown, /Texto pendiente/);
+  assert.equal(next.stateFor('d1').state, 'saved');
+  assert.deepEqual(JSON.parse(storage.getItem(DOCS_PENDING_KEY)).entries, {});
+});
+
 test('archivados cargados del servidor no se reenvían como nuevos (F5); archivar y restaurar usan los endpoints (F7)', async () => {
   const server = fakeServer(() => ({ok: true}));
   const sync = createDocsSync({request: server.request});
@@ -279,7 +312,7 @@ test('tras restaurar, la siguiente edición usa el updatedAt nuevo del servidor 
   assert.equal(sync.stateFor('a1').state, 'saved');
 });
 
-test('POST con id existente (409 exists) con la misma base continúa con PATCH en vez de duplicar', async () => {
+test('POST con id existente (409 exists) de una creación sin respuesta continúa con PATCH en vez de duplicar', async () => {
   const existing = serverDoc('d1', 'servidor', {updatedAt: 'u-base'});
   const server = fakeServer((call, n) => {
     if (n === 1) throw new HttpError(409, {error: 'exists', document: existing});
@@ -287,7 +320,7 @@ test('POST con id existente (409 exists) con la misma base continúa con PATCH e
   });
   const storage = memoryStorage();
   storage.setItem(DOCS_PENDING_KEY, JSON.stringify({version: 1, entries: {
-    d1: {doc: {id: 'd1', title: 'Doc', description: '', body: '<p>local</p>'}, baseUpdatedAt: 'u-base', version: 1},
+    d1: {doc: {id: 'd1', title: 'Doc', description: '', body: '<p>local</p>'}, baseUpdatedAt: null, version: 1},
   }}));
   const sync = createDocsSync({request: server.request, storage});
   sync.loadPending();
@@ -399,6 +432,33 @@ test('arranque sin conexión: la copia local se registra como estado conocido y 
   assert.equal(server.calls[0].body.baseUpdatedAt, 'u-1');
 });
 
+test('la lista recuperada retira solo copias no confirmadas, conservando pendientes y aperturas individuales', async () => {
+  const storage = memoryStorage();
+  const items = ['revocado', 'vigente', 'individual', 'pendiente'].map(id => serverDoc(id, id));
+  const locals = items.map(item => serverDocToLocal(item));
+  const pending = {...locals[3], body: '<p>Edición pendiente</p>'};
+  storage.setItem(DOCS_PENDING_KEY, JSON.stringify({version: 1, entries: {pendiente: {
+    doc: pending, baseUpdatedAt: pending.serverUpdatedAt, version: 1,
+  }}}));
+  const engine = createDocsSync({request: () => assert.fail('La reconciliación es local'), storage});
+  engine.registerCached(locals);
+  engine.loadPending();
+  engine.registerRemote([items[2]]);
+
+  const event = engine.refreshLibrary([items[1]]);
+  assert.deepEqual(event.removedIds, ['revocado']);
+  assert.deepEqual(event.docs.map(doc => doc.id), ['vigente']);
+  assert.equal(engine.remote.has('revocado'), false);
+  assert.equal(engine.remote.has('individual'), true);
+  assert.equal(engine.pending.get('pendiente').doc.body, pending.body);
+});
+
+test('una respuesta incompleta no sustituye la biblioteca por una lista vacía', async () => {
+  const response = await fetchDocsLibrary({attempts: 1, fetchImpl: async () => Response.json({})});
+  assert.equal(response.ok, false);
+  assert.equal(response.error.status, 503);
+});
+
 test('flushKeepalive envía de inmediato con keepalive aunque haya una petición normal en curso (#4)', async () => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
@@ -486,9 +546,9 @@ test('POST cuya respuesta se perdió: el reintento con 409 exists adopta la vers
   assert.equal(sync.stateFor('local-n').state, 'saved');
 });
 
-test('PATCH 403 recrea el trabajo como documento nuevo una sola vez (#8)', async () => {
+test('al pasar de edición a solo lectura conserva el trabajo como copia una sola vez', async () => {
   const server = fakeServer(call => {
-    if (call.method === 'PATCH') throw new HttpError(403, {error: 'forbidden'});
+    if (call.method === 'PATCH') throw new HttpError(403, {error: 'read_only'});
     return {document: {...call.body, updatedAt: 'u-new'}};
   });
   const remoteEvents = [];
@@ -514,7 +574,7 @@ test('PATCH 403 recrea el trabajo como documento nuevo una sola vez (#8)', async
   assert.equal(server.calls.filter(c => c.method === 'PATCH').length, 1);
 
   // Si la copia recreada también recibe 403, no se encadenan más copias.
-  const deny = fakeServer(() => { throw new HttpError(403, {error: 'forbidden'}); });
+  const deny = fakeServer(() => { throw new HttpError(403, {error: 'read_only'}); });
   const events2 = [];
   const sync2 = createDocsSync({request: deny.request, onRemote: e => events2.push(e)});
   sync2.registerRemote([item]);
@@ -522,4 +582,47 @@ test('PATCH 403 recrea el trabajo como documento nuevo una sola vez (#8)', async
   await sync2.flush();
   assert.equal(events2.filter(e => e.type === 'recreated').length, 1);
   assert.equal(deny.calls.length, 2, 'un PATCH y un POST, sin bucles');
+});
+
+test('una edición pendiente de un documento fuera de la primera página recupera su versión antes de escribir', async () => {
+  const storage = memoryStorage();
+  const original = serverDoc('antiguo', 'Versión inicial', {updatedAt: 'u-base'});
+  const first = createDocsSync({request: fakeServer(() => {throw new HttpError(503);}).request, storage, ...manualTimers()});
+  first.registerRemote([original]);
+  first.track({docs: [{...serverDocToLocal(original), body: '<p>Edición sin red</p>'}]});
+  await first.flush();
+
+  const online = fakeServer(call => call.method === 'GET'
+    ? {document: original}
+    : {document: {...original, ...call.body, updatedAt: 'u-nuevo'}});
+  const second = createDocsSync({request: online.request, storage, ...manualTimers()});
+  second.loadPending();
+  const [pending] = second.overlayPending([]);
+  assert.match(pending.body, /Edición sin red/);
+  assert.equal(second.flushKeepalive(), 0);
+  await second.flush();
+  assert.deepEqual(online.calls.map(call => call.method), ['GET', 'PATCH']);
+  assert.equal(online.calls[1].body.baseUpdatedAt, 'u-base');
+  assert.equal(second.pending.size, 0);
+});
+
+test('al perder acceso mantiene el cambio en la cola sin crear una copia visible; al recuperar permiso lo envía', async () => {
+  let allowed = false;
+  const server = fakeServer(call => {
+    if (!allowed) throw new HttpError(403, {error: 'forbidden'});
+    return {document: {...call.body, updatedAt: 'u-nuevo'}};
+  });
+  const original = serverDoc('personal-revocado', 'Propósito original', {updatedAt: 'u-base'});
+  const sync = createDocsSync({request: server.request, storage: memoryStorage(), ...manualTimers()});
+  sync.registerRemote([original]);
+  sync.track({docs: [{...serverDocToLocal(original), body: '<p>Trabajo pendiente</p>'}]});
+  await sync.flush();
+  assert.match(sync.pending.get(original.id).doc.body, /Trabajo pendiente/);
+  assert.equal(sync.pending.get(original.id).failed, 403);
+  assert.deepEqual(server.calls.map(call => call.method), ['PATCH']);
+  allowed = true;
+  sync.retryAuthorized(original.id);
+  await sync.flush();
+  assert.deepEqual(server.calls.map(call => call.method), ['PATCH', 'PATCH']);
+  assert.equal(sync.pending.size, 0);
 });

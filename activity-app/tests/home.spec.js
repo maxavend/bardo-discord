@@ -4,8 +4,11 @@ import {collectRuntimeErrors, makeDoc, seedDocs, horizontalOverflow, contrastAga
 test('Inicio conecta módulos, documentos recientes y borrador sin perder el historial', async ({page}) => {
   const errors = collectRuntimeErrors(page);
   const doc = makeDoc({title: 'Decisiones del equipo', body: '<p>Acuerdo conservado</p>'});
-  await seedDocs(page, [doc], {hash: '#home'});
-  await page.evaluate(() => localStorage.setItem('bardo.docs.heroui.draft.v1', JSON.stringify({title: 'Pendiente de publicar', body: '<p>Borrador conservado</p>'})));
+  await seedDocs(page, [doc], {
+    hash: '#home',
+    draft: {title: 'Pendiente de publicar', body: '<p>Borrador conservado</p>'},
+  });
+  await expect(page.getByRole('link', {name: /Pendiente de publicar/})).toBeVisible();
   await page.reload();
   await expect(page.locator('#home-title')).toBeVisible();
   await page.getByRole('link', {name: /Decisiones del equipo/}).click();
@@ -71,6 +74,40 @@ test('Inicio respeta reduced motion y el zoom por aumento de texto', async ({pag
   await expect(page.getByRole('link', {name: 'Abrir Reuniones', exact: true})).toBeFocused();
   const hasMotion = await page.evaluate(() => document.getAnimations().some(animation => animation.playState === 'running' && animation.effect?.getComputedTiming().duration > 1));
   expect(hasMotion).toBe(false);
+});
+
+test('Inicio agrupa tareas y referencias según el ancho y admite gestos de zoom', async ({page}) => {
+  await seedDocs(page, [makeDoc({title: 'Acta del canal'})], {hash: '#home'});
+  const tasks = await page.getByRole('region', {name: 'Tareas abiertas'}).boundingBox();
+  const docs = await page.getByRole('region', {name: 'Documentos recientes'}).boundingBox();
+  if (page.viewportSize().width >= 1024) {
+    expect(docs.x).toBeGreaterThanOrEqual(tasks.x + tasks.width);
+  } else {
+    expect(docs.y).toBeGreaterThanOrEqual(tasks.y + tasks.height);
+  }
+  await expect(page.locator('body')).toHaveCSS('touch-action', /auto|pinch-zoom/);
+  await expect(page.locator('meta[name="viewport"]')).not.toHaveAttribute('content', /user-scalable=no|maximum-scale=1/);
+});
+
+test('al tabular por Inicio la barra móvil deja visible el enlace enfocado', async ({page, isMobile}) => {
+  test.skip(!isMobile, 'La barra inferior pertenece a la navegación móvil.');
+  const docs = Array.from({length: 5}, (_, index) => makeDoc({title: `Documento de la reunión del equipo ${index + 1}`}));
+  await seedDocs(page, docs, {hash: '#home'});
+  const first = page.getByRole('button', {name: 'Nuevo documento del canal'});
+  await first.focus();
+  const links = await page.locator('.home-overview a').count();
+  for (let step = 0; step < links + 3; step += 1) {
+    await page.keyboard.press('Tab');
+    const obscured = await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const link = document.activeElement;
+      if (!link?.closest('.home-overview')) return false;
+      const box = link.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return Boolean(hit?.closest('.module-hub-bar'));
+    });
+    expect(obscured).toBe(false);
+  }
 });
 
 test('una URL dañada recupera Inicio sin bloquear la aplicación', async ({page}) => {

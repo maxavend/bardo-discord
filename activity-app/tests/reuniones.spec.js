@@ -111,10 +111,11 @@ test('hora de inicio, término y facilitador se guardan y sobreviven a recargar'
   await expect(hosts).toContainText('Paula Molina, Anderson');
 
   await page.getByRole('button', {name: 'Listo'}).click();
-  await expect(page.getByText('16:00 – 17:30')).toBeVisible();
+  const rangeWithZone = page.getByText(/16:00–17:30 \S+/);
+  await expect(rangeWithZone).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText('16:00 – 17:30')).toBeVisible();
+  await expect(rangeWithZone).toBeVisible();
   await expect(page.getByText('Paula Molina').first()).toBeVisible();
   expect(errors).toEqual([]);
 });

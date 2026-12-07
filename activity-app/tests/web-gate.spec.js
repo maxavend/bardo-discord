@@ -50,6 +50,10 @@ async function expectNoHorizontalOverflow(page) {
 
 test('sin sesión pide entrar con Discord y explica el error del login', async ({page}) => {
   await asWebApp(page);
+  const workspaceRequests = [];
+  page.on('request', request => {
+    if (/\/assets\/(?:App|BardoEditor|PlannerModule|KanbanModule)\./.test(request.url())) workspaceRequests.push(request.url());
+  });
   await page.route('**/api/web/session', route => json(route, 200, {user: null}));
   await page.goto('/?auth_error=cancelled');
 
@@ -59,6 +63,7 @@ test('sin sesión pide entrar con Discord y explica el error del login', async (
   const signIn = page.getByRole('button', {name: 'Continuar con Discord'});
   await expect(signIn).toHaveAttribute('href', /^\/auth\/discord\?return_to=/);
   await expectNoHorizontalOverflow(page);
+  expect(workspaceRequests).toEqual([]);
 });
 
 test('la raíz mantiene el home aunque haya un canal reciente y permite retomarlo', async ({page}) => {
@@ -178,7 +183,8 @@ test('al recorrer 28 canales conserva el regreso y la búsqueda visibles sin sol
   }));
   await withAccount(page, [{...STUDIO, channels}]);
   await page.goto('/?server=200');
-  await page.getByRole('button', {name: 'canal-27', exact: true}).scrollIntoViewIfNeeded();
+  const listedChannels = page.getByRole('region', {name: /^Canales sin contenido/});
+  await listedChannels.getByRole('button', {name: 'canal-27', exact: true}).scrollIntoViewIfNeeded();
 
   const back = page.getByRole('link', {name: 'Mis servidores', exact: true});
   const search = page.getByRole('searchbox', {name: 'Buscar canal', exact: true});
@@ -202,12 +208,12 @@ test('al recorrer 28 canales conserva el regreso y la búsqueda visibles sin sol
   await expect(page.getByRole('heading', {name: 'Mis servidores', exact: true})).toBeVisible();
 });
 
-test('abre el espacio del canal, conserva el tema elegido y vuelve a Mis servidores', async ({page}) => {
+async function withChannel(page) {
   await withAccount(page);
   await page.route('**/api/web/channel-session', route => json(route, 200, {
     bardo_token: 'test-web-token', guild_id: '200', channel_id: '300', user: USER,
   }));
-  await page.route('**/api/docs', route => json(route, 200, {documents: [], contextDocumentId: null}));
+  await page.route(url => url.pathname === '/api/docs', route => json(route, 200, {documents: [], contextDocumentId: null, nextCursor: null, counts: {active: 0, archived: 0}}));
   await page.route('**/api/discord/channel-context', route => json(route, 200, {
     guildId: '200', channelId: '300', guildName: 'Estudio Bardo', channelName: 'canal-0',
     members: [], roles: [], timeZone: 'America/Santiago', timeZoneSource: 'server',
@@ -217,6 +223,11 @@ test('abre el espacio del canal, conserva el tema elegido y vuelve a Mis servido
     board: {id: 'board-300', rev: 1, guildId: '200', channelId: '300', columns: [{id: 'todo', name: 'Por hacer', isDone: false}], tags: [], projects: []},
     cards: [], full: true, capabilities: {},
   }));
+  await page.route('**/api/settings/personal', route => json(route, 200, {personal: {theme: 'dark'}}));
+}
+
+test('abre el espacio del canal, conserva el tema elegido y vuelve a Mis servidores', async ({page}) => {
+  await withChannel(page);
   const themes = [];
   await page.route('**/api/settings/personal', route => {
     if (route.request().method() === 'PATCH') themes.push(route.request().postDataJSON().theme);
@@ -385,6 +396,91 @@ test('si caduca la sesión al abrir un canal ofrece login conservando el destino
   await expect(page.getByRole('heading', {name: 'Entra a Bardo'})).toBeVisible();
   const href = await page.getByRole('button', {name: 'Continuar con Discord'}).getAttribute('href');
   expect(new URL(href, 'https://bardo.example').searchParams.get('return_to')).toBe('/?guild=200&channel=300');
+});
+
+test('una caída temporal conserva el enlace al documento para el reintento', async ({page}) => {
+  await withAccount(page);
+  const target = '/?guild=200&channel=300&document=doc-prueba';
+  let calls = 0;
+  await page.route('**/api/web/channel-session', route => ++calls === 1
+    ? json(route, 503, {message: 'Discord está ocupado.'})
+    : json(route, 401, {error: 'unauthorized'}));
+  await page.goto(target);
+  await expect(page.getByRole('alert')).toContainText('Discord está ocupado.');
+  await expect(page.getByRole('link', {name: 'Elegir otro canal'})).toHaveAttribute('href', '/');
+  await page.getByRole('button', {name: 'Intentar de nuevo'}).click();
+  const signIn = page.getByRole('button', {name: 'Continuar con Discord'});
+  await expect(signIn).toBeVisible();
+  const href = await signIn.getAttribute('href');
+  expect(new URL(href, 'https://bardo.test').searchParams.get('return_to')).toBe(target);
+  expect(calls).toBe(2);
+});
+
+test('Ajustes recupera los datos en el mismo diálogo y respeta las preferencias de la cuenta', async ({page}) => {
+  await withChannel(page);
+  const snapshot = {
+    personal: {taskDmNotices: false}, space: {name: 'Equipo Producto'}, server: {},
+    effective: {timeZone: 'UTC', sources: {timeZone: 'server'}}, defaults: {timeZone: 'UTC'},
+    permissions: {canEditSpace: true, canEditServer: false},
+  };
+  let calls = 0;
+  await page.route('**/api/settings', route => ++calls === 1
+    ? json(route, 503, {message: 'Discord está ocupado.'})
+    : json(route, 200, snapshot));
+  await page.goto('/?guild=200&channel=300');
+  await page.getByRole('button', {name: 'Tu perfil y ajustes, Maxi'}).click();
+  await page.getByRole('menuitem', {name: /Tus preferencias/}).click();
+  const dialog = page.getByRole('dialog', {name: 'Ajustes'});
+  await expect(dialog.getByRole('alert')).toContainText('Discord está ocupado.');
+  await expect(dialog.getByRole('switch')).toHaveCount(0);
+  await dialog.getByRole('button', {name: 'Intentar de nuevo'}).click();
+  const notice = dialog.getByRole('switch', {name: /Mensaje directo/});
+  await expect(notice).toBeVisible();
+  await expect(notice).not.toBeChecked();
+  await dialog.getByRole('tab', {name: 'Espacio'}).click();
+  await expect(dialog.getByLabel('Nombre del espacio')).toHaveValue('Equipo Producto');
+  await dialog.getByRole('tab', {name: 'Servidor'}).click();
+  await expect(dialog.getByRole('switch').first()).toBeDisabled();
+  await expectNoHorizontalOverflow(page);
+});
+
+test('una sesión vencida en Conexiones de IA permite volver a entrar', async ({page}) => {
+  await withAccount(page);
+  await page.route('**/api/web/connections', route => json(route, 401, {error: 'sign_in_required'}));
+  await page.goto('/?server=200');
+  await page.getByRole('button', {name: 'Tu perfil y ajustes, Maxi'}).click();
+  await page.getByRole('menuitem', {name: 'Conexiones de IA'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Conexiones de IA'});
+  await expect(dialog.getByRole('alert')).toContainText('Tu sesión venció');
+  const href = await dialog.getByRole('button', {name: 'Entrar con Discord'}).getAttribute('href');
+  expect(new URL(href, 'https://bardo.test').searchParams.get('return_to')).toBe('/?server=200');
+});
+
+test('Conexiones de IA conserva la fila hasta confirmar la revocación de ese acceso', async ({page}) => {
+  await withAccount(page);
+  await page.route('**/api/web/connections', route => json(route, 200, {connections: [
+    {id: 'grant-a', clientName: 'Asistente', scopes: ['bardo:read']},
+  ]}));
+  let calls = 0;
+  await page.route('**/api/web/connections/grant-a', route => {
+    calls += 1;
+    if (calls === 1) return json(route, 403, {error: 'cross_origin'});
+    if (calls === 2) return json(route, 404, {error: 'web_disabled', message: 'El acceso web no está activo.'});
+    return json(route, 404, {error: 'not_found', message: 'Esta conexión ya no existe.'});
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Tu perfil y ajustes, Maxi'}).click();
+  await page.getByRole('menuitem', {name: 'Conexiones de IA'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Conexiones de IA'});
+  const revoke = dialog.getByRole('button', {name: 'Revocar Asistente'});
+  await revoke.click();
+  await expect(dialog.getByRole('status')).toContainText('no pudo verificar');
+  await revoke.click();
+  await expect(dialog.getByRole('status')).toContainText('no está activo');
+  await revoke.click();
+  await expect(dialog.getByRole('status')).toContainText('Se revocó esta conexión');
+  await expect(revoke).toHaveCount(0);
+  await expect(dialog).toContainText('ninguna herramienta');
 });
 
 test('un fallo al cerrar sesión informa que sigue abierta y permite reintentar', async ({page}) => {
@@ -618,24 +714,237 @@ test('al cambiar de servidor una respuesta anterior no mezcla el contenido ni bl
   await expectNoHorizontalOverflow(page);
 });
 
-test('si algo falla al dibujar muestra cómo recuperarse en vez de una pantalla vacía', async ({page}) => {
-  await asWebApp(page);
-  await page.route('**/api/web/session', route => json(route, 200, {user: USER}));
-  // Un servidor sin lista de canales rompe el dibujo del inicio.
-  await page.route('**/api/web/channels', route => json(route, 200, {guilds: [{id: '200', name: 'Estudio', icon: null}], truncated: false}));
+test('si la lista llega incompleta permite recuperarla dentro del selector', async ({page}) => {
+  await withAccount(page);
+  const incomplete = {id: '201', name: 'Estudio sin canales en la respuesta'};
+  let calls = 0;
+  await page.route('**/api/web/channels', route => json(route, 200, {
+    guilds: ++calls === 1 ? [incomplete] : [STUDIO, incomplete],
+  }));
   await page.goto('/');
 
-  await expect(page.getByRole('heading', {name: 'No pudimos abrir tu espacio'})).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Volver a cargar'})).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('incompleta');
+  await page.getByRole('button', {name: 'Intentar de nuevo'}).click();
+  await expect(page.getByRole('link', {name: /Estudio Bardo/})).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('servidores');
+});
+
+test('Inicio recupera Tareas desde su sección tras un corte sin recargar el espacio', async ({page}) => {
+  await withChannel(page);
+  let attempts = 0;
+  await page.route('**/api/kanban/board?capabilities=1', route => {
+    attempts += 1;
+    return attempts === 1 ? json(route, 503, {}) : route.fallback();
+  });
+  await page.goto('/?guild=200&channel=300#home');
+  const tasks = page.getByRole('region', {name: 'Tus tareas'});
+  await expect(tasks.getByRole('status')).toContainText('No pudimos cargar las tareas');
+  await expect(tasks.getByText('Cargando tareas…')).toHaveCount(0);
+  await tasks.getByRole('button', {name: 'Reintentar'}).click();
+  await expect(tasks.getByText(/Todavía no hay tareas/)).toBeVisible();
+  await expect(page).toHaveTitle('Inicio · Bardo');
+  expect(attempts).toBe(2);
+});
+
+test('al volver a Inicio aparecen las asignaciones nuevas y se retiran si cambia el acceso', async ({page}) => {
+  await withChannel(page);
+  const meeting = agendaFixture('canal-privado', 'Plan del canal privado');
+  await page.route('**/api/planner/sessions', route => json(route, 200, {sessions: [meeting]}));
+  let access = true;
+  await page.route('**/api/kanban/board?since=*', route => access ? json(route, 200, {
+    board: {id: 'board-300', rev: 2, columns: [{id: 'todo', name: 'Por hacer', isDone: false}], tags: [], projects: []},
+    full: false, cards: [{id: 'encargo', number: 1, title: 'Revisar el acta', columnId: 'todo', assignee: {id: USER.id}, rev: 2}],
+  }) : json(route, 403, {error: 'forbidden'}));
+  await page.goto('/?guild=200&channel=300#home');
+  await expect(page.getByText(/Todavía no hay tareas/)).toBeVisible();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const card = page.getByRole('link', {name: /Revisar el acta/});
+  await expect(card).toBeVisible();
+  await expect(page.getByRole('link', {name: /Plan del canal privado/})).toBeVisible();
+  access = false;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByText('Ya no tienes acceso a este canal de Discord.')).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('link', {name: /Plan del canal privado/})).toHaveCount(0);
 });
 
 test('si falta un archivo de una versión anterior recarga una sola vez y luego avisa', async ({page}) => {
   await withAccount(page);
-  let loads = 0;
-  page.on('load', () => { loads += 1; });
-  await page.route(/\/assets\/WebGate[.-][^/]+\.js$/, route => route.fulfill({status: 404, body: ''}));
-  await page.goto('/');
+  let navigations = 0;
+  let checks = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname !== '/') return;
+    if (request.isNavigationRequest()) navigations++;
+    if (request.resourceType() === 'fetch') checks++;
+  });
+  let first = true;
+  await page.route(/\/assets\/WebGate[.-][^/]+\.js$/, async route => {
+    if (first) {
+      first = false;
+      // El HTML de la pestaña abierta apunta al build anterior; el servidor
+      // ya entrega el entrypoint vigente al comprobarlo y al recargar.
+      await page.locator('script[type="module"][src*="/assets/index"]').evaluate(script => {
+        script.setAttribute('src', '/assets/index.previous-build.js');
+      });
+    }
+    await route.fulfill({status: 404, body: ''});
+  });
+  await page.goto('/', {waitUntil: 'commit'});
 
-  await expect(page.getByText(/No pudimos descargar una parte de Bardo.*WebGate[.-]/)).toBeVisible();
-  expect(loads).toBeLessThanOrEqual(2);
+  await expect.poll(() => navigations).toBe(2);
+  await expect(page.getByText(/No pudimos descargar una parte de Bardo/)).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Volver a cargar'})).toBeVisible();
+  expect(checks).toBe(1);
+  expect(navigations).toBe(2);
+});
+
+test('Reuniones conserva el cursor al reintentar, enfoca la página añadida y resuelve un enlace fuera del historial cargado', async ({page}) => {
+  await withChannel(page);
+  const meeting = (id, title) => ({
+    id, title, guildId: '200', channelId: '300', status: 'scheduled', date: '2026-02-10', startTime: '10:00',
+    targetDuration: 30, hostName: 'Ana', blocks: [], updatedAt: '2026-02-01T10:00:00.000Z',
+  });
+  const latest = meeting('ultima', 'Reunión reciente');
+  const older = meeting('anterior', 'Reunión anterior');
+  const archived = {...meeting('archivo-26', 'Reunión archivada 26'), status: 'archived'};
+  let attempts = 0;
+  let denied = false;
+  let verifiedRow = false;
+  await page.route(url => url.pathname === '/api/planner/sessions', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    if (cursor === 'segunda') {
+      attempts += 1;
+      return attempts === 1 ? json(route, 503, {}) : json(route, 200, {sessions: [older], nextCursor: null});
+    }
+    return json(route, 200, {sessions: [latest], nextCursor: 'segunda'});
+  });
+  await page.route(url => url.pathname.startsWith('/api/planner/sessions/'), route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/live')) return json(route, 200, {liveState: null});
+    if (url.pathname.endsWith('/archivo-26')) {
+      return denied ? json(route, 403, {}) : json(route, 200, archived);
+    }
+    if (url.pathname.endsWith('/anterior')) {
+      if (url.searchParams.get('fresh') === '1') verifiedRow = true;
+      return json(route, 200, older);
+    }
+    return json(route, 200, latest);
+  });
+  await page.goto('/?guild=200&channel=300#planner');
+  const list = page.getByRole('region', {name: 'Historial de reuniones'});
+  await list.getByRole('button', {name: 'Cargar más reuniones'}).click();
+  await expect(list.getByRole('status')).toContainText('No se pudieron cargar');
+  await expect(list.getByRole('button', {name: 'Abrir la reunión Reunión reciente'})).toBeVisible();
+  await list.getByRole('button', {name: 'Reintentar'}).click();
+  await expect(list.getByRole('button', {name: 'Abrir la reunión Reunión anterior'})).toBeFocused();
+  expect(attempts).toBe(2);
+  await expectNoHorizontalOverflow(page);
+  await list.getByRole('button', {name: 'Abrir la reunión Reunión anterior'}).click();
+  await expect(page.getByRole('heading', {name: older.title})).toBeVisible();
+  expect(verifiedRow).toBe(true);
+  await page.goto('/?guild=200&channel=300&document=planner-session:archivo-26');
+  await expect(page.getByRole('heading', {name: archived.title})).toBeVisible();
+  denied = true;
+  await page.reload();
+  await expect(page.getByText('Ya no tienes acceso a este canal de Discord.')).toBeVisible();
+  await expect(page.getByRole('heading', {name: archived.title})).toHaveCount(0);
+  await expect(page.getByRole('link', {name: 'Elegir otro canal'})).toBeVisible();
+});
+
+function agendaFixture(id, title) {
+  return {id, title, guildId: '200', channelId: '300', status: 'scheduled', date: '2026-03-16', startTime: '11:00',
+    targetDuration: 30, blocks: [], hostName: 'Ana', updatedAt: '2026-03-10T11:00:00Z'};
+}
+
+for (const [tab, status] of [['recap', 403], ['agenda', 401]]) {
+  test(`Reuniones retira el canal tras un ${status} con ${tab} abierto y al volver con Atrás`, async ({page}) => {
+    await withChannel(page);
+    const meeting = agendaFixture('confidencial', 'Agenda reservada del canal');
+    let access = 200;
+    await page.route(url => url.pathname.startsWith('/api/planner/sessions'), route => {
+      const path = new URL(route.request().url()).pathname;
+      if (access !== 200) return json(route, access, {});
+      if (path.endsWith('/sessions')) return json(route, 200, {sessions: [meeting], nextCursor: null});
+      return json(route, 200, path.endsWith('/live') ? {liveState: null} : meeting);
+    });
+    await page.goto('/?guild=200&channel=300#home');
+    await expect(page.getByRole('link', {name: /Agenda reservada del canal/})).toBeVisible();
+    await page.evaluate(() => { location.hash = 'planner-agenda'; });
+    await expect(page.getByRole('heading', {name: meeting.title})).toBeVisible();
+    if (tab === 'recap') {
+      await page.evaluate(() => { location.hash = 'planner-recap'; });
+      await expect(page.getByRole('button', {name: 'Volver a Reuniones'})).toBeVisible();
+    }
+    access = status;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const failure = page.getByText(status === 401 ? 'Tu sesión venció. Vuelve a entrar a Bardo.' : 'Ya no tienes acceso a este canal de Discord.');
+    await expect(failure).toBeVisible();
+    await expect(page.getByText(meeting.title, {exact: true})).toHaveCount(0);
+    await page.goBack();
+    await expect(failure).toBeVisible();
+    await expect(page.getByText(meeting.title, {exact: true})).toHaveCount(0);
+    await expect(page.getByRole('button', {name: status === 401 ? 'Volver a entrar' : 'Reintentar'})).toBeVisible();
+    await page.goto('/?guild=200&channel=300#planner-agenda');
+    await expect(failure).toBeVisible();
+    await expect(page.getByText(meeting.title, {exact: true})).toHaveCount(0);
+    access = 200;
+    await page.getByRole('button', {name: status === 401 ? 'Volver a entrar' : 'Reintentar'}).click();
+    await expect(page.getByRole('heading', {name: meeting.title})).toBeVisible();
+  });
+}
+
+test('Reuniones recupera la agenda tras un 503 de arranque sin adelantar el contenido local', async ({page}) => {
+  await withChannel(page);
+  const meeting = agendaFixture('reintento', 'Agenda para reintentar');
+  let unavailable = false;
+  await page.route(url => url.pathname.startsWith('/api/planner/sessions'), route => {
+    const path = new URL(route.request().url()).pathname;
+    if (unavailable) return json(route, 503, {});
+    if (path.endsWith('/sessions')) return json(route, 200, {sessions: [meeting], nextCursor: null});
+    return json(route, 200, path.endsWith('/live') ? {liveState: null} : meeting);
+  });
+  await page.goto('/?guild=200&channel=300#planner-agenda');
+  await expect(page.getByRole('heading', {name: meeting.title})).toBeVisible();
+  unavailable = true;
+  await page.reload();
+  await expect(page.getByText(/No se pudieron cargar las reuniones/)).toBeVisible();
+  await expect(page.getByText(meeting.title, {exact: true})).toHaveCount(0);
+  unavailable = false;
+  await page.getByRole('button', {name: 'Reintentar'}).click();
+  await expect(page.getByRole('heading', {name: meeting.title})).toBeVisible();
+});
+
+test('Reuniones conserva la edición pendiente de A al abrir B y volver a A desde búsqueda', async ({page}) => {
+  await withChannel(page);
+  const a = agendaFixture('reunion-a', 'Agenda A original');
+  const b = agendaFixture('reunion-b', 'Agenda B');
+  const edits = [];
+  let verifiedA = 0;
+  await page.route(url => url.pathname.startsWith('/api/planner/sessions'), route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === 'PATCH') {
+      edits.push(request.postDataJSON());
+      return json(route, 503, {});
+    }
+    if (url.pathname.endsWith('/sessions')) return json(route, 200, {sessions: url.searchParams.has('q') ? [a] : [a,b], nextCursor: null});
+    if (url.pathname.endsWith('/live')) return json(route, 200, {liveState: null});
+    if (url.pathname.endsWith('/reunion-a') && url.searchParams.has('fresh')) verifiedA++;
+    return json(route, 200, url.pathname.endsWith('/reunion-b') ? b : a);
+  });
+  await page.goto('/?guild=200&channel=300#planner-agenda');
+  await page.getByRole('button', {name: 'Editar reunión', exact: true}).click();
+  await page.getByRole('textbox', {name: 'Nombre de la reunión'}).fill('Título local pendiente');
+  await page.evaluate(() => { location.hash = 'planner-session:reunion-b'; });
+  await expect(page.getByRole('heading', {name: b.title})).toBeVisible();
+  await page.getByRole('button', {name: 'Volver a Reuniones'}).click();
+  const list = page.getByRole('region', {name: 'Historial de reuniones'});
+  await list.getByRole('searchbox').fill('original');
+  const initialCount = verifiedA;
+  await list.getByRole('button', {name: 'Abrir la reunión Agenda A original'}).click();
+  await expect(page.getByRole('heading', {name: 'Título local pendiente'})).toBeVisible();
+  expect(verifiedA).toBeGreaterThan(initialCount);
+  await page.getByRole('button', {name: 'Editar reunión', exact: true}).click();
+  await page.getByRole('textbox', {name: 'Objetivo de la reunión'}).fill('Segunda edición');
+  await expect.poll(() => edits.some(edit => edit.id === a.id && edit.title === 'Título local pendiente' && edit.description === 'Segunda edición')).toBe(true);
 });

@@ -104,6 +104,35 @@ test('la zona horaria detectada solo se guarda si el servidor no tiene una', asy
   assert.equal((await context.json()).timeZone, 'America/Lima');
 });
 
+test('dos cambios simultáneos de campos distintos conservan ambos y la zona detectada', async () => {
+  const k = await settingsEnv(SERVER_MANAGER);
+  await k.settings('/detected-time-zone', {method: 'POST', body: {timeZone: 'America/Lima'}});
+  for (const section of ['server', 'space']) {
+    const results = await Promise.all(['taskDmNotices', 'taskChannelNotices'].map(key =>
+      k.settings(`/${section}`, {method: 'PATCH', body: {[key]: false}})));
+    assert.ok(results.every(result => result.status === 200));
+    const {json} = await k.settings('');
+    assert.equal(json[section].taskDmNotices, false);
+    assert.equal(json[section].taskChannelNotices, false);
+    assert.equal(json.server.timeZoneDetected, true);
+  }
+});
+
+test('un fallo al cambiar los avisos revierte también el nombre enviado en el mismo cambio', async () => {
+  const k = await settingsEnv(CHANNEL_MANAGER);
+  await k.settings('/space', {method: 'PATCH', body: {name: 'Original'}});
+  k.db.sqlite.exec("CREATE TRIGGER unavailable BEFORE INSERT ON channel_settings BEGIN SELECT RAISE(ABORT, 'unavailable'); END");
+  await assert.rejects(k.settings('/space', {method: 'PATCH', body: {name: 'Otro', taskDmNotices: false}}), /unavailable/);
+  assert.equal((await k.settings('')).json.space.name, 'Original');
+});
+
+test('Ajustes aplica su límite de tamaño antes de guardar', async () => {
+  const k = await settingsEnv(MEMBER);
+  const result = await k.settings('/personal', {method: 'PATCH', body: {theme: 'dark', extra: 'á'.repeat(4200)}});
+  assert.equal(result.status, 413);
+  assert.equal((await k.settings('/personal')).json.personal.theme, null);
+});
+
 test('los avisos respetan los ajustes: sin canal, sin MD del espacio y sin MD personales', async () => {
   const k = await settingsEnv(CHANNEL_MANAGER);
   const channelPosts = () => k.discord.sent.filter(call => call.path === `/channels/${CHANNEL}/messages`).length;

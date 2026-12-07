@@ -164,46 +164,83 @@ export async function documentExists(db, documentId) {
   return Boolean(row?.found);
 }
 
-/**
- * Documents shared with one Discord channel. The channel ACL is applied in SQL
- * before LIMIT, so documents of other channels can neither crowd out nor leak
- * into this channel's library. `source_blob` is never selected nor grouped.
- */
-export async function listDocumentsForChannel(
-  db,
-  guildId,
-  channelId,
-  {archived = false, limit = 150, summary = false} = {},
-) {
-  if (!guildId || !channelId) return [];
-  const safeLimit = Math.max(1, Math.min(Number(limit) || 150, 250));
-  const columns = summary ? DOCUMENT_SUMMARY_COLUMNS : DOCUMENT_COLUMNS;
-  const archivedFilter = archived ? 'd.archived_at IS NOT NULL' : 'd.archived_at IS NULL';
-  const order = archived
-    ? "COALESCE(d.archived_at, NULLIF(d.updated_at, ''), d.created_at) DESC"
-    : "COALESCE(NULLIF(d.updated_at, ''), d.created_at) DESC";
-  const result = await db
-    .prepare(
-      `SELECT ${columns},
-              (SELECT GROUP_CONCAT(c.channel_id)
-                 FROM document_channel_access c
-                WHERE c.document_id = d.id AND c.guild_id = ?) AS access_channel_ids
-       FROM documents d
-       WHERE ${archivedFilter}
-         AND EXISTS (
-           SELECT 1 FROM document_channel_access a
-            WHERE a.document_id = d.id AND a.guild_id = ? AND a.channel_id = ?
-         )
-       ORDER BY ${order}
-       LIMIT ?`,
-    )
-    .bind(guildId, guildId, channelId, safeLimit)
-    .all();
+// GLOB works on Unicode code points. SQLite LOWER only folds ASCII: match the
+// accented vowels explicitly and escape wildcard characters typed by the user.
+const searchLetters = {a: 'aAáÁàÀäÄâÂãÃ', e: 'eEéÉèÈëËêÊ', i: 'iIíÍìÌïÏîÎ',
+  o: 'oOóÓòÒöÖôÔõÕ', u: 'uUúÚùÙüÜûÛ', n: 'nNñÑ', c: 'cCçÇ'};
+function wordPattern(word) {
+  const literal = Array.from(word, char => {
+    if (searchLetters[char]) return `[${searchLetters[char]}]`;
+    const upper = char.toUpperCase();
+    if (upper !== char && Array.from(upper).length === 1) return `[${char}${upper}]`;
+    if (char === '[') return '[[]';
+    if (char === '*' || char === '?') return `[${char}]`;
+    return char;
+  }).join('');
+  return `*${literal}*`;
+}
 
-  return (result?.results || []).map(row => ({
+function searchPatterns(query) {
+  const words = query.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().split(/\s+/u);
+  return JSON.stringify(words.map(wordPattern));
+}
+
+function documentAudience({guildId, channelId, userId, space}) {
+  if (space === 'personal') return {
+    from: 'documents d JOIN personal_documents p ON p.document_id = d.id',
+    where: `(p.owner_id = ? OR (d.archived_at IS NULL AND p.link_access != 'none' AND EXISTS (
+      SELECT 1 FROM personal_document_visitors v WHERE v.document_id = d.id AND v.user_id = ?)))`,
+    args: [userId, userId],
+  };
+  return {
+    from: 'document_channel_access a JOIN documents d ON d.id = a.document_id',
+    where: `a.guild_id = ? AND a.channel_id = ? AND NOT EXISTS (
+      SELECT 1 FROM personal_documents p WHERE p.document_id = d.id)`,
+    args: [guildId, channelId],
+  };
+}
+
+export async function countDocumentScope(db, scope) {
+  const {from, where, args} = documentAudience(scope);
+  const row = await db.prepare(`SELECT COUNT(*) FILTER (WHERE d.archived_at IS NULL) AS active,
+    COUNT(*) FILTER (WHERE d.archived_at IS NOT NULL) AS archived FROM ${from} WHERE ${where}`)
+    .bind(...args).first();
+  return {active: Number(row.active), archived: Number(row.archived)};
+}
+
+async function listDocumentScope(db, scope, {archived = false, limit = 150, summary = false, after = null, query = ''} = {}) {
+  const {from, where, args} = documentAudience(scope);
+  const time = archived ? 'd.archived_at' : "COALESCE(NULLIF(d.updated_at, ''), d.created_at)";
+  const filters = [where, archived ? 'd.archived_at IS NOT NULL' : 'd.archived_at IS NULL'];
+  if (after) {
+    filters.push(`(${time}, d.id) < (?, ?)`);
+    args.push(after.time, after.id);
+  }
+  if (query) {
+    filters.push(`NOT EXISTS (SELECT 1 FROM json_each(?) term
+      WHERE (COALESCE(d.title,'') || ' ' || COALESCE(d.description,'') || ' ' || COALESCE(d.original_markdown,'')) NOT GLOB term.value)`);
+    args.push(searchPatterns(query));
+  }
+  const personal = scope.space === 'personal';
+  const metadata = personal
+    ? 'p.owner_id AS personal_owner_id, p.link_access AS personal_link_access'
+    : `(SELECT GROUP_CONCAT(c.channel_id) FROM document_channel_access c
+        WHERE c.document_id = d.id AND c.guild_id = a.guild_id) AS access_channel_ids`;
+  const columns = summary ? DOCUMENT_SUMMARY_COLUMNS : DOCUMENT_COLUMNS;
+  const result = await db.prepare(`SELECT ${columns}, ${metadata} FROM ${from}
+    WHERE ${filters.join(' AND ')} ORDER BY ${time} DESC, d.id DESC LIMIT ?`)
+    .bind(...args, Math.max(1, Math.min(Number(limit) || 150, 251))).all();
+  return result.results.map(row => ({
     ...mapDocumentRow(row),
-    accessChannels: String(row.access_channel_ids || '').split(',').filter(Boolean),
+    ...(personal
+      ? {personal: {ownerId: String(row.personal_owner_id), linkAccess: row.personal_link_access || 'none'}}
+      : {accessChannels: String(row.access_channel_ids || '').split(',').filter(Boolean)}),
   }));
+}
+
+export async function listDocumentsForChannel(db, guildId, channelId, options) {
+  if (!guildId || !channelId) return [];
+  return listDocumentScope(db, {space: 'channel', guildId, channelId}, options);
 }
 
 /**
@@ -475,10 +512,11 @@ export const PERSONAL_LINK_ACCESS = Object.freeze(['none', 'read', 'edit']);
 export async function loadPersonalDocument(db, documentId) {
   if (!documentId) return null;
   const row = await db
-    .prepare('SELECT owner_id, link_access FROM personal_documents WHERE document_id = ?')
+    .prepare(`SELECT p.owner_id, p.link_access, d.archived_at FROM personal_documents p
+      JOIN documents d ON d.id = p.document_id WHERE p.document_id = ?`)
     .bind(documentId)
     .first();
-  return row ? {ownerId: String(row.owner_id), linkAccess: row.link_access || 'none'} : null;
+  return row ? {ownerId: String(row.owner_id), linkAccess: row.link_access || 'none', archived: Boolean(row.archived_at)} : null;
 }
 
 export function insertPersonalDocumentStatement(db, documentId, ownerId, now = new Date().toISOString()) {
@@ -495,36 +533,9 @@ export function insertPersonalDocumentStatement(db, documentId, ownerId, now = n
  * ajenos que abrió por un enlace que sigue activo. Mismo formato que
  * listDocumentsForChannel, más el dueño y el permiso del enlace.
  */
-export async function listPersonalDocuments(db, userId, {archived = false, limit = 150, summary = false} = {}) {
+export async function listPersonalDocuments(db, userId, options) {
   if (!userId) return [];
-  const safeLimit = Math.max(1, Math.min(Number(limit) || 150, 250));
-  const columns = summary ? DOCUMENT_SUMMARY_COLUMNS : DOCUMENT_COLUMNS;
-  const archivedFilter = archived ? 'd.archived_at IS NOT NULL' : 'd.archived_at IS NULL';
-  const order = archived
-    ? "COALESCE(d.archived_at, NULLIF(d.updated_at, ''), d.created_at) DESC"
-    : "COALESCE(NULLIF(d.updated_at, ''), d.created_at) DESC";
-  // El archivo es solo de quien es dueño: un enlace nunca deja ver lo archivado.
-  const audience = archived
-    ? 'p.owner_id = ?'
-    : `(p.owner_id = ? OR (p.link_access != 'none' AND EXISTS (
-         SELECT 1 FROM personal_document_visitors v WHERE v.document_id = d.id AND v.user_id = ?
-       )))`;
-  const result = await db
-    .prepare(
-      `SELECT ${columns}, p.owner_id AS personal_owner_id, p.link_access AS personal_link_access
-       FROM documents d
-       JOIN personal_documents p ON p.document_id = d.id
-       WHERE ${archivedFilter} AND ${audience}
-       ORDER BY ${order}
-       LIMIT ?`,
-    )
-    .bind(...(archived ? [userId] : [userId, userId]), safeLimit)
-    .all();
-
-  return (result?.results || []).map(row => ({
-    ...mapDocumentRow(row),
-    personal: {ownerId: String(row.personal_owner_id), linkAccess: row.personal_link_access || 'none'},
-  }));
+  return listDocumentScope(db, {space: 'personal', userId}, options);
 }
 
 /** Solo quien es dueño cambia el enlace. Devuelve true si se escribió. */
@@ -742,6 +753,8 @@ function mapPlannerSessionRow(row) {
     hostName: row.host_name || null,
     date: row.date,
     startTime: row.start_time,
+    timeZone: row.time_zone || null,
+    scheduledAt: row.scheduled_at || null,
     targetDuration: Number(row.target_duration || 60),
     description: row.description || '',
     mentions: row.mentions || '',
@@ -823,6 +836,8 @@ function plannerSessionBindings(session, now) {
     session.createdBy || 'unknown',
     session.updatedAt || now,
     session.updatedBy || session.createdBy || 'unknown',
+    session.timeZone ?? null,
+    session.scheduledAt ?? null,
   ];
 }
 
@@ -838,15 +853,17 @@ export async function savePlannerSession(db, session) {
       `INSERT INTO planner_sessions (
          id, guild_id, channel_id, title, host_id, host_name, date, start_time,
          target_duration, description, mentions, blocks_json, status, created_at,
-         created_by, updated_at, updated_by
+         created_by, updated_at, updated_by, time_zone, scheduled_at
        )
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          title = excluded.title,
          host_id = excluded.host_id,
          host_name = excluded.host_name,
          date = excluded.date,
          start_time = excluded.start_time,
+         time_zone = excluded.time_zone,
+         scheduled_at = excluded.scheduled_at,
          target_duration = excluded.target_duration,
          description = excluded.description,
          mentions = excluded.mentions,
@@ -873,7 +890,8 @@ export async function updatePlannerSession(db, session, {baseUpdatedAt = null} =
     .prepare(
       `UPDATE planner_sessions
        SET title = ?, host_id = ?, host_name = ?, date = ?, start_time = ?, target_duration = ?,
-           description = ?, mentions = ?, blocks_json = ?, status = ?, updated_at = ?, updated_by = ?
+           description = ?, mentions = ?, blocks_json = ?, status = ?, updated_at = ?, updated_by = ?,
+           time_zone = ?, scheduled_at = ?
        WHERE id = ? AND guild_id = ? AND channel_id = ?
          AND (? IS NULL OR updated_at = ?)`,
     )
@@ -890,6 +908,8 @@ export async function updatePlannerSession(db, session, {baseUpdatedAt = null} =
       session.status || 'scheduled',
       session.updatedAt || now,
       session.updatedBy || 'unknown',
+      session.timeZone ?? null,
+      session.scheduledAt ?? null,
       session.id,
       session.guildId,
       session.channelId,
@@ -921,30 +941,31 @@ export async function loadPlannerSession(db, sessionId, guildId, channelId) {
   return mapPlannerSessionRow(row);
 }
 
-export async function listPlannerSessionsForChannel(db, guildId, channelId, limit = 20) {
-  const { results } = await db
-    .prepare(
-      `SELECT * FROM planner_sessions
-       WHERE guild_id = ? AND channel_id = ? AND (status IS NULL OR status != 'archived')
-       ORDER BY date DESC, created_at DESC
-       LIMIT ?`,
-    )
-    .bind(guildId, channelId, limit)
-    .all();
+function listPlannerHistory(db, guildId, channelId, limit, archived, {query = '', before = null} = {}) {
+  const keys = archived ? 'updated_at, date, id' : 'date, created_at, id';
+  const order = archived ? 'updated_at DESC, date DESC, id DESC' : 'date DESC, created_at DESC, id DESC';
+  const conditions = ['guild_id = ?', 'channel_id = ?', archived ? "status = 'archived'" : "(status IS NULL OR status != 'archived')"];
+  const values = [guildId, channelId];
+  if (query) {
+    conditions.push('NOT EXISTS (SELECT 1 FROM json_each(?) term WHERE title NOT GLOB term.value)');
+    values.push(searchPatterns(query));
+  }
+  if (before) {
+    conditions.push(`(${keys}) < (?, ?, ?)`);
+    values.push(...before);
+  }
+  return db.prepare(`SELECT * FROM planner_sessions WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ?`)
+    .bind(...values, limit).all();
+}
+
+export async function listPlannerSessionsForChannel(db, guildId, channelId, limit = 20, options) {
+  const { results } = await listPlannerHistory(db, guildId, channelId, limit, false, options);
 
   return (results || []).map(mapPlannerSessionRow);
 }
 
-export async function listArchivedPlannerSessionsForChannel(db, guildId, channelId, limit = 20) {
-  const { results } = await db
-    .prepare(
-      `SELECT * FROM planner_sessions
-       WHERE guild_id = ? AND channel_id = ? AND status = 'archived'
-       ORDER BY updated_at DESC, date DESC
-       LIMIT ?`,
-    )
-    .bind(guildId, channelId, limit)
-    .all();
+export async function listArchivedPlannerSessionsForChannel(db, guildId, channelId, limit = 20, options) {
+  const { results } = await listPlannerHistory(db, guildId, channelId, limit, true, options);
 
   return (results || []).map(mapPlannerSessionRow);
 }
@@ -1127,26 +1148,32 @@ export async function loadWorkspaceName(db, guildId, channelId) {
 }
 
 /** Guarda el nombre; uno vacío vuelve al nombre del canal. */
-export async function saveWorkspaceName(db, guildId, channelId, name, userId) {
+export function workspaceNameStatement(db, guildId, channelId, name, userId) {
   if (!name) {
-    await db.prepare('DELETE FROM workspaces WHERE guild_id = ? AND channel_id = ?').bind(guildId, channelId).run();
-    return null;
+    return db.prepare('DELETE FROM workspaces WHERE guild_id = ? AND channel_id = ?').bind(guildId, channelId);
   }
-  await db.prepare(`INSERT INTO workspaces (guild_id, channel_id, name, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
+  return db.prepare(`INSERT INTO workspaces (guild_id, channel_id, name, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(guild_id, channel_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
-    .bind(guildId, channelId, name, new Date().toISOString(), userId).run();
-  return name;
+    .bind(guildId, channelId, name, new Date().toISOString(), userId);
 }
 
 /**
- * Reserva el MD de un acuerdo para una persona. Falso si ya se envió (o se está
- * enviando): así un acuerdo nunca llega dos veces a la misma persona.
+ * La reserva y el límite por hora se comprueban en la misma escritura.
+ * Distingue un envío confirmado de otro que todavía espera a Discord.
  */
 export async function claimAgreementDm(db, {sessionId, agreementId, assigneeId, actorId}) {
+  const now = new Date();
+  const since = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
   const result = await db.prepare(`INSERT INTO planner_agreement_dms (session_id, agreement_id, assignee_id, actor_id, status, created_at)
-    VALUES (?, ?, ?, ?, 'pending', ?) ON CONFLICT DO NOTHING`)
-    .bind(sessionId, agreementId, assigneeId, actorId, new Date().toISOString()).run();
-  return Number(result.meta?.changes) === 1;
+    SELECT ?, ?, ?, ?, 'pending', ? WHERE
+      (SELECT COUNT(*) FROM planner_agreement_dms WHERE actor_id = ? AND created_at >= ?) < ?
+    ON CONFLICT DO NOTHING`)
+    .bind(sessionId, agreementId, assigneeId, actorId, now.toISOString(), actorId, since, 30).run();
+  if (Number(result.meta?.changes) === 1) return 'claimed';
+  const existing = await db.prepare('SELECT status FROM planner_agreement_dms WHERE session_id = ? AND agreement_id = ? AND assignee_id = ?')
+    .bind(sessionId, agreementId, assigneeId).first();
+  if (!existing) return 'rate_limited';
+  return existing.status === 'sent' ? 'already_sent' : 'delivery_pending';
 }
 
 /** Enviado: queda reservado. Fallido: se libera para poder reintentarlo. */

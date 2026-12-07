@@ -71,6 +71,7 @@ test('backoff: 1s, 2s, 4s … capped at 30s, honoring Retry-After', () => {
   assert.deepEqual([0, 1, 2, 3, 10].map((attempt) => backoffDelay(attempt)), [1000, 2000, 4000, 8000, 30000]);
   assert.equal(backoffDelay(0, 5000), 5000);
   assert.equal(isRetryableStatus(503), true);
+  assert.equal(isRetryableStatus(500), true);
   assert.equal(isRetryableStatus(0), true);
   for (const status of [400, 401, 403, 404, 409, 413]) assert.equal(isRetryableStatus(status), false);
 });
@@ -248,7 +249,7 @@ test('unsent live state is persisted per agenda and re-sent on resume only if ne
 test('keepalive flush includes live state and skips bodies over the ~60 KB budget', () => {
   const h = createHarness(() => jsonResponse(200, {}));
   h.engine.schedulePlannerSave({...PLANNER, blocks: [{id: 'big', notes: 'x'.repeat(KEEPALIVE_BUDGET_BYTES)}]});
-  h.engine.stageLiveState('sess-1', {status: 'running', updatedAt: 'now'});
+  h.engine.pushLiveState('sess-1', {status: 'running', updatedAt: 'now'});
   const report = h.engine.flushAllKeepalive();
   const planner = report.find((item) => item.kind === 'planner');
   const live = report.find((item) => item.kind === 'live');
@@ -258,4 +259,45 @@ test('keepalive flush includes live state and skips bodies over the ~60 KB budge
   assert.equal(h.calls.filter((call) => call.method === 'PATCH').length, 0);
   assert.equal(h.calls.filter((call) => call.url.endsWith('/live')).length, 1);
   assert.ok(h.storageData.get(PLANNER_PENDING_KEY), 'agenda edit still pending');
+});
+
+test('pagehide does not upload a staged or restored live state before comparing remote progress', async () => {
+  const h = createHarness(() => jsonResponse(200, {liveState: {status: 'completed', updatedAt: '2026-10-08'}}));
+  h.engine.stageLiveState('sess-1', {status: 'running', updatedAt: '2026-10-07'});
+  assert.deepEqual(h.engine.flushAllKeepalive(), []);
+  const restored = createPlannerSyncEngine(h.options);
+  restored.resumePending();
+  assert.deepEqual(restored.flushAllKeepalive(), []);
+  assert.ok(h.storageData.has(PLANNER_PENDING_LIVE_KEY));
+  await restored.whenIdle();
+  assert.deepEqual(h.calls.map(call => call.method), ['GET']);
+  assert.equal(h.storageData.has(PLANNER_PENDING_LIVE_KEY), false);
+});
+
+test('al abrir, una confirmación que alcanza a una lectura antigua conserva la versión que se acaba de guardar', async () => {
+  const row = {...PLANNER, updatedAt: '2026-05-01T09:00:00Z'};
+  const saved = {...row, title: 'Editada en A', updatedAt: '2026-05-01T09:01:00Z'};
+  let release;
+  const h = createHarness(({method}) => method === 'GET'
+    ? new Promise(resolve => { release = () => resolve(jsonResponse(200, row)); })
+    : jsonResponse(200, {session: saved}));
+  const opening = h.engine.readForOpen(row.id);
+  await h.engine.ensurePlannerPersisted({...row, title: saved.title});
+  release();
+  const verified = await opening;
+  assert.equal(h.engine.materializeForOpen(verified).title, saved.title);
+});
+
+test('solo el 404 verificado permite abrir una reunión nueva que sigue pendiente por id', async () => {
+  let status = 403;
+  const h = createHarness(() => jsonResponse(status, {}));
+  await h.engine.schedulePlannerSave({...PLANNER, updatedAt: null});
+  await assert.rejects(h.engine.readForOpen(PLANNER.id), error => error.status === 403);
+  status = 404;
+  assert.equal((await h.engine.readForOpen(PLANNER.id)).title, PLANNER.title);
+  await assert.rejects(h.engine.readForOpen('otra'), error => error.status === 404);
+  h.engine.dispose({flush: false});
+  await h.runTimers();
+  assert.equal(h.calls.filter(call => call.method === 'PATCH').length, 0);
+  assert.ok(h.storageData.get(PLANNER_PENDING_KEY));
 });

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {auth} from '@modelcontextprotocol/sdk/client/auth.js';
+import {auth, discoverOAuthProtectedResourceMetadata, extractWWWAuthenticateParams, UnauthorizedError} from '@modelcontextprotocol/sdk/client/auth.js';
 import worker from '../src/worker.js';
 import {handleMcpOAuth, isAllowedRedirectUri, redirectUriMatches} from '../src/mcp-oauth.js';
 import {handleMcp} from '../src/mcp-server.js';
@@ -77,14 +77,15 @@ async function connect(context, options = {}) {
   const provider = new MemoryProvider(url => { authorizationUrl = url; });
   const serverUrl = `${WEB_ORIGIN}/mcp`;
 
-  assert.equal(await auth(provider, {serverUrl, fetchFn}), 'REDIRECT');
+  const client = new Client({name: 'prueba', version: '1.0.0'});
+  const transport = () => new StreamableHTTPClientTransport(new URL(serverUrl), {authProvider: provider, fetch: fetchFn});
+  const firstAttempt = transport();
+  await assert.rejects(client.connect(firstAttempt), UnauthorizedError);
   const {html, location} = await approve(browser, authorizationUrl, options);
   assert.equal(location.searchParams.get('iss'), WEB_ORIGIN);
   const code = location.searchParams.get('code');
-  assert.equal(await auth(provider, {serverUrl, authorizationCode: code, fetchFn}), 'AUTHORIZED');
-
-  const client = new Client({name: 'prueba', version: '1.0.0'});
-  await client.connect(new StreamableHTTPClientTransport(new URL(serverUrl), {authProvider: provider, fetch: fetchFn}));
+  await firstAttempt.finishAuth(code);
+  await client.connect(transport());
   return {client, provider, browser, html, serverUrl, fetchFn, authorizationUrl, code};
 }
 
@@ -101,6 +102,15 @@ test('el cliente oficial descubre, se registra, autoriza y lista herramientas', 
   const names = tools.map(tool => tool.name);
   assert.ok(names.includes('list_channels') && names.includes('create_doc'));
   assert.ok(!names.includes('publish_doc'), 'publicar queda fuera sin permiso explícito');
+  const statusTool = tools.find(tool => tool.name === 'connection_status');
+  assert.equal(statusTool.annotations.readOnlyHint, true);
+  assert.deepEqual(statusTool.inputSchema.properties, {});
+  assert.deepEqual(statusTool.outputSchema.required, ['authenticated', 'scopes']);
+  const discordCalls = context.calls.length;
+  const status = await client.callTool({name: 'connection_status', arguments: {}});
+  assert.deepEqual(status.structuredContent, {authenticated: true, scopes: ['bardo:read', 'bardo:write']});
+  assert.deepEqual(parse(status), status.structuredContent);
+  assert.equal(context.calls.length, discordCalls);
   for (const tool of tools) assert.ok(tool.annotations.title && tool.inputSchema.type === 'object', tool.name);
   await client.close();
 });
@@ -120,6 +130,8 @@ test('la autorización respeta lo que la persona deja marcado', async () => {
   const names = (await client.listTools()).tools.map(tool => tool.name);
   assert.ok(names.includes('read_doc'));
   assert.ok(!names.includes('create_doc'));
+  assert.deepEqual((await client.callTool({name: 'connection_status'})).structuredContent,
+    {authenticated: true, scopes: ['bardo:read']});
   const blocked = await client.callTool({name: 'create_doc', arguments: inChannel({title: 'x', markdown: 'y'})});
   assert.equal(blocked.isError, true);
   assert.match(blocked.content[0].text, /no tiene permiso/);
@@ -248,9 +260,27 @@ test('las lecturas no llenan el registro y los fallos de escritura sí quedan', 
 
 test('el MCP sin token responde 401 con la dirección para autorizarse', async () => {
   const {env} = createWebEnv();
-  const response = await worker.fetch(new Request(`${WEB_ORIGIN}/mcp`, {method: 'POST', body: '{}'}), env);
+  const fetchFn = workerFetch(env);
+  const serverUrl = `${WEB_ORIGIN}/mcp`;
+  const response = await fetchFn(serverUrl, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'connection_status', arguments: {}}}),
+  });
   assert.equal(response.status, 401);
-  assert.match(response.headers.get('www-authenticate'), /resource_metadata="https:\/\/bardo\.test\/\.well-known\/oauth-protected-resource\/mcp"/);
+  const {resourceMetadataUrl} = extractWWWAuthenticateParams(response);
+  const root = `${WEB_ORIGIN}/.well-known/oauth-protected-resource`;
+  assert.equal(resourceMetadataUrl?.href, root + '/mcp');
+  const specific = await discoverOAuthProtectedResourceMetadata(serverUrl, {resourceMetadataUrl}, fetchFn);
+  assert.equal(specific.resource, serverUrl);
+  assert.deepEqual(specific.authorization_servers, [WEB_ORIGIN]);
+  const fallback = await discoverOAuthProtectedResourceMetadata(serverUrl, {resourceMetadataUrl: root}, fetchFn);
+  assert.deepEqual(fallback, specific);
+  for (const url of [root, resourceMetadataUrl.href, `${WEB_ORIGIN}/.well-known/oauth-authorization-server`]) {
+    const head = await fetchFn(url, {method: 'HEAD'});
+    assert.equal(head.status, 200);
+    assert.match(head.headers.get('content-type'), /application\/json/);
+    assert.equal(await head.text(), '');
+  }
 });
 
 test('la sesión de canal de la web no abre el MCP', async () => {

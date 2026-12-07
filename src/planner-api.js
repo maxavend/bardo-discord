@@ -1,8 +1,11 @@
+import { canonicalMeetingZone, civilMeetingTime, resolveMeetingTime } from './meeting-time.js';
 import { requireDocsSession } from './discord-auth.js';
 import { loadEffectiveSettings, loadUserSettings } from './settings-db.js';
 import { buildAgreementDmPayload } from './components.js';
 import { getChannel, sendDirectMessage } from './discord-bot.js';
 import { settingsDefaults } from './settings-api.js';
+import { MAX_DM_AGREEMENTS, MAX_DM_PEOPLE } from './limits.js';
+import { decodeHistoryCursor, encodeHistoryCursor } from './history-cursor.js';
 import {
   canUserViewChannel,
   createDiscordPermissionChecker,
@@ -14,7 +17,6 @@ import {
 import {
   archivePlannerSession,
   claimAgreementDm,
-  countAgreementDmsByActor,
   finishAgreementDm,
   restorePlannerSession,
   deletePlannerSessionPermanently,
@@ -146,15 +148,26 @@ function resolveStatus(requested, current) {
 }
 
 /** Maps a client payload onto the stored session, accepting `host` as alias of `hostName`. */
-function sessionFromPayload(payload, base, session) {
+async function sessionFromPayload(payload, base, session, env) {
   const hostName = payload.hostName ?? payload.host;
+  const sameWallClock = (!payload.date || payload.date === base.date) && (!payload.startTime || payload.startTime === base.startTime);
+  let schedule = {date: base.date, startTime: base.startTime, timeZone: base.timeZone ?? null, scheduledAt: base.scheduledAt ?? null};
+  if (!base.id || !sameWallClock || (payload.timeZone && payload.timeZone !== base.timeZone) ||
+      (payload.scheduledAt && payload.scheduledAt !== base.scheduledAt)) {
+    const zone = payload.timeZone ?? base.timeZone ?? (await loadEffectiveSettings(env.DB, session.guildId, session.channelId, settingsDefaults(env))).timeZone;
+    if (!canonicalMeetingZone(zone)) return {error: apiError(422, 'invalid_schedule', 'Elige una zona horaria válida para la reunión.')};
+    const date = payload.date || base.date || civilMeetingTime(Date.now(), zone).date;
+    const startTime = payload.startTime || base.startTime || '10:00';
+    const resolved = resolveMeetingTime(date, startTime, zone, payload.scheduledAt);
+    if (resolved.error) return {error: apiError(422, 'invalid_schedule', resolved.error)};
+    schedule = {date, startTime, timeZone: resolved.timeZone, scheduledAt: resolved.scheduledAt};
+  }
   return {
     ...base,
     title: cleanString(payload.title, 200)?.trim() || base.title || 'Nueva sesión',
     hostId: payload.hostId !== undefined ? cleanString(payload.hostId, 64) || null : base.hostId ?? session.userId,
     hostName: hostName !== undefined ? cleanString(hostName, 200) || null : base.hostName ?? (session.username || 'Organizador'),
-    date: cleanString(payload.date, 32) || base.date || new Date().toISOString().split('T')[0],
-    startTime: cleanString(payload.startTime, 16) || base.startTime || '10:00',
+    ...schedule,
     targetDuration: cleanDuration(payload.targetDuration, base.targetDuration || 60),
     description: payload.description !== undefined ? cleanString(payload.description, 2000) : (base.description || ''),
     mentions: payload.mentions !== undefined ? cleanString(payload.mentions, 4000) : (base.mentions || ''),
@@ -165,11 +178,36 @@ function sessionFromPayload(payload, base, session) {
 
 async function handleCollection(request, url, env, session) {
   if (request.method === 'GET') {
-    const isArchived = url.searchParams.get('archived') === '1' || url.searchParams.get('status') === 'archived';
-    const sessions = isArchived
-      ? await listArchivedPlannerSessionsForChannel(env.DB, session.guildId, session.channelId, 25)
-      : await listPlannerSessionsForChannel(env.DB, session.guildId, session.channelId, 25);
-    return json({ sessions });
+    const archived = url.searchParams.get('archived') === '1' || url.searchParams.get('status') === 'archived';
+    const query = (url.searchParams.get('q') || '').trim();
+    if (query.length > 100) return apiError(400, 'invalid_query', 'Busca por un título de hasta 100 caracteres.');
+    const scope = ['meetings', session.guildId, session.channelId, session.userId, archived, query];
+    let before = null;
+    try {
+      const cursor = decodeHistoryCursor(url.searchParams.get('cursor'), scope);
+      if (cursor) {
+        const keys = JSON.parse(cursor.time);
+        // Dates in older clients were saved as free text. Preserve their exact SQLite ordering.
+        if (!Array.isArray(keys) || keys.length !== 2 || !keys.every(key => typeof key === 'string' && key.length <= 64)) {
+          throw new RangeError('invalid_sort_key');
+        }
+        before = [...keys, cursor.id];
+      }
+    } catch {
+      return apiError(400, 'invalid_cursor', 'Vuelve a abrir la lista para actualizar el historial.');
+    }
+    const pageSize = Number(url.searchParams.get('limit') ?? 25);
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 25) {
+      return apiError(400, 'invalid_limit', 'El tamaño de página debe ser de 1 a 25 reuniones.');
+    }
+    const list = archived ? listArchivedPlannerSessionsForChannel : listPlannerSessionsForChannel;
+    const rows = await list(env.DB, session.guildId, session.channelId, pageSize + 1, {query, before});
+    const sessions = rows.slice(0, pageSize);
+    const last = sessions.at(-1);
+    const nextCursor = rows.length > pageSize
+      ? encodeHistoryCursor(scope, JSON.stringify(archived ? [last.updatedAt, last.date] : [last.date, last.createdAt]), last.id)
+      : null;
+    return json({sessions, nextCursor});
   }
 
   if (request.method !== 'POST') return methodNotAllowed();
@@ -192,8 +230,10 @@ async function handleCollection(request, url, env, session) {
 
   const existing = owner ? await loadPlannerSession(env.DB, id, session.guildId, session.channelId) : null;
   const now = nextUpdatedAt(existing?.updatedAt);
+  const fields = await sessionFromPayload(payload, existing || {}, session, env);
+  if (fields.error) return fields.error;
   const record = {
-    ...sessionFromPayload(payload, existing || {}, session),
+    ...fields,
     id,
     guildId: session.guildId,
     channelId: session.channelId,
@@ -276,18 +316,6 @@ async function handleLive(request, env, session, sessionId) {
   return json({ ok: true, liveState });
 }
 
-const MAX_DM_AGREEMENTS = 25;
-const MAX_DM_PEOPLE = 10;
-const MAX_DMS_PER_HOUR = 30;
-
-async function wantsDirectMessages(env, userId) {
-  try {
-    return (await loadUserSettings(env.DB, userId)).taskDmNotices !== false;
-  } catch {
-    return true;
-  }
-}
-
 /** Acuerdos guardados de la reunión (agenda + estado en vivo), por id. */
 async function storedAgreements(env, meeting) {
   const byId = new Map();
@@ -317,11 +345,16 @@ async function storedAgreements(env, meeting) {
 async function handleAgreementDms(request, env, session, meeting) {
   const body = await readJsonBody(request);
   if (body.error) return body.error;
-  const requested = (Array.isArray(body.payload.items) ? body.payload.items : [])
-    .slice(0, MAX_DM_AGREEMENTS)
-    .map(item => ({agreementId: String(item?.agreementId ?? '').trim().slice(0, 128), assigneeId: String(item?.assigneeId ?? '').trim()}))
-    .filter(item => item.agreementId && /^\d{5,25}$/.test(item.assigneeId));
-  if (!requested.length) return apiError(400, 'invalid_items', 'Elige al menos un acuerdo con responsable.');
+  const items = body.payload.items;
+  if (!Array.isArray(items) || !items.length) return apiError(400, 'invalid_items', 'Elige al menos un acuerdo con responsable.');
+  if (items.length > MAX_DM_AGREEMENTS) return apiError(422, 'too_many_agreements', `Puedes enviar hasta ${MAX_DM_AGREEMENTS} acuerdos a la vez.`);
+  const requested = items.map(item => ({agreementId: String(item?.agreementId ?? '').trim(), assigneeId: String(item?.assigneeId ?? '').trim()}));
+  if (requested.some(item => !item.agreementId || item.agreementId.length > 128 || !/^\d{5,25}$/.test(item.assigneeId))) {
+    return apiError(400, 'invalid_items', 'Elige un acuerdo guardado y un responsable de Discord en cada fila.');
+  }
+  if (new Set(requested.map(item => item.assigneeId)).size > MAX_DM_PEOPLE) {
+    return apiError(422, 'too_many_people', `Puedes enviar acuerdos a un máximo de ${MAX_DM_PEOPLE} personas a la vez.`);
+  }
   if (!String(env.DISCORD_TOKEN || '').trim()) {
     return apiError(503, 'bot_not_configured', 'Bardo no está configurado para enviar mensajes. Avisa a quien administra el bot.');
   }
@@ -332,41 +365,49 @@ async function handleAgreementDms(request, env, session, meeting) {
 
   const agreements = await storedAgreements(env, meeting);
   const results = [];
+  const itemResults = [];
+  const seen = new Set();
   const byPerson = new Map();
   for (const item of requested) {
+    const key = `${item.assigneeId}:${item.agreementId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     const agreement = agreements.get(item.agreementId);
     if (!agreement) {
+      itemResults.push({...item, ok: false, code: 'not_saved'});
       results.push({assigneeId: item.assigneeId, agreementId: item.agreementId, ok: false, code: 'not_saved', count: 1});
       continue;
     }
     byPerson.set(item.assigneeId, [...(byPerson.get(item.assigneeId) || []), {...agreement, agreementId: item.agreementId}]);
   }
 
-  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  let budget = MAX_DMS_PER_HOUR - await countAgreementDmsByActor(env.DB, session.userId, since);
   const channel = await getChannel(env, session.channelId);
   // Sequential: DMs have stricter rate limits than channel messages.
-  for (const [assigneeId, list] of [...byPerson.entries()].slice(0, MAX_DM_PEOPLE)) {
+  for (const [assigneeId, list] of byPerson) {
     let code = null;
     try {
       if (!(await canUserViewChannel(env, session.guildId, assigneeId, session.channelId))) code = 'no_access';
+      else if (!(await loadUserSettings(env.DB, assigneeId)).taskDmNotices) code = 'opted_out';
     } catch (error) {
-      code = isDiscordUnavailableError(error) ? 'discord_unavailable' : 'no_access';
+      code = isDiscordUnavailableError(error) ? 'discord_unavailable' : 'verification_unavailable';
     }
-    if (!code && !(await wantsDirectMessages(env, assigneeId))) code = 'opted_out';
+    const counts = new Map();
+    const record = (agreementId, reason) => {
+      itemResults.push({assigneeId, agreementId, ok: !reason, code: reason});
+      counts.set(reason, (counts.get(reason) || 0) + 1);
+    };
     const claimed = [];
-    if (!code) {
-      for (const item of list) {
-        if (budget <= 0) break;
-        const key = {sessionId: meeting.id, agreementId: item.agreementId, assigneeId, actorId: session.userId};
-        if (await claimAgreementDm(env.DB, key)) {
-          claimed.push(item);
-          budget -= 1;
-        }
+    for (const item of list) {
+      if (code) {
+        record(item.agreementId, code);
+        continue;
       }
-      if (!claimed.length) code = budget <= 0 ? 'rate_limited' : 'already_sent';
+      const key = {sessionId: meeting.id, agreementId: item.agreementId, assigneeId, actorId: session.userId};
+      const claim = await claimAgreementDm(env.DB, key);
+      if (claim === 'claimed') claimed.push(item);
+      else record(item.agreementId, claim);
     }
-    if (!code) {
+    if (claimed.length) {
       const sent = await sendDirectMessage(env, assigneeId, buildAgreementDmPayload({
         items: claimed,
         meetingTitle: meeting.title,
@@ -378,11 +419,12 @@ async function handleAgreementDms(request, env, session, meeting) {
       if (!sent.ok) code = sent.code || 'failed';
       for (const item of claimed) {
         await finishAgreementDm(env.DB, {sessionId: meeting.id, agreementId: item.agreementId, assigneeId}, sent.ok);
+        record(item.agreementId, code);
       }
     }
-    results.push({assigneeId, ok: !code, code, count: code ? list.length : claimed.length});
+    for (const [reason, count] of counts) results.push({assigneeId, ok: !reason, code: reason, count});
   }
-  return json({results});
+  return json({results, itemResults});
 }
 
 async function handleSingle(request, env, session, route) {
@@ -435,8 +477,10 @@ async function handleSingle(request, env, session, route) {
       return apiError(409, 'conflict', 'Otra persona guardó cambios en esta reunión al mismo tiempo.', { session: existing });
     }
 
+    const fields = await sessionFromPayload(payload, existing, session, env);
+    if (fields.error) return fields.error;
     const updated = {
-      ...sessionFromPayload(payload, existing, session),
+      ...fields,
       id: sessionId,
       guildId: session.guildId,
       channelId: session.channelId,
@@ -477,9 +521,18 @@ async function routePlannerApi(request, url, env) {
     return apiError(403, 'channel_required', 'Abre Bardo desde un canal de Discord.');
   }
 
-  const hasAccess = await canUserViewChannel(env, session.guildId, session.userId, session.channelId);
+  // History and shared links can outlive a channel grant. Recheck membership on each read.
+  const freshRead = plannerRoute?.collection || (plannerRoute && !plannerRoute.action && url.searchParams.get('fresh') === '1');
+  const checkChannel = isContextRoute && request.method === 'HEAD';
+  const accessEnv = checkChannel || (freshRead && request.method === 'GET')
+    ? {...env, DISCORD_PERMISSION_CACHE_TTL_MS: 0}
+    : env;
+  const hasAccess = await canUserViewChannel(accessEnv, session.guildId, session.userId, session.channelId);
   if (!hasAccess) {
     return apiError(403, 'forbidden', 'No tienes permiso para acceder a este canal de Discord.');
+  }
+  if (checkChannel) {
+    return new Response(null, {status: 200, headers: {'Cache-Control': 'private, no-store'}});
   }
 
   if (isMemberSearch) {

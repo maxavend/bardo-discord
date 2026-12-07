@@ -37,7 +37,7 @@ export class PlannerApiError extends Error {
 }
 
 export function isRetryableStatus(status) {
-  return status === 0 || status === 429 || status === 502 || status === 503 || status === 504;
+  return status === 0 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
 export function backoffDelay(attempt, retryAfterMs = null) {
@@ -131,6 +131,7 @@ export function toPlannerPayload(plannerState) {
     hostName: host,
     date: plannerState.date || '',
     startTime: plannerState.startTime || '',
+    ...(plannerState.timeZone ? {timeZone: plannerState.timeZone, scheduledAt: plannerState.scheduledAt} : {}),
     targetDuration: plannerState.targetDuration ?? null,
     description: plannerState.description || '',
     mentions: plannerState.mentions || '',
@@ -155,6 +156,8 @@ export function normalizeComparablePayload(value) {
     host: String(payload.host ?? '').slice(0, 200),
     date: String(payload.date ?? '').slice(0, 32),
     startTime: String(payload.startTime ?? '').slice(0, 16) || '10:00',
+    timeZone: payload.timeZone || null,
+    scheduledAt: payload.scheduledAt || null,
     targetDuration: cleanDuration(payload.targetDuration, 60),
     description: String(payload.description ?? '').slice(0, 2000),
     mentions: String(payload.mentions ?? '').slice(0, 4000),
@@ -195,7 +198,7 @@ export function describeSyncError(error, {retrying = true} = {}) {
   }
   if (status === 413) return 'La reunión tiene demasiado contenido para guardarse. Acorta la agenda o sus descripciones.';
   if (status === 401 || status === 403) return 'No tienes permiso para hacer cambios en este canal.';
-  if (status === 429 || status === 503) {
+  if (isRetryableStatus(status)) {
     return retrying
       ? 'El servicio está ocupado. Lo intentaremos de nuevo en un momento.'
       : 'El servicio está ocupado. Inténtalo de nuevo en unos minutos.';
@@ -254,8 +257,10 @@ export function createPlannerSyncEngine({
   const latestLive = new Map(Object.entries(readPendingLiveStates(storage, scope))); // id -> serialized live state
   const resumedLive = new Set(latestLive.keys()); // loaded from storage: verify against server before sending
   const lastPlannerPayload = new Map();
+  const lastConfirmed = new Map();
   let chain = Promise.resolve();
   let disposed = false;
+  let writesSuspended = false;
 
   for (const [id, entry] of Object.entries(pending)) {
     if (entry?.baseUpdatedAt) baseVersions.set(id, entry.baseUpdatedAt);
@@ -306,7 +311,7 @@ export function createPlannerSyncEngine({
 
   const runPlanner = async (id) => {
     const entry = pending[id];
-    if (!entry) return;
+    if (!entry || writesSuspended) return;
     const sentPayload = entry.payload;
     const base = baseVersions.get(id) || entry.baseUpdatedAt || null;
     onStatus(id, 'saving');
@@ -319,10 +324,11 @@ export function createPlannerSyncEngine({
         });
         saved = data?.session || data;
       } catch (error) {
-        if (error?.status !== 404) throw error;
+        if (error?.status !== 404 || writesSuspended) throw error;
         saved = await createSession(sentPayload);
       }
       attempts.delete(`planner:${id}`);
+      if (saved?.id === id) lastConfirmed.set(id, saved);
       if (saved?.updatedAt) baseVersions.set(id, saved.updatedAt);
       if (pending[id] && pending[id].payload === sentPayload) {
         delete pending[id];
@@ -335,6 +341,7 @@ export function createPlannerSyncEngine({
     } catch (error) {
       if (error?.status === 409 && (error.code === 'conflict' || error.data?.session)) {
         const server = error.data?.session || null;
+        if (server?.id === id) lastConfirmed.set(id, server);
         if (server?.updatedAt) baseVersions.set(id, server.updatedAt);
         const localPayload = pending[id]?.payload || sentPayload;
         delete pending[id];
@@ -386,7 +393,7 @@ export function createPlannerSyncEngine({
 
   const runLive = async (plannerSessionId) => {
     const state = latestLive.get(plannerSessionId);
-    if (!state) return;
+    if (!state || writesSuspended) return;
     // Agenda edits must land first so the session row exists server-side.
     if (pending[plannerSessionId]) await runPlanner(plannerSessionId);
     try {
@@ -399,15 +406,19 @@ export function createPlannerSyncEngine({
         } catch (error) {
           if (error?.status !== 404) throw error;
         }
-        resumedLive.delete(plannerSessionId);
+        // A second edit may have been staged while the GET was in flight.
+        // Only the snapshot that was compared is ready to be sent.
+        if (latestLive.get(plannerSessionId) !== state) return;
         const remoteTime = Date.parse(remote?.updatedAt || '') || 0;
         const localTime = Date.parse(state.updatedAt || '') || 0;
         if (remote && remoteTime >= localTime) {
-          if (latestLive.get(plannerSessionId) === state) latestLive.delete(plannerSessionId);
+          resumedLive.delete(plannerSessionId);
+          latestLive.delete(plannerSessionId);
           persistPendingLive();
           return;
         }
       }
+      if (writesSuspended) return;
       try {
         await request(`/api/planner/sessions/${encodeURIComponent(plannerSessionId)}/live`, {
           method: 'POST',
@@ -415,7 +426,7 @@ export function createPlannerSyncEngine({
         });
       } catch (error) {
         const snapshot = lastPlannerPayload.get(plannerSessionId);
-        if (error?.status !== 404 || !snapshot) throw error;
+        if (error?.status !== 404 || !snapshot || writesSuspended) throw error;
         await createSession(snapshot);
         await request(`/api/planner/sessions/${encodeURIComponent(plannerSessionId)}/live`, {
           method: 'POST',
@@ -423,9 +434,12 @@ export function createPlannerSyncEngine({
         });
       }
       attempts.delete(`live:${plannerSessionId}`);
-      if (latestLive.get(plannerSessionId) === state) latestLive.delete(plannerSessionId);
+      if (latestLive.get(plannerSessionId) === state) {
+        resumedLive.delete(plannerSessionId);
+        latestLive.delete(plannerSessionId);
+      }
       persistPendingLive();
-      if (!pending[plannerSessionId]) onStatus(plannerSessionId, 'saved');
+      if (!pending[plannerSessionId] && !latestLive.has(plannerSessionId)) onStatus(plannerSessionId, 'saved');
     } catch (error) {
       if (isRetryableStatus(error?.status)) {
         onStatus(plannerSessionId, error.status === 0 ? 'offline' : 'error', describeSyncError(error));
@@ -463,10 +477,34 @@ export function createPlannerSyncEngine({
     return data?.liveState || null;
   };
 
-  const fetchRemoteSession = async (plannerSessionId) => {
-    const data = await request(`/api/planner/sessions/${encodeURIComponent(plannerSessionId)}`, {method: 'GET'});
+  const fetchRemoteSession = async (plannerSessionId, {fresh = false, signal} = {}) => {
+    const data = await request(`/api/planner/sessions/${encodeURIComponent(plannerSessionId)}${fresh ? '?fresh=1' : ''}`, {method: 'GET', signal});
     return data?.session || data || null;
   };
+
+  async function readForOpen(id, signal) {
+    const startedWithNewDraft = Boolean(pending[id]?.payload && !pending[id].baseUpdatedAt);
+    try {
+      const row = await fetchRemoteSession(id, {fresh: true, signal});
+      if (row?.id !== id) throw new Error('No se recibió la reunión solicitada.');
+      return row;
+    } catch (error) {
+      // A scoped 404 is issued only after the channel check. A new meeting
+      // may still be waiting for its first write on this device.
+      const draft = pending[id];
+      if (error?.status === 404 && draft?.payload?.id === id && !draft.baseUpdatedAt) return draft.payload;
+      if (error?.status === 404 && startedWithNewDraft && lastConfirmed.has(id)) return lastConfirmed.get(id);
+      throw error;
+    }
+  }
+
+  function materializeForOpen(row) {
+    const saved = lastConfirmed.get(row.id);
+    // The server read can have started before a pending save was acknowledged.
+    const base = saved && Date.parse(saved.updatedAt) > (Date.parse(row.updatedAt) || 0) ? {...row, ...saved} : row;
+    const edit = pending[row.id];
+    return edit?.payload ? {...base, ...edit.payload, updatedAt: edit.baseUpdatedAt || base.updatedAt} : base;
+  }
 
   const createConflictCopy = async (localPayload, newId) => {
     const copy = {
@@ -506,6 +544,9 @@ export function createPlannerSyncEngine({
         JSON.stringify({...entry.payload, ...(base ? {baseUpdatedAt: base} : {})}));
     }
     for (const [id, state] of latestLive.entries()) {
+      // Staged/restored states still need a server comparison. Keep them in
+      // scoped storage for the next boot instead of overwriting remote progress.
+      if (resumedLive.has(id)) continue;
       send('live', id, `/api/planner/sessions/${encodeURIComponent(id)}/live`, 'POST', JSON.stringify(state));
     }
     return report;
@@ -530,6 +571,8 @@ export function createPlannerSyncEngine({
     stageLiveState,
     fetchRemoteLive,
     fetchRemoteSession,
+    readForOpen,
+    materializeForOpen,
     createConflictCopy,
     flushAllKeepalive,
     resumePending,
@@ -539,10 +582,15 @@ export function createPlannerSyncEngine({
       if (id && updatedAt) baseVersions.set(id, updatedAt);
     },
     whenIdle: () => chain,
-    dispose: () => {
+    dispose: ({flush = true} = {}) => {
       // Debounced edits are flushed (not dropped); retries stop but the edit
       // remains in localStorage and is re-sent by the next engine instance.
-      for (const id of [...debounceTimers.keys()]) flushPlanner(id);
+      writesSuspended = !flush;
+      for (const [id, timer] of debounceTimers) {
+        if (flush) flushPlanner(id);
+        else clearTimeoutImpl(timer);
+      }
+      debounceTimers.clear();
       disposed = true;
       for (const timer of retryTimers.values()) clearTimeoutImpl(timer);
       retryTimers.clear();

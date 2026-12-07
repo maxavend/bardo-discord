@@ -57,6 +57,21 @@ test('la barra móvil solo aparece en la vista principal de cada módulo', async
   expect(overlap).toBeLessThanOrEqual(0);
 });
 
+test('el gesto de cambiar de módulo sigue disponible con movimiento reducido', async ({page}) => {
+  test.skip(!isNarrow(page), 'El gesto pertenece a la barra inferior.');
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  const hub = page.getByRole('navigation', {name: 'Módulos de Bardo'});
+  const start = await hub.getByRole('link', {name: 'Inicio'}).boundingBox();
+  const end = await hub.getByRole('link', {name: 'Tareas'}).boundingBox();
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, {steps: 4});
+  await expect(hub).not.toHaveAttribute('data-lifted', '');
+  await page.mouse.up();
+  await expect(page).toHaveURL(/#kanban$/);
+  await expect(hub.getByRole('link', {name: 'Tareas'})).toHaveAttribute('aria-current', 'page');
+});
+
 test('Ajustes: el nombre del espacio se cambia en Espacio y vacío vuelve al predeterminado', async ({page}) => {
   const name = page.locator('.workspace-name');
   await expect(name).toHaveText('Bardo');

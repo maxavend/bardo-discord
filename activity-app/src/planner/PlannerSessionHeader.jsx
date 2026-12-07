@@ -1,4 +1,8 @@
-import { useId, useState } from 'react';
+import {resolveMeetingTime} from '../../../src/meeting-time.js';
+import {displayMeetingTime} from './date-utils.js';
+import {describeTimeZone} from '../settings/settings-client.js';
+import {TimeZonePicker} from '../settings/TimeZonePicker.jsx';
+import { useId, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -102,13 +106,14 @@ export function PlannerSessionHeader({
     date = '',
     startTime = '17:45',
     blocks = [],
-    targetDuration = 0,
     host = '',
     mentions = '',
   } = state || {};
 
   const status = sessionState?.status || SESSION_STATUS.IDLE;
-  const schedule = getPlannedSchedule({startTime, targetDuration, blocks}, sessionState);
+  const schedule = getPlannedSchedule(state || {}, sessionState);
+  const timeZone = state?.timeZone;
+  const repeated = useMemo(() => isEditing && timeZone ? resolveMeetingTime(date, startTime, timeZone).instants : [], [date, isEditing, startTime, timeZone]);
   const totalPlannedMinutes = schedule.plannedMinutes;
   // Live: block extensions push the estimated end past the plan.
   const isLiveStatus = status === SESSION_STATUS.RUNNING || status === SESSION_STATUS.PAUSED;
@@ -373,7 +378,7 @@ export function PlannerSessionHeader({
                   id={`${fieldId}-end`}
                   value={schedule.plannedEnd}
                   onChange={(newEnd) => {
-                    const minutes = durationUntil(startTime, newEnd);
+                    const minutes = durationUntil(startTime, newEnd, state);
                     if (minutes == null) {
                       toast('El término debe ser después de la hora de inicio. Revisa si elegiste a.m. o p.m.');
                       return;
@@ -390,6 +395,24 @@ export function PlannerSessionHeader({
                   {formatMeetingDuration(totalPlannedMinutes)}
                 </div>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <label htmlFor={`${fieldId}-zone`}>Zona de la reunión</label>
+              <TimeZonePicker id={`${fieldId}-zone`} value={timeZone} placeholder="Confirmar zona…"
+                at={state?.scheduledAt ? new Date(state.scheduledAt) : undefined}
+                onChange={zone => onUpdateHeaderField?.('timeZone', zone)} />
+              {timeZone && <span>{displayMeetingTime(state)}</span>}
+              {repeated?.length > 1 && (
+                <label>Esta hora se repite.{' '}
+                  <select value={state.scheduledAt} onChange={event => onUpdateHeaderField?.('scheduledAt', event.target.value)}
+                    className="rounded-md border border-border/50 bg-background px-2 py-1.5 text-foreground">
+                    {repeated.map((instant, index) => <option key={instant} value={instant}>
+                      {index === 0 ? 'Primera' : 'Segunda'} · {describeTimeZone(timeZone, new Date(instant))}
+                    </option>)}
+                  </select>
+                </label>
+              )}
             </div>
 
             {/* Tiempo asignado a temas vs. tiempo reservado */}
@@ -499,7 +522,7 @@ export function PlannerSessionHeader({
 
               <div className="inline-flex items-center gap-1.5 font-medium text-foreground text-xs sm:text-sm">
                 <span>
-                  {startTime} – {estimatedEndTime}
+                  {displayMeetingTime(state, {endTime: estimatedEndTime})}
                 </span>
               </div>
 

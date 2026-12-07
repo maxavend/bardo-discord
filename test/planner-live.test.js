@@ -20,6 +20,9 @@ import {
   getLiveBlockClock,
   getAssistantContextDetails,
   computeSessionRecap,
+  ASSISTANT_EVENT,
+  evaluateSessionAssistant,
+  minutesUntilMeeting,
 } from '../activity-app/src/planner/session-assistant-engine.js';
 import {
   RecordingController,
@@ -42,6 +45,15 @@ const PLANNER = {
     {id: 'b3', title: 'Cierre', type: 'block', durationMinutes: 20, subpoints: [{id: 't3', title: 'Tres'}]},
   ],
 };
+
+test('el aviso de inicio y su texto usan el mismo reloj incluso al cambiar de día', () => {
+  const meeting = {...PLANNER, date: '2026-12-06', startTime: '00:05'};
+  const before = new Date(2026, 11, 5, 23, 55);
+  assert.equal(minutesUntilMeeting(meeting, before), 10);
+  assert.equal(evaluateSessionAssistant(meeting, null, before).event, ASSISTANT_EVENT.SESSION_UPCOMING);
+  assert.equal(minutesUntilMeeting(meeting, new Date(2026, 11, 6, 0, 15)), -10);
+  assert.equal(evaluateSessionAssistant(meeting, null, new Date(2026, 11, 6, 1, 6)).event, null);
+});
 
 // ── Decision 10: adaptive primary action ──────────────────────────────────
 

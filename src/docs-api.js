@@ -1,4 +1,5 @@
 import { requireDocsSession } from './discord-auth.js';
+import {decodeHistoryCursor, encodeHistoryCursor} from './history-cursor.js';
 import { documentRoleForSession, roleCanWrite, sessionCanAccessDocument } from './document-access.js';
 import { BARDO_OPEN_PREFIX, normalizeDocumentId } from './document-id.js';
 import { buildDocumentPayload, EDIT_DOC_TARGET_PREFIX } from './components.js';
@@ -17,6 +18,7 @@ import {
   insertPersonalDocumentStatement,
   isUniqueConstraintError,
   listDocumentChannelAccess,
+  countDocumentScope,
   listDocumentsForChannel,
   listPersonalDocuments,
   loadDocument,
@@ -245,7 +247,7 @@ async function documentOpenableBySession(env, session, documentId, { write = fal
   const role = personal.ownerId === String(session.userId)
     ? 'owner'
     : { read: 'viewer', edit: 'editor' }[personal.linkAccess] || null;
-  if (!role || (write && !roleCanWrite(role))) return false;
+  if (!role || (role !== 'owner' && personal.archived) || (write && !roleCanWrite(role))) return false;
   if (role !== 'owner') await recordPersonalDocumentVisit(env.DB, documentId, session.userId);
   return true;
 }
@@ -274,7 +276,7 @@ async function deniedLaunchKind(env, session, requested) {
   const personal = await loadPersonalDocument(env.DB, documentId);
   if (personal) {
     if (personal.ownerId === String(session.userId)) return null;
-    return personal.linkAccess === 'none' ? 'doc' : null;
+    return personal.archived || personal.linkAccess === 'none' ? 'doc' : null;
   }
   const channels = await listDocumentChannelAccess(env.DB, documentId, session.guildId);
   return channels.length && !channels.includes(session.channelId) ? 'doc' : null;
@@ -484,34 +486,53 @@ async function handleExportLink(route, request, url, env, session) {
   return json({ url: exportUrl, expiresAt });
 }
 
-const documentTime = document => Date.parse(document.updatedAt || document.createdAt || '') || 0;
+const historyTime = (doc, archived) => archived ? doc.archivedAt : doc.updatedAt || doc.createdAt;
+const descendingText = (left, right) => left < right ? 1 : left > right ? -1 : 0;
 
-/**
- * Una sola lista con los documentos del canal y los personales (los propios y
- * los ajenos abiertos por enlace), cada uno con su `space` y `role`. Los
- * personales no dependen del canal: se ven aunque el canal no.
- */
+// No scoped/history request consumes a Discord launch intent or appends a pinned
+// launch document: either would change the requested search or cursor boundary.
 async function handleList(request, url, env, session) {
-  const isArchivedQuery = url.searchParams.get('archived') === '1' || url.searchParams.get('status') === 'archived';
-  const summary = url.searchParams.get('summary') === '1';
-  const canViewChannel = await sessionCanViewCurrentChannel(env, session);
+  const params = url.searchParams;
+  const archived = params.get('archived') === '1' || params.get('status') === 'archived';
+  const summary = params.get('summary') === '1';
+  const paged = ['space', 'limit', 'q', 'cursor'].some(key => params.has(key));
+  const space = params.get('space') ?? 'all';
+  const query = (params.get('q') || '').trim();
+  const limit = paged ? Number(params.get('limit') ?? 25) : params.get('initial') === '1' ? 25 : 150;
+  if (!['channel', 'personal', 'all'].includes(space) || !Number.isInteger(limit) || limit < 1 || limit > 150 || query.length > 200) {
+    return apiError(400, 'invalid_page', 'Revisa los filtros del historial de documentos.');
+  }
+  const scope = ['docs', session.userId, session.guildId, session.channelId, space, archived, query];
+  let after;
+  try { after = decodeHistoryCursor(params.get('cursor'), scope); }
+  catch { return apiError(400, 'invalid_cursor', 'Vuelve a abrir el historial para actualizar la lista.'); }
+  const canViewChannel = space !== 'personal' && await sessionCanViewCurrentChannel(
+    {...env, DISCORD_PERMISSION_CACHE_TTL_MS: 0}, session,
+  );
+  if (space === 'channel' && !canViewChannel) return apiError(403, 'forbidden', 'Ya no tienes acceso a este canal de Discord.');
 
-  const { contextDocumentId, launchTarget, launchDenied = null } = isArchivedQuery || !canViewChannel
-    ? { contextDocumentId: null, launchTarget: null }
+  const {contextDocumentId, launchTarget, launchDenied = null} = paged || archived || !canViewChannel
+    ? {contextDocumentId: null, launchTarget: null}
     : await resolveLaunchContext(request, env, session);
-
-  const listOptions = { archived: isArchivedQuery, limit: 150, summary };
-  const [channelDocuments, personalDocuments] = await Promise.all([
+  const listOptions = {archived, summary, after, query, limit: paged ? limit + 1 : limit};
+  const [channelDocuments, personalDocuments, counts] = await Promise.all([
     canViewChannel ? listDocumentsForChannel(env.DB, session.guildId, session.channelId, listOptions) : [],
-    listPersonalDocuments(env.DB, session.userId, listOptions),
+    space !== 'channel' ? listPersonalDocuments(env.DB, session.userId, listOptions) : [],
+    paged && space !== 'all' && !after && params.get('counts') === '1' ? countDocumentScope(env.DB, {...session, space}) : null,
   ]);
   const documents = [
     ...channelDocuments.map(document => serialize(document)),
     ...personalDocuments.map(document => serialize(document, {
-      role: roleFromPersonal(document.personal, session),
-      personal: document.personal,
+      role: roleFromPersonal(document.personal, session), personal: document.personal,
     })),
-  ].sort((a, b) => documentTime(b) - documentTime(a));
+  ].sort((a, b) => descendingText(historyTime(a, archived), historyTime(b, archived)) || descendingText(a.id, b.id));
+
+  if (paged) {
+    const hasMore = documents.length > limit;
+    const page = documents.slice(0, limit);
+    const last = page.at(-1);
+    return json({documents: page, nextCursor: hasMore ? encodeHistoryCursor(scope, historyTime(last, archived), last.id) : null, ...(counts && {counts})});
+  }
 
   if (contextDocumentId && !documents.some(document => document.id === contextDocumentId)) {
     const contextDocument = await loadDocument(env.DB, contextDocumentId);
@@ -523,6 +544,7 @@ async function handleList(request, url, env, session) {
 
   return json({
     documents,
+    canViewChannel,
     contextDocumentId,
     launchTarget,
     launchDenied,
@@ -721,7 +743,7 @@ async function routeDocsApi(request, url, env) {
   // Archivar, restaurar y eliminar: en un documento personal, solo quien es dueño.
   const managing = route.action === 'restore' || route.action === 'permanent' || request.method === 'DELETE';
   const writing = request.method === 'PATCH' || request.method === 'PUT';
-  const access = await requireDocumentAccess(env, route.id, session, { write: writing || managing, owner: managing });
+  const access = await requireDocumentAccess(request.method === 'GET' ? {...env, DISCORD_PERMISSION_CACHE_TTL_MS: 0} : env, route.id, session, { write: writing || managing, owner: managing });
   if (access.error) return access.error;
   const existing = access.document;
   const serializeWithAccess = document => serialize(document, access.personal ? { role: access.role, personal: access.personal } : null);

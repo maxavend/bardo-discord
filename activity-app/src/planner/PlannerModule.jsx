@@ -1,4 +1,7 @@
+import {resolveMeetingTime} from '../../../src/meeting-time.js';
+import {currentTimeZone} from '../settings/settings-client.js';
 import {useState, useEffect, useRef, useCallback} from 'react';
+import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/lib/toast';
 import { shareBardoLinkWithFeedback } from '../share-link.js';
@@ -10,6 +13,7 @@ import {
 import {PlannerSessionHeader} from './PlannerSessionHeader.jsx';
 import {PlannerAgendaView} from './PlannerAgendaView.jsx';
 import {PlannerHomeView} from './PlannerHomeView.jsx';
+import {historyReadError, usePlannerHistory} from './use-planner-history.js';
 import {PlannerCaptureModal} from './PlannerCaptureModal.jsx';
 import {SessionDock} from './SessionDock.jsx';
 import {SessionRecapView} from './SessionRecapView.jsx';
@@ -37,7 +41,6 @@ import {
   deletePlannerSessionById,
   restorePlannerSessionById,
   deletePlannerSessionPermanentlyById,
-  fetchArchivedPlannerSessions,
   shouldLoadDemoFixture,
   formatMeetingDateLong,
   generateAgendaMarkdown,
@@ -140,6 +143,10 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   const [plannerState, setPlannerState] = useState(loadPlannerState);
   const [sessionState, setSessionState] = useState(() => loadLiveSessionState(plannerState));
   const [plannerEvents, setPlannerEvents] = useState(loadPlannerEvents);
+  const [archivedPlannerEvents, setArchivedPlannerEvents] = useState([]);
+  const meetingHistory = usePlannerHistory(plannerEvents, archivedPlannerEvents, setPlannerEvents, setArchivedPlannerEvents);
+  const {refreshSearch, denyAccess, confirmAccess} = meetingHistory;
+  const {verified} = meetingHistory;
   // Keep Home and a remounted module on the latest channel list, including
   // meetings created/archived since the initial Discord bootstrap.
   useEffect(() => {
@@ -244,7 +251,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   // ── Sync engine (Discord production only) ────────────────────────────────
 
   useEffect(() => {
-    if (!isPlannerRemoteEnabled()) return undefined;
+    if (!isPlannerRemoteEnabled() || !verified) return undefined;
     const engine = createPlannerSyncEngine({
       onPlannerSaved: (saved) => savedHandlerRef.current?.(saved),
       onPlannerConflict: (conflict) => conflictHandlerRef.current?.(conflict),
@@ -266,10 +273,10 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     return () => {
       document.removeEventListener('visibilitychange', handleHidden);
       window.removeEventListener('pagehide', handlePageHide);
-      engine.dispose();
+      engine.dispose({flush: !window.__bardoChannelAccessFailure});
       if (syncEngineRef.current === engine) syncEngineRef.current = null;
     };
-  }, []);
+  }, [verified]);
 
   useEffect(() => {
     let lastErrorToastAt = 0;
@@ -292,7 +299,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
    * duration…), so reopening it never shows — or later re-saves — stale blocks.
    */
   const upsertPlannerEvent = useCallback((session) => {
-    if (!session?.id) return;
+    if (!session?.id || window.__bardoPlannerAccessError || session.archived || session.status === 'archived' || session.eventStatus === 'archived') return;
     // Los datos de demostración nunca entran a la lista real.
     if (!shouldLoadDemoFixture() && isDemoPlannerState(session)) return;
     setPlannerEvents((previous) => {
@@ -312,7 +319,10 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     if (!saved?.id) return;
     const current = plannerStateRef.current;
     if (current?.id === saved.id && saved.updatedAt && saved.updatedAt !== current.updatedAt) {
-      replacePlannerLocally({...current, updatedAt: saved.updatedAt});
+      const sameSchedule = current.date === saved.date && current.startTime === saved.startTime &&
+        (!current.timeZone || current.timeZone === saved.timeZone) && (!current.scheduledAt || current.scheduledAt === saved.scheduledAt);
+      const confirmed = sameSchedule ? {timeZone: saved.timeZone, scheduledAt: saved.scheduledAt} : {};
+      replacePlannerLocally({...current, ...confirmed, updatedAt: saved.updatedAt});
     }
     upsertPlannerEvent(saved);
   };
@@ -351,10 +361,10 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
       remote = await engine.fetchRemoteLive(plannerId);
     } catch (error) {
       // 404: the agenda only exists locally (draft) → nothing to protect.
-      if (error?.status === 404) liveReadyRef.current.add(plannerId);
-      return;
+      if (error?.status === 404) { liveReadyRef.current.add(plannerId); return; }
+      throw error;
     }
-    if (plannerStateRef.current?.id !== plannerId || transitionLockRef.current) return;
+    if (engine !== syncEngineRef.current || window.__bardoChannelAccessFailure || plannerStateRef.current?.id !== plannerId || transitionLockRef.current) return;
     const firstLoad = !liveReadyRef.current.has(plannerId);
     liveReadyRef.current.add(plannerId);
     const {state, source} = reconcileLiveState(plannerStateRef.current, sessionStateRef.current, remote, {
@@ -371,17 +381,18 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     }
   }, [commitSessionState, pushLive]);
 
-  const syncRemotePlanner = useCallback(async (plannerId) => {
+  const syncRemotePlanner = useCallback(async (plannerId, fresh) => {
     const engine = syncEngineRef.current;
-    if (!engine || !plannerId || engine.hasPendingPlanner(plannerId)) return;
+    if (!engine || !plannerId || (!fresh && engine.hasPendingPlanner(plannerId))) return;
     let remote = null;
     try {
-      remote = await engine.fetchRemoteSession(plannerId);
-    } catch {
-      return;
+      remote = await engine.fetchRemoteSession(plannerId, {fresh});
+    } catch (error) {
+      if (error?.status === 404) return;
+      throw error;
     }
     const current = plannerStateRef.current;
-    if (!remote || current?.id !== plannerId || engine.hasPendingPlanner(plannerId)) return;
+    if (!remote || engine !== syncEngineRef.current || window.__bardoChannelAccessFailure || current?.id !== plannerId || engine.hasPendingPlanner(plannerId)) return;
     if (timeOf(remote.updatedAt) > timeOf(current.updatedAt)) {
       replacePlannerLocally({...normalizeServerSession(remote), eventId: current.eventId || remote.id});
       engine.setBaseVersion(plannerId, remote.updatedAt);
@@ -389,19 +400,35 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   }, [replacePlannerLocally]);
 
   // Read the server copy as soon as an agenda is opened, then poll.
+  const [pollError, setPollError] = useState('');
   useEffect(() => {
     const plannerId = plannerState?.id;
-    if (!syncEngineRef.current || !plannerId) return undefined;
-    void syncRemoteLive(plannerId);
-    void syncRemotePlanner(plannerId);
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      if (transitionLockRef.current) return;
-      void syncRemoteLive(plannerId);
-      void syncRemotePlanner(plannerId);
-    }, REMOTE_POLL_MS);
-    return () => clearInterval(interval);
-  }, [plannerState?.id, syncRemoteLive, syncRemotePlanner]);
+    if (!verified || !syncEngineRef.current || !plannerId) return undefined;
+    let stopped = false;
+    let busy = false;
+    const poll = async fresh => {
+      if (busy || document.visibilityState === 'hidden' || transitionLockRef.current) return;
+      busy = true;
+      try {
+        await Promise.all([syncRemoteLive(plannerId), syncRemotePlanner(plannerId, fresh)]);
+        if (!stopped) setPollError('');
+      } catch (error) {
+        if (!stopped) {
+          if ([401, 403].includes(error?.status)) denyAccess(error);
+          else setPollError('No pudimos actualizar la reunión. Volveremos a intentarlo.');
+        }
+      } finally { busy = false; }
+    };
+    const onVisible = () => { void poll(true); };
+    onVisible();
+    const interval = setInterval(() => { void poll(false); }, REMOTE_POLL_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stopped = true;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [plannerState?.id, verified, syncRemoteLive, syncRemotePlanner, denyAccess]);
 
   // ── Recording ─────────────────────────────────────────────────────────────
 
@@ -462,16 +489,33 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     };
   }, [saveRecordingModal.isOpen]);
 
+  // The live agenda and its dock share one clock. Scheduled notices only
+  // need minutes, and a finished recap has no clock to refresh.
+  const clockInterval = sessionState.status === SESSION_STATUS.RUNNING || recordingStatus === RECORDING_STATUS.RECORDING
+    ? 1000 : sessionState.status === SESSION_STATUS.IDLE && !isEditing ? 60_000 : 0;
   useEffect(() => {
-    const interval = setInterval(() => {
+    if (!clockInterval) return undefined;
+    let interval;
+    const tick = () => {
       const current = Date.now();
       setNowTimestamp(current);
       if (recordingControllerRef.current?.isActive()) {
         setRecordingElapsedMs(recordingControllerRef.current.getElapsedRecordingMs(current));
       }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
+    };
+    const refresh = () => {
+      clearInterval(interval);
+      if (document.visibilityState === 'hidden') return;
+      tick();
+      interval = setInterval(tick, clockInterval);
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [clockInterval]);
 
   // Restore binary audio from IndexedDB for recordings whose metadata arrived
   // from localStorage or from the server.
@@ -1061,13 +1105,19 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     if (!targetId) return;
     // Any in-flight recording belongs to the agenda being left: save it there.
     await finalizeIntoCurrentSession();
+    if (window.__bardoChannelAccessFailure) return;
     const previousLive = sessionStateRef.current;
     const leaving = plannerStateRef.current;
     // The list entry of the agenda being left gets its latest local content
     // (never an untouched placeholder that was never saved: it would be a
     // meeting the server doesn't know and that can't be archived).
     if (leaving?.id && leaving.id !== targetId && !isDefaultEmptySession(leaving)) upsertPlannerEvent(leaving);
-    const source = leaving?.id === (event.id || targetId) ? leaving : event;
+    const keepLocal = leaving?.id === targetId && (
+      !isPlannerRemoteEnabled() || syncEngineRef.current?.hasPendingPlanner(targetId) ||
+      timeOf(leaving.updatedAt) >= timeOf(event.updatedAt)
+    );
+    const best = keepLocal ? leaving : event;
+    const source = syncEngineRef.current?.materializeForOpen(best) || best;
     const next = replacePlannerLocally({...normalizeServerSession(source), id: event.id || targetId, eventId: targetId});
     setSelectedEventId(targetId);
     // Live state: this agenda's own copy if it is in memory, else its unsent
@@ -1084,22 +1134,8 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     clearUndo();
     setIsEditing(false);
     handleTabChange('agenda');
-    toast(`Reunión abierta: «${event.title || 'Reunión sin título'}»`);
+    toast(`Reunión abierta: «${next.title || 'Reunión sin título'}»`);
   }), [clearUndo, commitSessionState, finalizeIntoCurrentSession, handleTabChange, replacePlannerLocally, runAtomicTransition, upsertPlannerEvent]);
-
-  const [archivedPlannerEvents, setArchivedPlannerEvents] = useState([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchArchivedPlannerSessions().then((archived) => {
-      if (!cancelled && Array.isArray(archived)) {
-        setArchivedPlannerEvents(archived);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const handleCleanSession = useCallback(() => runAtomicTransition(async () => {
     await finalizeIntoCurrentSession();
@@ -1148,13 +1184,14 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     setPlannerEvents((prev) => [restoredEvent, ...prev.filter((ev) => eventIdOf(ev) !== targetId)]);
     try {
       await restorePlannerSessionById(targetId);
+      refreshSearch();
       toast('Reunión restaurada');
     } catch (error) {
       setPlannerEvents((prev) => prev.filter((ev) => eventIdOf(ev) !== targetId));
       setArchivedPlannerEvents((prev) => [sessionToRestore, ...prev.filter((ev) => eventIdOf(ev) !== targetId)]);
       toast(`No se pudo restaurar la reunión. ${describeSyncError(error, {retrying: false})}`);
     }
-  }, []);
+  }, [refreshSearch]);
 
   const handleConfirmDeleteSession = useCallback(async () => {
     const target = deleteSessionModal.session;
@@ -1170,9 +1207,11 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
         setArchivedPlannerEvents((prev) => prev.filter((ev) => eventIdOf(ev) !== targetId));
         try {
           await deletePlannerSessionPermanentlyById(targetId);
+          refreshSearch();
         } catch (error) {
           // Ya no existe en el servidor: quitarla de la lista es el resultado esperado.
           if (error?.status === 404) {
+            refreshSearch();
             toast('Reunión eliminada');
             return;
           }
@@ -1201,11 +1240,13 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
       ]);
       try {
         await deletePlannerSessionById(targetId);
+        refreshSearch();
       } catch (error) {
         setArchivedPlannerEvents((prev) => prev.filter((ev) => eventIdOf(ev) !== targetId));
         // El servidor no la tiene (nunca se guardó): se quita de la lista y listo.
         if (error?.status === 404) {
           missingOnServer = true;
+          refreshSearch();
         } else {
           setPlannerEvents((prev) => [previousEvent, ...prev.filter((ev) => eventIdOf(ev) !== targetId)]);
           toast(`No se pudo archivar la reunión. ${describeSyncError(error, {retrying: false})}`);
@@ -1229,30 +1270,66 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     }
 
     toast(missingOnServer ? 'Reunión quitada de la lista.' : 'Reunión archivada. Puedes restaurarla desde «Archivadas».');
-  }, [deleteSessionModal.session, deleteSessionModal.action, plannerEvents, clearUndo, commitSessionState, finalizeIntoCurrentSession, handleTabChange]);
+  }, [deleteSessionModal.session, deleteSessionModal.action, plannerEvents, clearUndo, commitSessionState, finalizeIntoCurrentSession, handleTabChange, refreshSearch]);
 
   const handledInitialTabRef = useRef(null);
   useEffect(() => {
     // Run once per initialTab value: callback identities may change when the
     // parent re-renders, and re-running would create another blank meeting.
-    if (handledInitialTabRef.current === initialTab) return;
+    if (!verified || handledInitialTabRef.current === initialTab) return;
     handledInitialTabRef.current = initialTab;
     if (initialTab === 'new') {
       void handleCleanSession();
     } else if (initialTab === 'demo' && shouldLoadDemoFixture()) {
       handleLoadDemo();
       handleTabChange('agenda');
-    } else if (initialTab.startsWith('session:')) {
-      const targetId = initialTab.slice('session:'.length);
-      const current = plannerStateRef.current;
-      const event = current?.id === targetId ? current : plannerEvents.find(item => eventIdOf(item) === targetId);
-      if (event) void handleSelectEvent(event);
-      else {
-        toast('Esta reunión ya no está disponible en este canal.');
-        handleTabChange('home');
+    }
+  }, [initialTab, handleCleanSession, handleLoadDemo, handleTabChange, verified]);
+
+  const [linkError, setLinkError] = useState(null);
+  const [linkAttempt, setLinkAttempt] = useState(0);
+  const selectEventRef = useRef(handleSelectEvent);
+  selectEventRef.current = handleSelectEvent;
+  const openListedEvent = event => {
+    const id = eventIdOf(event);
+    if (!id) return;
+    // A saved row can stay on screen after channel permissions change. Use
+    // the same permission-checked read as a shared link before displaying its agenda.
+    if (isPlannerRemoteEnabled()) {
+      handleTabChange(`session:${encodeURIComponent(id)}`);
+    } else {
+      void handleSelectEvent(event);
+    }
+  };
+  useEffect(() => {
+    if (!verified || !initialTab.startsWith('session:')) return;
+    const id = initialTab.slice('session:'.length);
+    const controller = new AbortController();
+    setLinkError(null);
+    async function openLink() {
+      try {
+        let event;
+        if (isPlannerRemoteEnabled()) {
+          const meeting = await syncEngineRef.current.readForOpen(id, controller.signal);
+          if (controller.signal.aborted) return;
+          confirmAccess();
+          event = toPlannerEvent(meeting);
+        } else {
+          const current = plannerStateRef.current;
+          event = current?.id === id ? current : loadPlannerEvents().find(item => eventIdOf(item) === id);
+          if (!event) throw Object.assign(new Error('not_found'), {status: 404});
+        }
+        if (!controller.signal.aborted) await selectEventRef.current(event);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          if ([401, 403].includes(error?.status)) denyAccess(error);
+          setLinkError({message: historyReadError(error), retry: error?.status !== 404});
+        }
       }
     }
-  }, [initialTab, handleCleanSession, handleLoadDemo, handleTabChange, handleSelectEvent, plannerEvents]);
+    void openLink();
+    return () => controller.abort();
+  }, [initialTab, linkAttempt, denyAccess, confirmAccess, verified]);
 
   const isEditingRef = useRef(isEditing);
   isEditingRef.current = isEditing;
@@ -1282,6 +1359,16 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   }, []);
 
   const handleUpdateHeaderField = useCallback((field, value) => {
+    if (['date', 'startTime', 'timeZone', 'scheduledAt'].includes(field)) {
+      const next = {...plannerStateRef.current, [field]: value};
+      const resolved = resolveMeetingTime(next.date, next.startTime, next.timeZone || currentTimeZone(), field === 'scheduledAt' ? value : null);
+      if (resolved.error) {
+        toast(resolved.error);
+        return;
+      }
+      updatePlanner(previous => ({...previous, [field]: value, timeZone: resolved.timeZone, scheduledAt: resolved.scheduledAt}));
+      return;
+    }
     updatePlanner((previous) => ({...previous, [field]: value}));
   }, [updatePlanner]);
 
@@ -1423,12 +1510,11 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     !dismissedUpcomingBanner &&
     assistantEvaluation.event === ASSISTANT_EVENT.SESSION_UPCOMING;
   const recordingContext = recordingControllerRef.current?.getCurrentContext();
-  const _activeBlock = getActiveBlock(plannerState, sessionState);
-  const _activePoint = getActivePoint(plannerState, sessionState);
   const elapsedMinutes = Math.round(getElapsedSessionMs(sessionState, nowTimestamp) / (60 * 1000));
   const recordingsCount = (sessionState.recordings || []).length;
   const decisionsCount = (sessionState.decisions || []).length;
   const pendingTemasCount = (() => {
+    if (!interruptModal.isOpen) return 0;
     const counts = getPointCounts(plannerState, sessionState);
     // The active tema stays pending only when ending from the menu or by
     // skipping the bloque (advance marks it tratado, skip-point saltado).
@@ -1437,8 +1523,17 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     return Math.max(0, counts.pending + activeCountsAsPending);
   })();
 
+  if (!verified) return (
+    <section className="mx-auto w-full max-w-2xl p-5">
+      {meetingHistory.error ? <>
+        <p role="status" className="mb-3 text-sm text-muted-foreground">{meetingHistory.error}</p>
+        <Button variant="secondary" disabled={meetingHistory.busy} onClick={meetingHistory.loadMore}>Reintentar</Button>
+      </> : <LoadingSkeleton variant={initialTab === 'home' ? 'list' : 'agenda'} label="Verificando el acceso a Reuniones…" />}
+    </section>
+  );
   return (
     <div className="planner-module-root w-full px-4 pt-2 relative min-h-[calc(100dvh-var(--bardo-topbar,52px))]">
+      {pollError && <p role="status" className="mx-auto max-w-2xl py-2 text-sm text-muted-foreground">{pollError}</p>}
       {syncStatus && (syncStatus.state === 'error' || syncStatus.state === 'offline') && (
         <div
           role="status"
@@ -1452,6 +1547,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
       {showUpcomingBanner && (
         <PlannerUpcomingBanner
           plannerState={plannerState}
+          now={nowTimestamp}
           onStartSession={handleStartSession}
           onDismiss={() => setDismissedUpcomingBanner(true)}
           showStartAction={activeTab !== 'agenda'}
@@ -1460,15 +1556,22 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
 
       {/* Cada vista de Reuniones entra con la misma animación que los módulos. */}
       <div key={activeTab} className="view-enter">
+      {activeTab.startsWith('session:') && (
+        <div className="mx-auto max-w-2xl py-5">
+          {linkError ? <p role="status" className="mb-3 text-sm text-muted-foreground">{linkError.message}</p>
+            : <LoadingSkeleton variant="agenda" label="Abriendo reunión…" />}
+          {linkError?.retry && <Button variant="secondary" onClick={() => setLinkAttempt(value => value + 1)}>Reintentar</Button>}
+        </div>
+      )}
       {/* ── Home del Planner ──────────────────────────────────────────────── */}
       {activeTab === 'home' && (
         <PlannerHomeView
           plannerState={plannerState}
           sessionState={sessionState}
           events={plannerEvents}
-          archivedEvents={archivedPlannerEvents}
+          history={meetingHistory}
           selectedEventId={selectedEventId}
-          onSelectEvent={handleSelectEvent}
+          onSelectEvent={openListedEvent}
           onDeleteSession={handleDeleteSessionPrompt}
           onRestoreSession={handleRestoreSession}
           onPermanentDeleteSession={(ev) => handleDeleteSessionPrompt(ev, 'permanent-delete')}
@@ -1480,7 +1583,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
             handleResumeSession();
             handleTabChange('agenda');
           }}
-          onViewAgenda={() => handleTabChange('agenda')}
+          onViewAgenda={() => openListedEvent(plannerState)}
           onViewMinutes={() => handleTabChange('minutes')}
           onViewRecap={() => handleTabChange('recap')}
           onNewCleanSession={handleCleanSession}
@@ -1536,6 +1639,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
             <SessionDock
               plannerState={plannerState}
               sessionState={sessionState}
+              now={nowTimestamp}
               recordingStatus={recordingStatus}
               recordingElapsedMs={recordingElapsedMs}
               recordingContext={recordingContext}

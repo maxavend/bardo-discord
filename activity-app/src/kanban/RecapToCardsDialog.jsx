@@ -18,9 +18,10 @@ import {cn} from '@/lib/utils';
 import {OverlayScrollArea} from '@/components/ui/scroll-area';
 import {collectMeetingAgreements, isProductionActivity} from '../planner/planner-store.js';
 import {MemberIdPicker, getAllDiscordEntities} from '../planner/PlannerMemberPicker.jsx';
-import {ensureKanbanLoaded, getKanbanEngine, useKanbanSnapshot} from './kanban-runtime.js';
+import {ensureKanbanLoaded, getKanbanEngine, reloadKanban, useKanbanSnapshot} from './kanban-runtime.js';
 import {defaultColumnId, todayIso} from './kanban-store.js';
 import {KANBAN_LIMITS} from './kanban-shared.js';
+import {MAX_DM_AGREEMENTS, MAX_DM_PEOPLE} from '../../../src/limits.js';
 import {KANBAN_DIALOG_CLASS, KANBAN_DIALOG_SCROLL_CLASS, AssigneeAvatar, formatDueDate} from './kanban-ui.jsx';
 
 function stableHash(text) {
@@ -55,7 +56,8 @@ const DM_ERRORS = {
   dm_closed: 'tiene los MD cerrados',
   opted_out: 'pidió no recibir MD de Bardo',
   no_access: 'no tiene acceso a este canal',
-  already_sent: 'ya lo había recibido',
+  delivery_pending: 'tiene un envío en curso. Revisa el acuerdo en un momento',
+  verification_unavailable: 'no recibió el MD. Inténtalo de nuevo cuando se pueda verificar su configuración',
   rate_limited: 'no lo recibió: alcanzaste el límite de MD por hora',
   not_saved: 'no lo recibió: el acuerdo aún no se guarda, inténtalo en unos segundos',
 };
@@ -73,7 +75,7 @@ async function sendAgreementDms(sessionId, items) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.message || 'No se pudieron enviar los MD. Inténtalo de nuevo.');
-  return payload.results || [];
+  return Array.isArray(payload.itemResults) ? payload.itemResults : [];
 }
 
 function plural(count, one, many) {
@@ -86,7 +88,7 @@ function plural(count, one, many) {
  * Se puede repetir: un acuerdo ya convertido nunca se duplica.
  */
 export function RecapToCardsDialog({open, onClose, plannerState, sessionState, onOpenTasks, onTriage}) {
-  const {view, loaded} = useKanbanSnapshot();
+  const {view, loaded, loadError} = useKanbanSnapshot();
   const sessionId = plannerState?.id || plannerState?.eventId || null;
   // Foto al abrir (el diálogo se monta en cada apertura): guardar lo decidido
   // cambia la reunión y no debe reiniciar el diálogo antes de mostrar el resultado.
@@ -103,7 +105,6 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
 
   useEffect(() => {
     if (!open) return undefined;
-    let cancelled = false;
     setState({busy: false, error: null, done: null});
     setDueDate(null);
     setColumnId(null);
@@ -115,6 +116,11 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
       assignee: resolveOwner(agreement.owner, undefined, agreement.ownerId),
     })));
     void ensureKanbanLoaded();
+  }, [open, agreements, sessionId]);
+
+  useEffect(() => {
+    if (!open || !loaded) return undefined;
+    let cancelled = false;
     getKanbanEngine().cardsFromSource(sessionId)
       .then(cards => {
         if (cancelled) return;
@@ -124,13 +130,18 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
       })
       .catch(() => { if (!cancelled) setExisting(new Map()); });
     return () => { cancelled = true; };
-  }, [open, agreements, sessionId]);
+  }, [open, loaded, sessionId]);
 
   const pending = rows.filter(row => !existing.has(row.sourceRef));
   const tasks = pending.filter(row => row.action === 'task');
   const dms = pending.filter(row => row.action === 'dm');
   const discards = pending.filter(row => row.action === 'discard');
   const missingDmOwner = dms.some(row => !row.assignee || !row.agreement.id);
+  const dmLimit = dms.length > MAX_DM_AGREEMENTS
+    ? `Selecciona hasta ${MAX_DM_AGREEMENTS} acuerdos para enviar por MD a la vez.`
+    : new Set(dms.map(row => row.assignee?.id).filter(Boolean)).size > MAX_DM_PEOPLE
+      ? `Selecciona hasta ${MAX_DM_PEOPLE} responsables para enviar por MD a la vez.`
+      : null;
   const total = tasks.length + dms.length + discards.length;
   const title = plannerState?.title || 'Reunión';
   const updateRow = (index, patch) => setRows(previous => previous.map((item, i) => (i === index ? {...item, ...patch} : item)));
@@ -142,9 +153,9 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
   ].filter(Boolean).join(' · ');
 
   const submit = async () => {
-    if (!total || (tasks.length && !targetColumn) || missingDmOwner) return;
+    if (!total || (tasks.length && !targetColumn) || missingDmOwner || dmLimit || state.busy) return;
     setState({busy: true, error: null, done: null});
-    const done = {created: 0, sent: 0, discarded: discards.length, failures: []};
+    const done = {created: 0, sent: 0, previouslySent: 0, discarded: discards.length, failures: []};
     const triage = {};
     try {
       if (tasks.length) {
@@ -172,18 +183,18 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
           agreementId: row.agreement.id,
           assigneeId: row.assignee.id,
         })));
-        const problems = new Map(results.filter(result => !result.ok).map(result => [String(result.assigneeId), result.code]));
+        const byAgreement = new Map(results.map(result => [`${result.assigneeId}:${result.agreementId}`, result]));
         for (const row of dms) {
-          const code = problems.get(String(row.assignee.id));
-          // «Ya lo había recibido» también cuenta como enviado.
-          if (code && code !== 'already_sent') continue;
-          if (!code) done.sent += 1;
-          triage[row.agreement.id] = 'dm';
+          const result = byAgreement.get(`${row.assignee.id}:${row.agreement.id}`);
+          if (result?.ok || result?.code === 'already_sent') {
+            triage[row.agreement.id] = 'dm';
+            if (result.ok) done.sent += 1;
+            else done.previouslySent += 1;
+          } else {
+            const reason = DM_ERRORS[result?.code] || 'tiene un envío sin confirmar. Vuelve a revisar el acuerdo';
+            done.failures.push(`«${row.agreement.content.slice(0, 80)}» · ${row.assignee.name} ${reason}.`);
+          }
         }
-        done.failures = [...problems.entries()].map(([id, code]) => {
-          const name = dms.find(row => String(row.assignee.id) === id)?.assignee.name || 'Una persona';
-          return `${name} ${DM_ERRORS[code] || 'no recibió el MD'}.`;
-        });
       }
       for (const row of discards) if (row.agreement.id) triage[row.agreement.id] = 'discarded';
       if (Object.keys(triage).length) onTriage?.(triage);
@@ -197,6 +208,7 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
   const summary = state.done && [
     state.done.created ? plural(state.done.created, 'Se creó 1 tarea.', 'Se crearon # tareas.') : null,
     state.done.sent ? plural(state.done.sent, 'Se envió 1 acuerdo por MD.', 'Se enviaron # acuerdos por MD.') : null,
+    state.done.previouslySent ? plural(state.done.previouslySent, '1 acuerdo ya tenía entrega confirmada.', '# acuerdos ya tenían entrega confirmada.') : null,
     state.done.discarded ? plural(state.done.discarded, 'Se descartó 1 acuerdo.', 'Se descartaron # acuerdos.') : null,
   ].filter(Boolean);
 
@@ -212,7 +224,15 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
         {state.done ? (
           <div className="flex flex-col gap-2" role="status">
             {(summary.length ? summary : ['No hubo cambios.']).map(line => <p key={line} className="text-sm text-foreground">{line}</p>)}
-            {state.done.failures.map(line => <p key={line} className="text-sm text-destructive">{line}</p>)}
+            {state.done.failures.map((line, index) => <p key={index} className="break-words text-sm text-destructive">{line}</p>)}
+          </div>
+        ) : !loaded && loadError ? (
+          <div className="grid justify-items-start gap-2">
+            <p role="alert" className="text-sm text-muted-foreground">{loadError.status === 401 ? 'Tu sesión venció. Vuelve a entrar para revisar los acuerdos.'
+              : loadError.status === 403 ? 'No tienes acceso a las tareas de este canal.' : 'No pudimos cargar las tareas para revisar estos acuerdos.'}</p>
+            <Button size="sm" variant="outline" onClick={() => loadError.status === 401 ? window.location.reload() : void reloadKanban()}>
+              {loadError.status === 401 ? 'Volver a entrar' : 'Reintentar'}
+            </Button>
           </div>
         ) : !loaded ? (
           <p className="text-sm text-muted-foreground" role="status">Cargando tareas…</p>
@@ -305,6 +325,7 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
                 </Popover>
               </div>
             )}
+            {dmLimit && <p role="status" className="text-sm text-muted-foreground">{dmLimit}</p>}
             {state.error && <p className="text-sm text-destructive" role="alert">{state.error}</p>}
           </>
         )}
@@ -318,7 +339,7 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
           ) : (
             <>
               <Button variant="outline" onClick={onClose}>Decidir después</Button>
-              <Button onClick={submit} disabled={!total || (tasks.length > 0 && !targetColumn) || missingDmOwner || state.busy}>
+              <Button onClick={submit} disabled={!total || (tasks.length > 0 && !targetColumn) || missingDmOwner || Boolean(dmLimit) || state.busy}>
                 {state.busy ? 'Aplicando…' : submitLabel ? submitLabel.charAt(0).toUpperCase() + submitLabel.slice(1) : 'Elige una acción'}
               </Button>
             </>

@@ -12,10 +12,17 @@ import {DesktopSignIn} from '../desktop/DesktopSignIn.jsx';
 import {DiscordMark} from './DiscordMark.jsx';
 import {DesktopWelcome} from '../desktop/DesktopWelcome.jsx';
 import {ChannelRow, ServerChannels} from './ServerChannels.jsx';
+import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
 
 const INSTALL_URL = 'https://discord.com/oauth2/authorize?client_id=1539704001535156254';
 const selectedServer = () => new URLSearchParams(window.location.search).get('server');
 const normalize = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es');
+const hasNameAndId = item => typeof item?.id === 'string' && typeof item.name === 'string';
+
+function usableGuild(guild) {
+  return hasNameAndId(guild) && Array.isArray(guild.channels) && guild.channels.every(channel =>
+    hasNameAndId(channel) && (channel.category == null || typeof channel.category === 'string'));
+}
 
 function SignIn({message}) {
   return (
@@ -89,13 +96,17 @@ function ChannelPicker({user, message}) {
     setState(previous => ({...previous, status: previous.status === 'ready' ? 'ready' : 'loading', refreshing: true, message: null}));
     try {
       const response = await gateFetch('channels', {signal: controller.signal});
+      if (controller.signal.aborted) return;
       if (response.status === 401) { setExpired(true); return; }
       const payload = await response.json().catch(() => null);
       if (!response.ok || !Array.isArray(payload?.guilds)) {
         throw new Error(payload?.message || 'No pudimos leer tus servidores de Discord. Inténtalo de nuevo.');
       }
       if (controller.signal.aborted) return;
-      setState({status: 'ready', refreshing: false, guilds: payload.guilds, truncated: Boolean(payload.truncated), partial: Boolean(payload.partial)});
+      const guilds = payload.guilds.filter(usableGuild);
+      const incomplete = guilds.length !== payload.guilds.length;
+      if (incomplete && !guilds.length) throw new Error('La lista de canales llegó incompleta. Vuelve a consultarla.');
+      setState({status: 'ready', refreshing: false, guilds, truncated: Boolean(payload.truncated), partial: incomplete || Boolean(payload.partial)});
     } catch (error) {
       if (controller.signal.aborted && !timedOut) return;
       const detail = timedOut ? 'Discord está tardando demasiado. Inténtalo de nuevo.'
@@ -111,8 +122,13 @@ function ChannelPicker({user, message}) {
 
   useEffect(() => {
     const back = () => { setServerId(selectedServer()); setQuery(''); pendingFocus.current = true; };
+    const restore = event => { if (event.persisted) setOpening(null); };
     window.addEventListener('popstate', back);
-    return () => window.removeEventListener('popstate', back);
+    window.addEventListener('pageshow', restore);
+    return () => {
+      window.removeEventListener('popstate', back);
+      window.removeEventListener('pageshow', restore);
+    };
   }, []);
 
   useEffect(() => {
@@ -174,7 +190,7 @@ function ChannelPicker({user, message}) {
           {message && <p className="web-gate-alert" role="alert">{message}</p>}
           {(state.message || state.partial) && <div className="web-gate-alert web-home-notice" role="alert"><p>{state.message || 'No pudimos consultar todos tus servidores. Puedes entrar a los disponibles o intentar de nuevo.'}</p>{retry}</div>}
           {state.truncated && <p className="web-home-notice web-gate-note">Mostramos una parte de tus servidores con Bardo. Para llegar a otro, abre Bardo desde ese canal en Discord.</p>}
-          {state.status === 'loading' && <div className="web-home-loading"><p role="status">Buscando tus servidores…</p><div aria-hidden="true" className="web-home-placeholder" /><div aria-hidden="true" className="web-home-placeholder" /></div>}
+          {state.status === 'loading' && <LoadingSkeleton label="Buscando tus servidores…" rows={2} />}
           {state.status === 'ready' && <>
             <section className="web-home-directory" aria-label={serverId ? 'Canales disponibles' : 'Servidores disponibles'}>
               <div className={`web-home-toolbar${serverId ? ' web-home-toolbar--sticky' : ''}`}>
@@ -211,7 +227,7 @@ function ChannelPicker({user, message}) {
   );
 }
 
-function GateError({message, onRetry}) {
+function GateError({message, onRetry, canPickChannel}) {
   return (
     <main className="web-gate web-gate--center">
       <section className="web-gate-card" role="alert">
@@ -219,6 +235,7 @@ function GateError({message, onRetry}) {
         <h1>No pudimos abrir Bardo</h1>
         <p>{message}</p>
         <Button size="lg" className="web-gate-primary" onClick={onRetry}>Intentar de nuevo</Button>
+        {canPickChannel && <a href={channelPickerHref()} className="web-home-back">Elegir otro canal</a>}
       </section>
     </main>
   );
@@ -229,5 +246,5 @@ export function WebGate({gate, onRetry}) {
   if (gate.gate === 'signin') return isDesktopApp() ? <DesktopSignIn message={gate.message} onSignedIn={onRetry} /> : <SignIn message={gate.message} />;
   if (gate.gate === 'welcome' && !welcomeDone) return <DesktopWelcome user={gate.user} onDone={() => setWelcomeDone(true)} />;
   if (gate.gate === 'picker' || gate.gate === 'welcome') return <ChannelPicker user={gate.user} message={gate.message} />;
-  return <GateError message={gate.message} onRetry={onRetry} />;
+  return <GateError message={gate.message} onRetry={onRetry} canPickChannel={gate.canPickChannel} />;
 }

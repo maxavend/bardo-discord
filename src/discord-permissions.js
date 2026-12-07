@@ -250,12 +250,23 @@ export function createDiscordPermissionChecker(env, guildId, userId) {
     const hit = permissionCache.get(cacheKey);
     if (cacheTtlMs > 0 && hit && hit.expiresAt > Date.now()) return hit.permissions;
 
-    const permissions = await computeChannelPermissionsUncached(channelId);
-    if (cacheTtlMs > 0) {
-      permissionCache.set(cacheKey, {permissions, expiresAt: Date.now() + cacheTtlMs});
-      if (permissionCache.size > 5_000) permissionCache.delete(permissionCache.keys().next().value);
+    // Replace the previous grant as soon as a fresh check starts. Other API
+    // requests can share this lookup, and a slower, older lookup cannot put
+    // its result back after Discord confirms a revocation.
+    const entry = {
+      permissions: computeChannelPermissionsUncached(channelId),
+      expiresAt: Date.now() + (cacheTtlMs > 0 ? cacheTtlMs : PERMISSION_CACHE_TTL_MS),
+    };
+    permissionCache.set(cacheKey, entry);
+    if (permissionCache.size > 5_000) permissionCache.delete(permissionCache.keys().next().value);
+    try {
+      return await entry.permissions;
+    } catch (error) {
+      if (permissionCache.get(cacheKey) === entry) permissionCache.delete(cacheKey);
+      throw error;
+    } finally {
+      if (cacheTtlMs <= 0 && permissionCache.get(cacheKey) === entry) permissionCache.delete(cacheKey);
     }
-    return permissions;
   };
 
   const computeChannelPermissionsUncached = async channelId => {

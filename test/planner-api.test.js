@@ -174,6 +174,12 @@ test('MD de acuerdos: texto desde la reunión guardada, una vez por persona y so
     { assigneeId: '98765432', ok: true, code: null, count: 2 },
     { assigneeId: '12345678', ok: false, code: 'no_access', count: 1 },
   ]);
+  assert.deepEqual(json.itemResults, [
+    {assigneeId: '98765432', agreementId: 'no-existe', ok: false, code: 'not_saved'},
+    {assigneeId: '98765432', agreementId: 'd-1', ok: true, code: null},
+    {assigneeId: '98765432', agreementId: 'd-2', ok: true, code: null},
+    {assigneeId: '12345678', agreementId: 'd-1', ok: false, code: 'no_access'},
+  ]);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].channel, 'dm-98765432');
   assert.match(sent[0].body, /Enviar la propuesta/);
@@ -182,6 +188,7 @@ test('MD de acuerdos: texto desde la reunión guardada, una vez por persona y so
   // Repetir no vuelve a enviar.
   const again = await send([{ agreementId: 'd-1', assigneeId: '98765432' }]);
   assert.deepEqual(again.json.results, [{ assigneeId: '98765432', ok: false, code: 'already_sent', count: 1 }]);
+  assert.deepEqual(again.json.itemResults, [{assigneeId: '98765432', agreementId: 'd-1', ok: false, code: 'already_sent'}]);
   assert.equal(sent.length, 1);
 
   // Sin permiso para escribir en el canal no se envía nada.
@@ -190,6 +197,65 @@ test('MD de acuerdos: texto desde la reunión guardada, una vez por persona y so
   clearDiscordPermissionCache(env.DISCORD_FETCH);
   assert.equal((await send([{ agreementId: 'd-2', assigneeId: '55555555' }])).status, 403);
   assert.equal((await send([])).status, 400);
+});
+
+test('los límites de lote se validan antes de enviar y el cupo horario se reserva por acuerdo', async () => {
+  const {db, env} = await setup();
+  const decisions = ['previo', 'en-curso', 'nuevo-a', 'nuevo-b'].map(id => ({id, content: id}));
+  const created = await createMeeting(env, {blocks: [{id: 'bloque', decisions}]});
+  const meetingId = created.json.id;
+  const assigneeId = '98765432';
+  const base = env.DISCORD_FETCH;
+  const sent = [];
+  env.DISCORD_FETCH = async (input, init) => {
+    const {pathname} = new URL(input);
+    if (pathname === `/api/v10/guilds/${GUILD}/roles`) return Response.json([{id: GUILD, permissions: '3072'}]);
+    if (pathname === '/api/v10/users/@me/channels') return Response.json({id: 'dm-1'});
+    if (pathname === '/api/v10/channels/dm-1/messages') {
+      sent.push(init.body);
+      return Response.json({id: 'message-1'});
+    }
+    return base(input, init);
+  };
+  const send = items => call(env, `/api/planner/sessions/${meetingId}/agreements/dm`, {method: 'POST', body: {items}});
+  assert.equal((await send(Array.from({length: 26}, (_, i) => ({agreementId: String(i), assigneeId})))).status, 422);
+  assert.equal((await send(Array.from({length: 11}, (_, i) => ({agreementId: 'nuevo-a', assigneeId: String(123456 + i)})))).status, 422);
+  assert.equal(sent.length, 0);
+  const reserve = db.sqlite.prepare('INSERT INTO planner_agreement_dms VALUES (?, ?, ?, ?, ?, ?)');
+  for (let i = 0; i < 29; i += 1) {
+    const id = i === 0 ? 'previo' : i === 1 ? 'en-curso' : `historial-${i}`;
+    reserve.run(meetingId, id, assigneeId, 'user-123', i === 1 ? 'pending' : 'sent', new Date().toISOString());
+  }
+  const [first, second] = await Promise.all([
+    send(['previo', 'en-curso', 'nuevo-a'].map(agreementId => ({agreementId, assigneeId}))),
+    send([{agreementId: 'nuevo-b', assigneeId}]),
+  ]);
+  const outcomes = [...first.json.itemResults, ...second.json.itemResults];
+  assert.equal(outcomes.find(item => item.agreementId === 'previo').code, 'already_sent');
+  assert.equal(outcomes.find(item => item.agreementId === 'en-curso').code, 'delivery_pending');
+  const successful = outcomes.filter(item => item.ok);
+  assert.equal(successful.length, 1);
+  assert.equal(outcomes.filter(item => item.code === 'rate_limited').length, 1);
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].includes(successful[0].agreementId));
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM planner_agreement_dms').get().n, 30);
+
+  db.sqlite.exec('DROP TABLE user_settings');
+  const unavailable = await send([{agreementId: 'nuevo-a', assigneeId}]);
+  assert.equal(unavailable.json.itemResults[0].code, 'verification_unavailable');
+  assert.equal(sent.length, 1);
+});
+
+test('el MD presenta cada acuerdo confirmado incluso cuando hay 25 textos largos', async () => {
+  const {buildAgreementDmPayload} = await import('../src/components.js');
+  const items = Array.from({length: 25}, (_, i) => ({
+    content: `Acuerdo ${String(i + 1).padStart(2, '0')} ${'detalle '.repeat(80)}`,
+    origin: 'Bloque con un nombre largo'.repeat(5),
+  }));
+  const payload = buildAgreementDmPayload({items, meetingTitle: 'Acta', guildId: GUILD, channelId: CHANNEL});
+  const body = payload.components[0].components[1].content;
+  assert.ok(body.length <= 3000);
+  for (const item of items) assert.ok(body.includes(item.content.slice(0, 10)));
 });
 
 test('POST crea una reunión y GET la lista; status NULL cuenta como activa', async () => {
@@ -527,4 +593,37 @@ test('la búsqueda de miembros se comparte un minuto y tiene un límite por pers
   }
   assert.ok(limited, 'tarde o temprano responde 429');
   assert.equal(limited.json.error, 'rate_limited');
+});
+
+test('historial activo y archivado pasa de 25 con fechas empatadas, altas concurrentes y búsqueda literal', async () => {
+  const {db, env} = await setup();
+  const insert = db.sqlite.prepare(`INSERT INTO planner_sessions
+    (id, guild_id, channel_id, title, date, start_time, target_duration, blocks_json, status, created_at, created_by, updated_at, updated_by)
+    VALUES (?, ?, ?, ?, '2026-11-10', '10:00', 30, '[]', ?, ?, 'u', ?, 'u')`);
+  const instant = '2026-11-10T10:00:00.000Z';
+  const endpoint = '/api/planner/sessions';
+  for (const status of ['scheduled', 'archived']) {
+    const ids = Array.from({length: 31}, (_, index) => `${status}-${String(index).padStart(2, '0')}`);
+    for (const id of ids) insert.run(id, GUILD, CHANNEL, id === ids[0] ? 'Acta 100%_histórica' : id, status, instant, instant);
+    insert.run(status + '-priv', GUILD, 'channel-b', 'Acta 100%_histórica', status, instant, instant);
+    const archive = status === 'archived' ? 'archived=1&' : '';
+    const first = await call(env, endpoint + '?' + archive);
+    assert.equal(first.status, 200);
+    assert.equal(first.json.sessions.length, 25);
+    assert.ok(first.json.nextCursor);
+    insert.run(status + '-nueva-A', GUILD, CHANNEL, 'Alta A', status, instant, instant);
+    insert.run(status + '-nueva-B', GUILD, CHANNEL, 'Alta B', status, instant, instant);
+    const pageUrl = endpoint + '?' + archive + new URLSearchParams({cursor: first.json.nextCursor});
+    const second = await call(env, pageUrl);
+    assert.equal(second.json.nextCursor, null);
+    assert.deepEqual([...first.json.sessions, ...second.json.sessions].map(s => s.id), [...ids].reverse());
+    const search = await call(env, endpoint + '?' + archive + new URLSearchParams({q: 'HISTORICA 100%_'}));
+    assert.deepEqual(search.json.sessions.map(s => s.id), [ids[0]]);
+    const direct = await call(env, endpoint + '/' + ids[0] + '?fresh=1');
+    assert.equal(direct.json.id, ids[0]);
+    assert.equal((await call(env, pageUrl + '&q=otra')).status, 400);
+    assert.equal((await call(env, pageUrl, {token: 'token-b'})).status, 400);
+  }
+  assert.equal((await call(env, endpoint + '?cursor=')).status, 400);
+  assert.equal((await call(env, endpoint + '?limit=26')).status, 400);
 });

@@ -23,7 +23,7 @@ export function currentTimeZone() {
 
 export function listTimeZones() {
   try {
-    if (typeof Intl.supportedValuesOf === 'function') return Intl.supportedValuesOf('timeZone');
+    if (typeof Intl.supportedValuesOf === 'function') return [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])];
   } catch {
     // Navegadores antiguos: lista mínima.
   }
@@ -59,12 +59,29 @@ export function describeTimeZone(timeZone, now = new Date()) {
   }
 }
 
-export async function fetchSettings() {
-  return plannerRequest('/api/settings');
+async function settingsRequest(path, init = {}, personalOnly = false) {
+  const timeout = AbortSignal.timeout(15000);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  let snapshot;
+  try {
+    snapshot = await plannerRequest(path, {...init, signal});
+  } catch (error) {
+    if (error.status === 0) throw new Error('No pudimos conectar con Bardo. Revisa tu conexión e inténtalo de nuevo.');
+    throw error;
+  }
+  if (!snapshot?.personal || (!personalOnly && (!snapshot.space || !snapshot.server || !snapshot.effective || !snapshot.permissions))) {
+    throw new Error('Bardo no pudo confirmar los ajustes. Vuelve a intentarlo.');
+  }
+  return snapshot;
+}
+
+export function fetchSettings(signal) {
+  return settingsRequest('/api/settings', {signal});
 }
 
 export async function patchSettings(section, fields) {
-  return plannerRequest(`/api/settings/${section}`, {method: 'PATCH', body: JSON.stringify(fields)});
+  const personalOnly = section === 'personal' && !('taskDmNotices' in fields);
+  return settingsRequest(`/api/settings/${section}`, {method: 'PATCH', body: JSON.stringify(fields)}, personalOnly);
 }
 
 /** Lleva los cambios del espacio al resto de la app (nombre en el header, "hoy"). */

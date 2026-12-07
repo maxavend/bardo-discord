@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
 import {Archive, ChevronDown, Folder, MoreHorizontal, Tags} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group';
@@ -212,21 +213,26 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
   const loadArchived = useCallback(() => engine.listArchived(), [engine]);
 
   if (!loaded) {
+    const expired = loadError?.status === 401;
     return (
-      <section className="kanban-page route-active" aria-busy="true">
+      <section className="kanban-page route-active">
         <div className="kanban-inner">
           {loadError ? (
             <Empty className="mt-10">
               <EmptyHeader>
-                <EmptyTitle>No se pudieron cargar las tareas</EmptyTitle>
-                <EmptyDescription>{loadError.status === 403 ? 'No tienes acceso a este canal en Discord.' : 'Revisa tu conexión e inténtalo de nuevo.'}</EmptyDescription>
+                <EmptyTitle>{expired ? 'Tu sesión de Bardo terminó' : 'No se pudieron cargar las tareas'}</EmptyTitle>
+                <EmptyDescription>{expired
+                  ? 'Vuelve a entrar para sincronizar tus cambios pendientes.'
+                  : loadError.status === 403 ? 'No tienes acceso a este canal en Discord.' : 'Revisa tu conexión e inténtalo de nuevo.'}</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button variant="secondary" size="sm" onClick={() => void reloadKanban()}>Reintentar</Button>
+                <Button variant="secondary" size="sm" onClick={() => expired ? window.location.reload() : void reloadKanban()}>
+                  {expired ? 'Volver a entrar' : 'Reintentar'}
+                </Button>
               </EmptyContent>
             </Empty>
           ) : (
-            <p className="mt-10 text-center text-sm text-muted-foreground" role="status">Cargando tareas…</p>
+            <LoadingSkeleton variant="board" label="Cargando tareas…" />
           )}
         </div>
       </section>

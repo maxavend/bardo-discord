@@ -326,6 +326,8 @@ Además de la Activity, Bardo puede usarse como una web aparte y desde herramien
 
 Claude Code, Codex y otros clientes compatibles se conectan a `/mcp` y autorizan con OAuth en el navegador. Cada herramienta actúa con el nombre de quien la autorizó y pasa por los mismos permisos que la interfaz.
 
+En el menú de tu cuenta en la web, abre **Conexiones de IA**, elige tu cliente y pulsa **Copiar prompt para mi agente**. Pégalo en el cliente y completa la autorización de Bardo en el navegador. El agente comprueba el resultado con `connection_status`, que devuelve los permisos concedidos sin leer contenido del canal. La configuración manual ofrece la dirección de esta instalación y los comandos del cliente. [Guía MCP de Codex](https://developers.openai.com/codex/mcp/) · [Guía MCP de Claude Code](https://code.claude.com/docs/en/mcp)
+
 | Permiso | Permite | Al autorizar |
 | --- | --- | --- |
 | `bardo:read` | Ver canales, documentos, reuniones, tareas y personas | Siempre incluido |

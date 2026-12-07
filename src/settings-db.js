@@ -76,25 +76,18 @@ export async function loadEffectiveSettings(db, guildId, channelId, defaults = D
   return resolveSettings(server, space, defaults);
 }
 
-function mergeFields(current, fields) {
-  return {
-    timeZone: 'timeZone' in fields ? fields.timeZone : current.timeZone,
-    taskChannelNotices: 'taskChannelNotices' in fields ? fields.taskChannelNotices : current.taskChannelNotices,
-    taskDmNotices: 'taskDmNotices' in fields ? fields.taskDmNotices : current.taskDmNotices,
-  };
-}
-
 export async function saveGuildSettings(db, guildId, fields, userId) {
-  const current = await loadGuildSettings(db, guildId);
-  const next = mergeFields(current, fields);
-  // Elegirla a mano deja de ser "detectada".
-  const detected = 'timeZone' in fields ? false : current.timeZoneDetected;
   await db.prepare(`INSERT INTO guild_settings (guild_id, time_zone, time_zone_detected, task_channel_notices, task_dm_notices, updated_at, updated_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(guild_id) DO UPDATE SET time_zone = excluded.time_zone, time_zone_detected = excluded.time_zone_detected,
-      task_channel_notices = excluded.task_channel_notices, task_dm_notices = excluded.task_dm_notices,
+    VALUES (?, ?, 0, ?, ?, ?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      time_zone = CASE WHEN ? THEN excluded.time_zone ELSE guild_settings.time_zone END,
+      time_zone_detected = CASE WHEN ? THEN 0 ELSE guild_settings.time_zone_detected END,
+      task_channel_notices = CASE WHEN ? THEN excluded.task_channel_notices ELSE guild_settings.task_channel_notices END,
+      task_dm_notices = CASE WHEN ? THEN excluded.task_dm_notices ELSE guild_settings.task_dm_notices END,
       updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
-    .bind(guildId, next.timeZone, detected ? 1 : 0, toInt(next.taskChannelNotices), toInt(next.taskDmNotices), new Date().toISOString(), userId)
+    .bind(guildId, fields.timeZone ?? null, toInt(fields.taskChannelNotices), toInt(fields.taskDmNotices),
+      new Date().toISOString(), userId, Number('timeZone' in fields), Number('timeZone' in fields),
+      Number('taskChannelNotices' in fields), Number('taskDmNotices' in fields))
     .run();
 }
 
@@ -109,15 +102,17 @@ export async function saveDetectedGuildTimeZone(db, guildId, timeZone, userId) {
   return Number(result.meta?.changes) === 1;
 }
 
-export async function saveChannelSettings(db, guildId, channelId, fields, userId) {
-  const next = mergeFields(await loadChannelSettings(db, guildId, channelId), fields);
-  await db.prepare(`INSERT INTO channel_settings (guild_id, channel_id, time_zone, task_channel_notices, task_dm_notices, updated_at, updated_by)
+export function channelSettingsStatement(db, guildId, channelId, fields, userId) {
+  return db.prepare(`INSERT INTO channel_settings (guild_id, channel_id, time_zone, task_channel_notices, task_dm_notices, updated_at, updated_by)
     VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(guild_id, channel_id) DO UPDATE SET time_zone = excluded.time_zone,
-      task_channel_notices = excluded.task_channel_notices, task_dm_notices = excluded.task_dm_notices,
+    ON CONFLICT(guild_id, channel_id) DO UPDATE SET
+      time_zone = CASE WHEN ? THEN excluded.time_zone ELSE channel_settings.time_zone END,
+      task_channel_notices = CASE WHEN ? THEN excluded.task_channel_notices ELSE channel_settings.task_channel_notices END,
+      task_dm_notices = CASE WHEN ? THEN excluded.task_dm_notices ELSE channel_settings.task_dm_notices END,
       updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
-    .bind(guildId, channelId, next.timeZone, toInt(next.taskChannelNotices), toInt(next.taskDmNotices), new Date().toISOString(), userId)
-    .run();
+    .bind(guildId, channelId, fields.timeZone ?? null, toInt(fields.taskChannelNotices), toInt(fields.taskDmNotices),
+      new Date().toISOString(), userId, Number('timeZone' in fields), Number('taskChannelNotices' in fields),
+      Number('taskDmNotices' in fields));
 }
 
 /** Guarda solo los campos presentes; los demás quedan como estaban. */

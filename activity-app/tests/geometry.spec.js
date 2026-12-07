@@ -48,6 +48,8 @@ function auditWrappedButtons() {
     const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent.trim()) continue;
+      // The mobile header keeps an accessible label on its icon-only buttons.
+      if (getComputedStyle(node.parentElement).clipPath === 'inset(50%)') continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       rects.push(...[...range.getClientRects()].filter(r => r.width > 0));
@@ -55,7 +57,9 @@ function auditWrappedButtons() {
     rects.sort((a, b) => a.top - b.top);
     const lines = rects.reduce((count, r, i) => (i && r.top >= rects[i - 1].top + rects[i - 1].height * 0.6 ? count + 1 : count), rects.length ? 1 : 0);
     if (lines > 1) problems.push(`${label}: ${lines} líneas`);
-    else if (button.scrollWidth > button.clientWidth + 1) problems.push(`${label}: texto cortado`);
+    // Measure the text itself. The 44px touch target can extend outside the
+    // painted button and contributes to scrollWidth even when the text fits.
+    else if (rects.some(r => r.left < rect.left - 1 || r.right > rect.right + 1)) problems.push(`${label}: texto cortado`);
   }
   return problems;
 }

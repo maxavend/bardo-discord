@@ -54,8 +54,14 @@ export async function fetchDocsLibrary({fetchImpl, headers = {}, attempts = 4, s
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     let retryAfter = null;
     try {
-      const response = await doFetch('/api/docs', {headers, cache: 'no-store'});
-      if (response.ok) return {ok: true, payload: await response.json()};
+      const response = await doFetch('/api/docs?initial=1', {headers, cache: 'no-store'});
+      if (response.ok) {
+        const payload = await response.json();
+        if (!Array.isArray(payload?.documents) || payload.documents.some(item => !item?.id)) {
+          throw new HttpError(503, {error: 'invalid_library'});
+        }
+        return {ok: true, payload};
+      }
       let data = null;
       try { data = await response.json(); } catch {}
       lastError = new HttpError(response.status, data);
@@ -132,17 +138,17 @@ export function toRemotePayload(doc) {
   };
 }
 
-const signatureCache = new Map();
+const signatureCache = new WeakMap();
 
 /** Firma del contenido sincronizable (título, descripción y Markdown). */
 export function docSignature(doc) {
-  const key = `${doc.title ?? ''}\u0000${doc.description ?? ''}\u0000${doc.body ?? ''}`;
-  const cached = signatureCache.get(key);
-  if (cached) return cached;
+  const cached = signatureCache.get(doc);
+  if (cached && cached.title === doc.title && cached.description === doc.description && cached.body === doc.body) {
+    return cached.value;
+  }
   const payload = toRemotePayload(doc);
   const value = JSON.stringify([payload.title, payload.description, payload.markdown]);
-  if (signatureCache.size > 400) signatureCache.clear();
-  signatureCache.set(key, value);
+  signatureCache.set(doc, {title: doc.title, description: doc.description, body: doc.body, value});
   return value;
 }
 
@@ -202,13 +208,14 @@ export function isUnsavedLocalDoc(doc) {
  * @param {{fetchImpl?: typeof fetch, getHeaders?: () => Record<string,string>}} options
  */
 export function createApiRequest({fetchImpl, getHeaders = () => ({})} = {}) {
-  return async function request(path, {method = 'GET', body, keepalive = false} = {}) {
+  return async function request(path, {method = 'GET', body, keepalive = false, signal} = {}) {
     const doFetch = fetchImpl || globalThis.fetch.bind(globalThis);
     const serialized = body === undefined ? undefined : JSON.stringify(body);
     let response;
     try {
       response = await doFetch(path, {
         method,
+        signal,
         headers: {'Content-Type': 'application/json', Accept: 'application/json', ...getHeaders()},
         body: serialized,
         cache: 'no-store',
@@ -321,6 +328,7 @@ export function createDocsSync({
           if (!entry?.doc?.id) return;
           target.set(id, {
             doc: entry.doc,
+            restoredFromQueue: true,
             baseUpdatedAt: entry.baseUpdatedAt ?? null,
             version: Number(entry.version) || 1,
             // En un arranque nuevo se reintenta todo una vez, incluso lo que falló.
@@ -468,14 +476,30 @@ export function createDocsSync({
    */
   function registerCached(docs = []) {
     docs.forEach(doc => {
-      if (!doc?.id || remote.has(doc.id) || String(doc.id).startsWith('local-') && !doc.serverUpdatedAt) return;
+      if (!doc?.id || remote.has(doc.id) || isUnsavedLocalDoc(doc)) return;
       remote.set(doc.id, {
+        cached: true,
         sig: docSignature(doc),
         updatedAt: doc.serverUpdatedAt || null,
         archived: Boolean(doc.archived),
         importStatus: doc.importStatus || 'ready',
       });
     });
+  }
+
+  /** Al recuperar la red, reemplaza la copia de arranque por el listado autorizado. */
+  function refreshLibrary(items) {
+    registerRemote(items);
+    const removedIds = [];
+    for (const [id, known] of remote) {
+      // El listado de activos es acotado. Conserva lo abierto individualmente,
+      // los archivados ya verificados y el trabajo local pendiente.
+      if (known.cached && !pending.has(id)) {
+        remote.delete(id);
+        removedIds.push(id);
+      }
+    }
+    return {type: 'refresh', removedIds, docs: items.filter(item => !pending.has(item.id)).map(item => serverDocToLocal(item))};
   }
 
   /** Superpone las ediciones pendientes (no confirmadas) sobre los documentos del servidor. */
@@ -630,6 +654,15 @@ export function createDocsSync({
     let r = remote.get(id);
     const sig = docSignature(doc);
 
+    // Al arrancar sin red, biblioteca y cola pueden contener la misma edición
+    // local. Solo el servidor puede confirmar qué contenido y archivo recibió.
+    if (entry.restoredFromQueue && (r?.cached || (!r && entry.baseUpdatedAt))) {
+      const current = documentFrom(await request(`/api/docs/${encodeURIComponent(id)}`));
+      if (current?.id !== id) throw new HttpError(503);
+      registerRemote([current]);
+      r = remote.get(id);
+    }
+
     // Una entrada antigua sin ámbito nunca se crea en el canal actual.
     if (!r && entry.legacy) return park(id, entry);
 
@@ -675,7 +708,7 @@ export function createDocsSync({
           keepalive: keepaliveMode,
         });
         const saved = documentFrom(data);
-        r = {...r, sig, updatedAt: saved?.updatedAt || r.updatedAt};
+        r = {...r, cached: false, sig, updatedAt: saved?.updatedAt || r.updatedAt};
         remote.set(id, r);
         entry.baseUpdatedAt = r.updatedAt;
         if (saved) onRemote({type: 'saved', id, document: saved});
@@ -695,7 +728,7 @@ export function createDocsSync({
           if (isChecklistOnly(entry)) return rebaseChecklist(id, entry, current);
           return conflict(id, entry, current);
         }
-        if (error?.status === 403) {
+        if (error?.status === 403 && (entry.legacy || error?.data?.error === 'read_only')) {
           return recreateAsNew(id, entry);
         }
         if (error?.status === 404) {
@@ -731,7 +764,7 @@ export function createDocsSync({
       }
       // Archivar/restaurar cambia updatedAt en el servidor: adoptarlo para que
       // el próximo PATCH no sea un conflicto falso.
-      r = {...r, archived: Boolean(doc.archived), updatedAt: changed?.updatedAt || r.updatedAt};
+      r = {...r, cached: false, archived: Boolean(doc.archived), updatedAt: changed?.updatedAt || r.updatedAt};
       remote.set(id, r);
       if (changed?.updatedAt) entry.baseUpdatedAt = changed.updatedAt;
     }
@@ -867,7 +900,7 @@ export function createDocsSync({
 
   function markSaved(id, entry, version, sig, saved) {
     const r = remote.get(id) || {archived: false, importStatus: 'ready'};
-    remote.set(id, {...r, sig, updatedAt: saved?.updatedAt || r.updatedAt || null});
+    remote.set(id, {...r, cached: false, sig, updatedAt: saved?.updatedAt || r.updatedAt || null});
     entry.baseUpdatedAt = saved?.updatedAt || entry.baseUpdatedAt;
     if (saved) onRemote({type: 'saved', id, document: saved});
     if (pending.get(id) === entry && entry.version === version && Boolean(entry.doc.archived) === Boolean(remote.get(id).archived)) {
@@ -892,6 +925,7 @@ export function createDocsSync({
       if (entry.failed || keepaliveSent.get(id) === entry.version) return;
       const doc = entry.doc;
       const r = remote.get(id);
+      if (entry.restoredFromQueue && (r?.cached || (!r && entry.baseUpdatedAt))) return;
       const sig = docSignature(doc);
       let path;
       let method;
@@ -1017,6 +1051,7 @@ export function createDocsSync({
     loadPending,
     registerRemote,
     registerCached,
+    refreshLibrary,
     overlayPending,
     track,
     enqueue,
@@ -1027,6 +1062,13 @@ export function createDocsSync({
     stateFor,
     forget,
     noteChecklistToggle,
+    retryAuthorized(id) {
+      const entry = pending.get(id);
+      if (entry?.failed !== 403) return;
+      entry.failed = null;
+      persist();
+      schedule(0);
+    },
     retryNow() {
       retryAttempt = 0;
       if (retryTimer) {

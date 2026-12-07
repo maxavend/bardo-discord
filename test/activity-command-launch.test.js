@@ -40,10 +40,16 @@ test('production boot opens Home without a deleted-document notice for command I
       globalThis.fetch = async url => Response.json(String(url).includes('/api/docs')
         ? {documents: [], contextDocumentId: null, launchTarget: 'home'}
         : {sessions: [], roles: [], members: []});
-      await prepareBardoProduction({sdk: {}, guildId: 'g', channelId: 'c'});
+      const presence = Promise.withResolvers();
+      const sdk = {commands: {getInstanceConnectedParticipants: () => presence.promise}};
+      await prepareBardoProduction({sdk, guildId: 'g', channelId: 'c'});
       assert.equal(location.hash, '#home');
       assert.equal(window.__BARDO_LAUNCH_MISSING_DOC__, null);
       assert.equal(window.__BARDO_DOCUMENT_ID__, null);
+      assert.deepEqual(window.__bardoLiveParticipants, []);
+      presence.resolve({participants: [{id: 'member', username: 'Dani'}]});
+      await presence.promise;
+      assert.equal(window.__bardoLiveParticipants[0].username, 'Dani');
     }
   } finally {Object.assign(globalThis, original); setDocsStorageScope(null);}
 });

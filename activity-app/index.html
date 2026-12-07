@@ -2,15 +2,26 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="bardo-build" content="docs-channel-library-v1" />
     <meta name="bardo-auth" content="discord-guild-auth-v1" />
-    <title>Bardo · Docs</title>
+    <title>Bardo</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
   <body class="bg-background text-foreground">
-    <div id="root"></div>
+    <noscript><p>Activa JavaScript en tu navegador para abrir Bardo.</p></noscript>
+    <div id="root">
+      <div class="loading-shell" data-variant="gate">
+        <div class="sk-header"><div class="sk-identity">
+          <span class="workspace-mark" aria-hidden="true"></span>
+          <span class="sk-status" role="status">Abriendo Bardo…</span>
+        </div></div>
+        <div class="sk-content sk-gate" aria-hidden="true">
+          <span class="sk-line sk-title"></span><span class="sk-line"></span><span class="sk-line sk-subtitle"></span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

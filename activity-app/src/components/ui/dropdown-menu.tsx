@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useNarrowScreen } from "@/lib/use-narrow-screen.js"
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
 import { ChevronRight, Check } from "lucide-react"
 
@@ -136,23 +137,10 @@ function DropdownMenuItem({
 // En pantallas angostas el menú ocupa casi todo el ancho y un submenú lateral
 // se saldría de la pantalla: ahí cada submenú se despliega dentro del mismo
 // menú, con su disparador como título del grupo.
-const NARROW_QUERY = "(max-width: 767px)"
-
-function subscribeNarrow(onChange: () => void) {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {}
-  const query = window.matchMedia(NARROW_QUERY)
-  query.addEventListener("change", onChange)
-  return () => query.removeEventListener("change", onChange)
-}
-
-function isNarrowScreen() {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW_QUERY).matches
-}
-
 const SubInlineContext = React.createContext(false)
 
 function DropdownMenuSub({ children, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
-  const inline = React.useSyncExternalStore(subscribeNarrow, isNarrowScreen, () => false)
+  const inline = useNarrowScreen()
   if (inline) {
     return (
       <SubInlineContext.Provider value={true}>

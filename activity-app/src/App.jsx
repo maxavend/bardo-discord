@@ -1,5 +1,9 @@
+import {parseRoute} from './app-route.js';
+import {ReaderOutline} from './reader/ReaderOutline.jsx';
+import {loadEditor, loadKanban, loadPlanner, listenForRouteIntent} from './route-modules.js';
 import { OverlayScrollArea } from "@/components/ui/scroll-area";
-import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {LoadingSkeleton} from './loading/LoadingSkeleton.jsx';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { IconButton } from '@/components/ui/icon-button.jsx';
@@ -81,6 +85,8 @@ import {convertDocumentFile} from './production-import-normalizer.js';
 import {htmlToMarkdown, markdownToHtml} from './editor/bardo-markdown.js';
 import {DOCS_KEYS, scopedDocsKey} from './docs-storage.js';
 import {checklistItems, documentPlainText, filterDocumentsByQuery, isEmptyDocSnapshot} from './docs-text.js';
+import {documentVisibility} from './docs-visibility.js';
+import {useDocumentHistory} from './use-document-history.js';
 import {copyTextToClipboard} from './docs-clipboard.js';
 import {shareBardoLinkWithFeedback} from './share-link.js';
 import {SPACES, canEditDoc, canManageDoc, docRole, docSpace, docSpaceNote, docsInSpace, isPersonalDoc, isSharedWithMe, libraryHashFor} from './doc-space.js';
@@ -95,29 +101,10 @@ import {SegmentIndicator} from '@/components/ui/segment-indicator';
 import {isPlannerRemoteEnabled} from './planner/planner-sync.js';
 import {getStartModulePreference, lastModuleHash, rememberLastModule, reportDetectedTimeZone} from './settings/settings-client.js';
 
-// Tareas carga su propio chunk (con dnd-kit) solo al abrirse.
-// Los módulos pesados (el editor con Plate, Reuniones y Tareas) no van en la
-// carga inicial: cada vista baja solo lo suyo y el resto se descarga en
-// segundo plano cuando el navegador queda libre (prefetchModules).
-const loadEditor = () => import('./editor/BardoEditor.jsx');
-const loadPlanner = () => import('./planner/PlannerModule.jsx');
-const loadKanban = () => import('./kanban/KanbanModule.jsx');
 const BardoEditor = lazy(() => loadEditor().then(module => ({default: module.BardoEditor})));
 const PlannerModule = lazy(() => loadPlanner().then(module => ({default: module.PlannerModule})));
 const KanbanModule = lazy(loadKanban);
 
-function prefetchModules() {
-  const load = () => {
-    // Un fallo aquí no importa: la vista lo vuelve a pedir al abrirse.
-    for (const loader of [loadEditor, loadPlanner, loadKanban]) loader().catch(() => {});
-  };
-  if (typeof window.requestIdleCallback === 'function') {
-    const id = window.requestIdleCallback(load, {timeout: 4000});
-    return () => window.cancelIdleCallback(id);
-  }
-  const id = window.setTimeout(load, 2000);
-  return () => window.clearTimeout(id);
-}
 const SettingsDialog = lazy(() => import('./settings/SettingsDialog.jsx'));
 export {applyDiscordTheme, collectDiscordThemeDiagnostics, resolveDiscordTheme} from './discord-theme.js';
 
@@ -148,25 +135,6 @@ function rememberMinutesHash(docId, hash) {
 const STORE_VERSION = 1;
 
 
-function parseRoute() {
-  let raw;
-  try { raw = decodeURIComponent(location.hash.replace(/^#/, '')); }
-  catch { return {type: 'home', key: 'home'}; }
-  if (!raw || raw === 'home') return {type: 'home', key: 'home'};
-  if (raw === 'planner' || raw.startsWith('planner-')) {
-    const tab = raw.replace(/^planner-?/, '') || 'home';
-    return {type: 'planner', tab: tab === 'planner' ? 'home' : tab, key: raw};
-  }
-  if (raw === 'kanban') return {type: 'kanban', cardId: null, key: 'kanban'};
-  if (raw.startsWith('kanban-card:')) return {type: 'kanban', cardId: raw.slice('kanban-card:'.length) || null, key: raw};
-  if (raw === 'docs' || raw === 'library') return {type: 'library', space: 'channel', key: 'library'};
-  if (raw === 'docs-personal') return {type: 'library', space: 'personal', key: 'docs-personal'};
-  if (raw === 'new') return {type: 'new', key: 'new'};
-  if (raw.startsWith('edit-')) return {type: 'edit', id: raw.slice(5), key: raw};
-  if (raw.startsWith('doc-')) return {type: 'doc', id: raw.slice(4), key: raw};
-  return {type: 'home', key: 'home'};
-}
-
 function stripHtml(value = '') {
   // Documento inerte: el HTML nunca se ejecuta (ni `onerror` en imágenes).
   const parsed = new DOMParser().parseFromString(String(value), 'text/html');
@@ -180,7 +148,7 @@ function normalizeUrl(raw) {
   return `https://${value}`;
 }
 
-function sanitizeRichHtml(html = '') {
+function sanitizedDocument(html = '') {
   const parser = new DOMParser();
   const doc = parser.parseFromString(`<body>${html}</body>`, 'text/html');
   const allowed = new Set([
@@ -218,8 +186,10 @@ function sanitizeRichHtml(html = '') {
     }
   });
   doc.body.querySelectorAll('.check-control').forEach(el => el.remove());
-  return doc.body.innerHTML;
+  return doc;
 }
+
+const sanitizeRichHtml = html => sanitizedDocument(html).body.innerHTML;
 
 function cleanEditorHtml(container) {
   if (!container) return '';
@@ -231,8 +201,8 @@ function cleanEditorHtml(container) {
 
 
 // `readOnly`: quien solo puede leer ve el estado de cada tarea, sin poder marcarla.
-function enhanceChecklistHtml(html = '', {readOnly = false} = {}) {
-  const doc = new DOMParser().parseFromString(`<body>${sanitizeRichHtml(html)}</body>`, 'text/html');
+function prepareReader(html = '', {readOnly = false} = {}) {
+  const doc = sanitizedDocument(html);
   doc.body.querySelectorAll('ul.checklist > li').forEach(li => {
     const button = doc.createElement('button');
     button.type = 'button';
@@ -243,13 +213,24 @@ function enhanceChecklistHtml(html = '', {readOnly = false} = {}) {
     button.innerHTML = '<span aria-hidden="true">✓</span>';
     li.prepend(button);
   });
-  return doc.body.innerHTML;
+  const headings = Array.from(doc.body.querySelectorAll('h1, h2, h3'))
+    .filter(node => node.textContent.trim() && !node.closest('details, blockquote, table'));
+  const sections = headings.length < 3 ? [] : headings.map((node, index) => {
+    node.dataset.readerSection = String(index);
+    node.tabIndex = -1;
+    return {label: node.textContent.trim(), level: Number(node.tagName.slice(1))};
+  });
+  return {markup: {__html: doc.body.innerHTML}, sections};
 }
 
 function changeActorName(doc) {
-  return doc?.updatedByName || doc?.createdByName || 'alguien';
+  return doc?.updatedByName || doc?.createdByName;
 }
 
+const changeDateFormat = new Intl.DateTimeFormat('es-CL', {
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  day: '2-digit', month: '2-digit', year: 'numeric',
+});
 
 function formatChangeTime(doc) {
   const stamp = new Date(doc?.updatedAt || doc?.createdAt || Date.now()).getTime();
@@ -263,15 +244,7 @@ function formatChangeTime(doc) {
   const days = Math.floor(hours / 24);
   if (days < 7) return `hace ${days === 1 ? '1 día' : `${days} días`}`;
 
-  const parts = new Intl.DateTimeFormat('es-CL', {
-    hour: '2-digit',
-    minute: '2-digit',
-    // es-CL usa 12 h por defecto y aquí no se muestra «p. m.»: 18:00 salía como 06:00.
-    hourCycle: 'h23',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).formatToParts(new Date(stamp));
+  const parts = changeDateFormat.formatToParts(stamp);
   const value = type => parts.find(part => part.type === type)?.value || '';
   return `a las ${value('hour')}:${value('minute')} del ${value('day')}/${value('month')}/${value('year')}`;
 }
@@ -564,12 +537,12 @@ function DocActionMenu({doc, onAction, triggerLabel = 'Más acciones', context =
 function RichBody({html, onChecklistChange, className = ''}) {
   const ref = useRef(null);
   const readOnly = !onChecklistChange;
-  const rendered = useMemo(() => enhanceChecklistHtml(html, {readOnly}), [html, readOnly]);
-  return (
+  const {markup, sections} = useMemo(() => prepareReader(html, {readOnly}), [html, readOnly]);
+  const body = (
     <div
       ref={ref}
       className={`doc-body ${className}`}
-      dangerouslySetInnerHTML={{__html: rendered}}
+      dangerouslySetInnerHTML={markup}
       onClick={e => {
         // Enlaces: dentro de Discord se abren con openExternalLink.
         const link = e.target.closest?.('a[href]');
@@ -593,6 +566,12 @@ function RichBody({html, onChecklistChange, className = ''}) {
       }}
     />
   );
+  return sections.length ? (
+    <div className="reader-content">
+      <ReaderOutline sections={sections} bodyRef={ref} />
+      {body}
+    </div>
+  ) : body;
 }
 
 function EmptyState({query, onClearSearch, onNewDoc, onUpload, onShowArchived, archivedCount = 0, isArchived = false, space = 'channel'}) {
@@ -645,7 +624,7 @@ function EmptyState({query, onClearSearch, onNewDoc, onUpload, onShowArchived, a
         ) : !isArchived ? (
           <div className="flex flex-wrap items-center justify-center gap-2">
             {/* The header's "Nuevo" (named "Nuevo documento") is this view's single primary action. */}
-            <Button variant="secondary" size="sm" onClick={onNewDoc}>
+            <Button variant="secondary" size="sm" data-route-href="#new" onClick={onNewDoc}>
               <Plus width={16} height={16} /> Nuevo documento
             </Button>
             <Button variant="secondary" size="sm" onClick={onUpload}>
@@ -776,7 +755,7 @@ function PersistentHeader({route, doc, onBack, onEdit, onAction, onNew, onUpload
           >
             <span className="header-label">{uploading ? 'Subiendo…' : 'Subir archivo'}</span>
           </HeaderButton>
-          <Button variant="default" size="sm" onClick={onNew} aria-label="Nuevo documento" className={HEADER_BUTTON_CLASS}>
+          <Button variant="default" size="sm" data-route-href="#new" onClick={onNew} aria-label="Nuevo documento" className={HEADER_BUTTON_CLASS}>
             <Plus width={15} height={15} aria-hidden="true" /> <span className="header-label">Nuevo</span>
           </Button>
         </div>
@@ -796,7 +775,7 @@ function PersistentHeader({route, doc, onBack, onEdit, onAction, onNew, onUpload
                 </IconButton>
               )}
               {canEditDoc(doc) && (
-                <Button variant="default" size="sm" onClick={onEdit} aria-label="Editar" className={cn(HEADER_BUTTON_CLASS, 'ml-1')}>
+                <Button variant="default" size="sm" data-route-href={`#edit-${doc.id}`} onClick={onEdit} aria-label="Editar" className={cn(HEADER_BUTTON_CLASS, 'ml-1')}>
                   <Pencil width={14} height={14} aria-hidden="true" /> <span className="header-label">Editar</span>
                 </Button>
               )}
@@ -852,9 +831,26 @@ function Library({
   space = 'channel',
   onSpaceChange,
   spaceCounts = {},
+  historyPage = null,
 }) {
   const fileInputRef = useRef(null);
+  const listRef = useRef(null);
+  const focusAfterPage = useRef(null);
+  const fetchNext = event => {
+    focusAfterPage.current = {ids: new Set(docs.map(d => d.id)), button: event.currentTarget, space, activeTab, query};
+    historyPage.loadMore();
+  };
+  useEffect(() => {
+    const mark = focusAfterPage.current;
+    if (!mark || historyPage?.state === 'loading') return;
+    focusAfterPage.current = null;
+    if (historyPage?.state !== 'ready' || mark.space !== space || mark.activeTab !== activeTab || mark.query !== query) return;
+    if (document.activeElement !== mark.button && document.activeElement !== document.body) return;
+    const index = docs.findIndex(doc => !mark.ids.has(doc.id));
+    if (index >= 0) listRef.current?.querySelectorAll('.doc-row-main')[index]?.focus();
+  }, [historyPage?.state, space, activeTab, query, docs]);
   const isArchivedTab = activeTab === 'archived';
+  const waitingForFirstPage = historyPage?.state === 'loading' && docs.length === 0;
   const isPersonalSpace = space === 'personal';
   const parkedNames = `${parkedChanges.slice(0, 3).map(item => `«${item.title}»`).join(', ')}${parkedChanges.length > 3 ? '…' : ''}`;
   const tabClass = selected => `px-3 py-1 rounded-md font-medium transition-colors ${
@@ -911,6 +907,7 @@ function Library({
           <InputGroupInput
             placeholder={isArchivedTab ? 'Buscar en archivados…' : isPersonalSpace ? 'Buscar en Personal…' : 'Buscar documentos…'}
             value={query}
+            maxLength={200}
             onChange={e => setQuery(e.target.value)}
             aria-label="Buscar documentos"
           />
@@ -967,7 +964,7 @@ function Library({
               <span className="continue-accent" aria-hidden="true" />
               <span className="continue-copy">
                 <strong>{continueDoc.title || 'Sin título'}</strong>
-                <span>{continueDoc.origin || 'Creado en Bardo'} · {changeActorName(continueDoc)} · {formatChangeTime(continueDoc)}</span>
+                <span>{[continueDoc.origin || 'Creado en Bardo', changeActorName(continueDoc), formatChangeTime(continueDoc)].filter(Boolean).join(' · ')}</span>
               </span>
               <ChevronRight width={16} height={16} className="text-muted-foreground" />
             </button>
@@ -984,7 +981,7 @@ function Library({
                 onClick={() => onTabChange?.('active')}
                 className={tabClass(activeTab === 'active')}
               >
-                Activos ({activeCount})
+                Activos{activeCount != null && ` (${activeCount})`}
               </button>
               <button
                 type="button"
@@ -992,18 +989,18 @@ function Library({
                 onClick={() => onTabChange?.('archived')}
                 className={tabClass(activeTab === 'archived')}
               >
-                Archivados ({archivedCount})
+                Archivados{archivedCount != null && ` (${archivedCount})`}
               </button>
             </div>
-            {query && (
+            {query && (!historyPage || historyPage.state === 'ready') && (
               <span className="text-xs text-muted-foreground" role="status">
-                {docs.length} {docs.length === 1 ? 'resultado' : 'resultados'}
+                {docs.length}{historyPage?.nextCursor ? '+' : ''} {docs.length === 1 ? 'resultado' : 'resultados'}
               </span>
             )}
           </div>
           {docs.length > 0 ? (
             // La lista entra de nuevo al cambiar de pestaña o de espacio (no al buscar).
-            <div className="docs-list tab-swap" key={`${space}:${activeTab}`}>
+            <div className="docs-list tab-swap" ref={listRef} key={`${space}:${activeTab}`}>
               {docs.map(doc => (
                 <article className={`doc-row ${doc.archived ? 'opacity-85' : ''}`} key={doc.id}>
                   <span className="doc-symbol">
@@ -1022,7 +1019,7 @@ function Library({
                           ? 'No pudimos leer este archivo'
                           : doc.importStatus === 'pending'
                             ? 'Procesando archivo…'
-                            : docSpaceNote(doc) || (doc.origin || 'Creado en Bardo')} · {changeActorName(doc)} · {formatChangeTime(doc)}
+                            : docSpaceNote(doc) || (doc.origin || 'Creado en Bardo')} · {[changeActorName(doc), formatChangeTime(doc)].filter(Boolean).join(' · ')}
                     </span>
                   </button>
                   <DocActionMenu
@@ -1033,7 +1030,9 @@ function Library({
                 </article>
               ))}
             </div>
-          ) : (
+          ) : waitingForFirstPage ? (
+            <LoadingSkeleton variant="list" label="Cargando documentos…" />
+          ) : (!historyPage || historyPage.state === 'ready') && (
             <EmptyState
               query={query}
               isArchived={isArchivedTab}
@@ -1044,6 +1043,18 @@ function Library({
               onUpload={() => fileInputRef.current?.click()}
               space={space}
             />
+          )}
+          {historyPage && !waitingForFirstPage && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <span role="status" className="text-sm text-muted-foreground">
+                {historyPage.state === 'loading' ? 'Cargando documentos…' : historyPage.error}
+              </span>
+              {(historyPage.nextCursor || historyPage.error) && (
+                <Button variant="secondary" size="sm" disabled={historyPage.state === 'loading'} onClick={fetchNext}>
+                  {historyPage.error ? 'Reintentar' : 'Cargar más documentos'}
+                </Button>
+              )}
+            </div>
           )}
         </section>
       </div>
@@ -1097,7 +1108,7 @@ function Reader({
         <header className="doc-intro">
           <div className="flex items-center gap-2 mb-3">
             <span className="text-xs text-muted-foreground">
-              Editado por {changeActorName(doc)} · {formatChangeTime(doc)}
+              {changeActorName(doc) ? `Editado por ${changeActorName(doc)} · ` : 'Editado '}{formatChangeTime(doc)}
             </span>
           </div>
           <h1 className="doc-title">{doc.title || 'Sin título'}</h1>
@@ -1136,7 +1147,7 @@ function Reader({
         {failed ? (
           <ImportFailedState doc={doc} onRemove={onRemoveFailedImport} onDownloadOriginal={onDownloadOriginal} />
         ) : (
-          <RichBody html={pending ? '' : doc.body} onChecklistChange={pending || !canEditDoc(doc) ? undefined : onChecklistChange} />
+          <RichBody className="reader-body" html={pending ? '' : doc.body} onChecklistChange={pending || !canEditDoc(doc) ? undefined : onChecklistChange} />
         )}
       </article>
     </section>
@@ -1374,11 +1385,15 @@ function App() {
   }
   const [store, setStoreState] = useState(() => storeRef.current);
   const [route, setRoute] = useState(parseRoute);
-  useEffect(prefetchModules, []);
+  useEffect(listenForRouteIntent, []);
   // Abrir un documento desde una tarea: "Volver" regresa a esa tarea.
   const [docReturn, setDocReturn] = useState(null);
   const [kanbanQuickAdd, setKanbanQuickAdd] = useState(0);
   const [settingsTab, setSettingsTab] = useState(null);
+  useEffect(() => {
+    const name = HUB_MODULES.find(module => module.id === moduleForRoute(route))?.label;
+    document.title = settingsTab ? 'Ajustes · Bardo' : `${name} · Bardo`;
+  }, [route, settingsTab]);
   // Recuerda el último módulo (para «Al abrir Bardo: lo último que usaste»).
   useEffect(() => {
     const hash = {library: '#docs', doc: '#docs', planner: '#planner', kanban: '#kanban'}[route.type];
@@ -1402,10 +1417,9 @@ function App() {
   const [newDocNonce, setNewDocNonce] = useState(0);
   // Documento recién creado: el lector ofrece compartirlo en el canal.
   const [sharePromptDocId, setSharePromptDocId] = useState(null);
-  // Ids de archivados en el servidor (sin contenido) para el contador de la pestaña.
-  const [archivedSummaryIds, setArchivedSummaryIds] = useState(() => new Set());
-  // Espacio de cada archivado del resumen ('channel' o 'personal').
-  const archivedSpacesRef = useRef(new Map());
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [detailRetry, setDetailRetry] = useState(0);
+  const [detailStatus, setDetailStatus] = useState(null);
   // Espacio del documento nuevo en curso: se guarda con el borrador.
   const [newDocSpace, setNewDocSpace] = useState(() => docSpace(readDraft()));
   const newDocSpaceRef = useRef(newDocSpace);
@@ -1467,36 +1481,34 @@ function App() {
     if (persisted) clearJournal(journal.docId);
   }, []);
 
-  const docs = store.docs;
+  const visibility = documentVisibility();
+  const restrictions = useSyncExternalStore(visibility.subscribe, visibility.getSnapshot);
+  const docs = useMemo(() => store.docs.filter(doc => visibility.accepts(doc)), [store.docs, visibility, restrictions]);
+  const visibleDraft = draft && !restrictions.spaces.has(docSpace(draft)) ? draft : null;
   const librarySpace = route.type === 'library' ? route.space || 'channel' : 'channel';
   const activeDocs = useMemo(() => docs.filter(doc => !doc.archived), [docs]);
   // Reuniones y tareas son del canal: solo enlazan documentos del canal.
   const channelActiveDocs = useMemo(() => docsInSpace(activeDocs, 'channel'), [activeDocs]);
   const spaceActiveDocs = useMemo(() => docsInSpace(activeDocs, librarySpace), [activeDocs, librarySpace]);
   const archivedDocs = useMemo(() => docsInSpace(docs.filter(doc => Boolean(doc.archived)), librarySpace), [docs, librarySpace]);
-  // Archivados reales sin abrir la pestaña: los del servidor (resumen) que no
-  // estén activos o eliminados aquí, más los archivados en esta sesión.
-  const archivedCount = useMemo(() => {
-    const deleted = new Set(store.deletedIds || []);
-    const ids = new Set(archivedDocs.map(doc => doc.id));
-    const byId = new Map(docs.map(doc => [doc.id, doc]));
-    archivedSummaryIds.forEach(id => {
-      if (deleted.has(id)) return;
-      const local = byId.get(id);
-      const space = local ? docSpace(local) : archivedSpacesRef.current.get(id) || 'channel';
-      if (space === librarySpace && (!local || local.archived)) ids.add(id);
-    });
-    return ids.size;
-  }, [archivedDocs, archivedSummaryIds, docs, librarySpace, store.deletedIds]);
-  const spaceCounts = useMemo(() => ({
-    channel: channelActiveDocs.length,
-    personal: activeDocs.length - channelActiveDocs.length,
-  }), [activeDocs.length, channelActiveDocs.length]);
+  const historyPage = useDocumentHistory({
+    enabled: route.type === 'library' && Boolean(window.__bardoFetchDocumentPage),
+    space: librarySpace, archived: libraryTab === 'archived', query, revision: historyRevision,
+  });
+  const localCounts = {channel: channelActiveDocs.length, personal: activeDocs.length - channelActiveDocs.length};
+  const spaceCounts = historyPage ? {[librarySpace]: historyPage.counts?.active} : localCounts;
+  const activeCount = historyPage ? historyPage.counts?.active ?? null : spaceActiveDocs.length;
+  const archivedCount = historyPage ? historyPage.counts?.archived ?? null : archivedDocs.length;
 
   const displayedDocs = libraryTab === 'archived' ? archivedDocs : spaceActiveDocs;
-  const sortedDocs = useMemo(() => [...displayedDocs].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)), [displayedDocs]);
+  const sortedDocs = useMemo(() => [...displayedDocs].sort((a, b) => new Date(b.archivedAt || b.updatedAt) - new Date(a.archivedAt || a.updatedAt)), [displayedDocs]);
   const docsById = useMemo(() => new Map(docs.map(doc => [doc.id, doc])), [docs]);
-  const currentDoc = route.id ? docsById.get(route.id) : null;
+  const detailId = route.type === 'doc' || route.type === 'edit' ? route.id : null;
+  const localEntry = detailId && window.__bardoDocsSync?.pending?.get(detailId);
+  const neverCreated = Boolean(localEntry?.doc?.id.startsWith('local-') && !localEntry.baseUpdatedAt && !localEntry.doc.serverUpdatedAt);
+  const verifyDetail = Boolean(detailId && window.__bardoFetchDocument && !neverCreated);
+  const detailReady = !verifyDetail || (detailStatus?.id === detailId && detailStatus.state === 'ready');
+  const currentDoc = detailReady && detailId ? docsById.get(detailId) : null;
 
   const showToast = useCallback(message => {
     toast(message);
@@ -1509,20 +1521,36 @@ function App() {
     setRevisions(next);
   }, []);
 
-  // Contador de archivados al abrir la biblioteca (sin descargar su contenido).
+  // Los enlaces de tareas y los marcadores del navegador también pueden
+  // apuntar a documentos que nunca estuvieron en la primera página.
+  const missingDetailId = detailId && !currentDoc ? detailId : null;
+  const waitingForDocument = missingDetailId && verifyDetail && (detailStatus?.id !== detailId || detailStatus.state === 'loading');
   useEffect(() => {
-    if (!window.__bardoFetchArchivedSummary) return undefined;
-    let cancelled = false;
-    window.__bardoFetchArchivedSummary().then(items => {
-      if (cancelled || !Array.isArray(items)) return;
-      // Formato anterior: solo ids (todos del canal).
-      const entries = items.map(item => (typeof item === 'string' ? {id: item, space: 'channel'} : item));
-      archivedSpacesRef.current = new Map(entries.map(item => [item.id, item.space]));
-      setArchivedSummaryIds(new Set(entries.map(item => item.id)));
-    }).catch(error => console.warn('Bardo Docs: no se pudo contar los archivados', error));
-    return () => { cancelled = true; };
-  }, []);
-
+    if (!verifyDetail) {
+      setDetailStatus(null);
+      return undefined;
+    }
+    let active = true;
+    const version = visibility.version();
+    setDetailStatus({id: detailId, state: 'loading'});
+    window.__bardoFetchDocument(detailId).then(item => {
+      if (!active) return;
+      if (!item) {
+        visibility.denyId(detailId);
+        setDetailStatus({id: detailId, state: 'missing'});
+        return;
+      }
+      if (!visibility.grant(docSpace(item), [item.id], version)) throw new Error('Reintenta la comprobación de acceso.');
+      commitStore(prev => ({...prev, docs: [...prev.docs.filter(d => d.id !== item.id), item]}));
+      setDetailStatus({id: detailId, state: 'ready'});
+    }).catch(error => {
+      if (!active) return;
+      const cached = storeRef.current.docs.find(d => d.id === detailId);
+      const offline = (error.status === 0 || error.status >= 500) && cached && visibility.accepts(cached);
+      setDetailStatus({id: detailId, state: offline ? 'ready' : 'error'});
+    });
+    return () => { active = false; };
+  }, [commitStore, verifyDetail, detailId, detailRetry, visibility]);
   // Se abrió la tarjeta de un documento que ya no está entre los activos.
   useEffect(() => {
     const missingId = window.__BARDO_LAUNCH_MISSING_DOC__;
@@ -1564,26 +1592,6 @@ function App() {
     const existing = readDraft();
     if (existing) setModal({type: 'new-doc-choice', draft: existing, title: pendingTitle});
   }, []);
-
-  // Cargar archivados del servidor al abrir la pestaña (ya registrados como
-  // confirmados en el motor de sincronización, así que no se reenvían).
-  useEffect(() => {
-    if (libraryTab !== 'archived' || !window.__bardoFetchArchivedDocs) return;
-    let cancelled = false;
-    window.__bardoFetchArchivedDocs().then(archived => {
-      if (cancelled || !Array.isArray(archived) || archived.length === 0) return;
-      commitStore(prev => {
-        const existingIds = new Set(prev.docs.map(d => d.id));
-        const newArchived = archived.filter(d => !existingIds.has(d.id));
-        if (newArchived.length === 0) return prev;
-        return {...prev, docs: [...prev.docs, ...newArchived]};
-      });
-    }).catch(err => {
-      console.error('Bardo Docs: error fetching archived docs', err);
-      if (!cancelled) showToast('No se pudieron cargar los documentos archivados. Revisa tu conexión e inténtalo de nuevo.');
-    });
-    return () => { cancelled = true; };
-  }, [commitStore, libraryTab, showToast]);
 
   const captureBodyOffset = useCallback(() => {
     const body = document.querySelector('.route-active .doc-body');
@@ -1683,10 +1691,11 @@ function App() {
       if (event?.type === 'refresh' && Array.isArray(event.docs)) {
         // Biblioteca recuperada tras arrancar sin conexión.
         const incoming = new Map(event.docs.map(doc => [doc.id, doc]));
+        const removed = new Set(event.removedIds);
         const replaced = [];
         commitStore(prev => {
           const known = new Set(prev.docs.map(d => d.id));
-          const docsNext = prev.docs.map(d => {
+          const docsNext = prev.docs.filter(d => !removed.has(d.id)).map(d => {
             if (!incoming.has(d.id)) return d;
             replaced.push(d.id);
             return {...incoming.get(d.id)};
@@ -1756,7 +1765,10 @@ function App() {
     const onStatus = event => {
       const detail = event.detail || {};
       if (detail.scope !== 'docs') return;
-      if (detail.state === 'saved') offlineNotified = false;
+      if (detail.state === 'saved') {
+        offlineNotified = false;
+        setHistoryRevision(n => n + 1);
+      }
       if (detail.state === 'offline' && !offlineNotified) {
         offlineNotified = true;
         showToast('Sin conexión con Bardo. Tus cambios quedan guardados en este dispositivo y se enviarán cuando vuelva la conexión.');
@@ -1793,16 +1805,32 @@ function App() {
 
   useLayoutEffect(() => {
     routeRef.current = route;
-    requestAnimationFrame(() => {
+    let bodyObserver;
+    const frame = requestAnimationFrame(() => {
       const pending = pendingRestore.current;
       if (pending && pending.target === route.key) {
         if (pending.kind === 'body') {
-          const body = document.querySelector('.route-active .doc-body');
-          if (body) {
+          const root = document.querySelector('.app-root');
+          const restoreBody = () => {
+            if (pendingRestore.current !== pending) {
+              bodyObserver?.disconnect();
+              return;
+            }
+            const body = root.querySelector('.route-active .doc-body');
+            if (!body) return;
             const bodyTop = body.getBoundingClientRect().top + window.scrollY;
             window.scrollTo(0, Math.max(0, bodyTop + pending.offset));
-          }
-        } else window.scrollTo(0, pending.y || 0);
+            pendingRestore.current = null;
+            bodyObserver?.disconnect();
+          };
+          // El lector puede seguir verificando el documento, o Suspense
+          // mostrando el skeleton hasta que termine de descargarse el editor.
+          bodyObserver = new MutationObserver(restoreBody);
+          bodyObserver.observe(root, {childList: true, subtree: true});
+          restoreBody();
+          return;
+        }
+        window.scrollTo(0, pending.y || 0);
         pendingRestore.current = null;
         return;
       }
@@ -1810,23 +1838,43 @@ function App() {
       window.scrollTo(0, saved ?? 0);
     });
     skipNextRouteAnimation.current = false;
+    return () => {
+      cancelAnimationFrame(frame);
+      bodyObserver?.disconnect();
+    };
   }, [route]);
 
   useEffect(() => {
     if (route.type !== 'doc' || !currentDoc) return;
+    const key = lastOpenedKey();
+    let timer;
+    let position;
+    const flush = () => {
+      clearTimeout(timer);
+      if (!position || key !== lastOpenedKey() || !visibility.accepts(currentDoc)) return;
+      try { localStorage.setItem(key, JSON.stringify(position)); } catch {}
+      position = null;
+    };
     const onScroll = () => {
       const body = document.querySelector('.route-active .doc-body');
-      const offset = body ? window.scrollY - (body.getBoundingClientRect().top + window.scrollY) : 0;
-      const next = {id: currentDoc.id, offset, at: Date.now()};
-      lastOpenedRef.current = next;
-      try {
-        localStorage.setItem(lastOpenedKey(), JSON.stringify(next));
-      } catch {}
+      const offset = body ? -body.getBoundingClientRect().top : 0;
+      position = {id: currentDoc.id, offset, at: Date.now()};
+      lastOpenedRef.current = position;
+      clearTimeout(timer);
+      timer = setTimeout(flush, 180);
     };
+    const onHidden = () => { if (document.hidden) flush(); };
     onScroll();
     window.addEventListener('scroll', onScroll, {passive: true});
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [route.type, currentDoc?.id]);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onHidden);
+      flush();
+    };
+  }, [route.type, currentDoc?.id, visibility]);
 
   const updateDoc = useCallback((id, patch) => {
     const actorName = patch.updatedByName || currentEditorName();
@@ -1870,7 +1918,7 @@ function App() {
   }, []);
 
   const duplicateDoc = useCallback(id => {
-    const source = docsById.get(id);
+    const source = storeRef.current.docs.find(doc => doc.id === id);
     if (!source) return;
     const copy = {
       ...source,
@@ -1898,7 +1946,7 @@ function App() {
     commitStore(prev => ({...prev, docs: [copy, ...prev.docs]}));
     showToast(isSharedWithMe(source) ? 'Copia guardada en Personal' : 'Documento duplicado');
     go(`#doc-${copy.id}`);
-  }, [commitStore, docsById, go, showToast]);
+  }, [commitStore, go, showToast]);
 
   const uploadingRef = useRef(false);
   const uploadDocument = useCallback(async file => {
@@ -1989,12 +2037,7 @@ function App() {
         docs: prev.docs.filter(doc => doc.id !== id),
         deletedIds: [...new Set([...(prev.deletedIds || []), id])],
       }));
-      setArchivedSummaryIds(prev => {
-        if (!prev.has(id)) return prev;
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
+      setHistoryRevision(n => n + 1);
       showToast('Documento eliminado');
       if (routeRef.current.id === id) go(backHash);
       return;
@@ -2022,12 +2065,6 @@ function App() {
         archivedAt: null,
       } : doc),
     }));
-    setArchivedSummaryIds(prev => {
-      if (!prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
     showToast('Documento restaurado');
   }, [commitStore, showToast]);
 
@@ -2238,15 +2275,53 @@ function App() {
     } else go(target);
   }, [go, lastOpened]);
 
-  const filteredDocs = useMemo(() => filterDocumentsByQuery(sortedDocs, query), [query, sortedDocs]);
+  const filteredDocs = useMemo(() => {
+    if (!historyPage || (historyPage.state === 'error' && !historyPage.rows.length)) return filterDocumentsByQuery(sortedDocs, query);
+    if (historyPage.state === 'denied') return [];
+    const pending = window.__bardoDocsSync?.pending;
+    const local = filterDocumentsByQuery(sortedDocs.filter(doc => pending?.has(doc.id)), query);
+    const ids = new Set(local.map(doc => doc.id));
+    const deleted = new Set(store.deletedIds);
+    return [...local, ...historyPage.rows.filter(row => visibility.accepts(row) && !ids.has(row.id) && !pending?.has(row.id) && !deleted.has(row.id))];
+  }, [historyPage, sortedDocs, query, store.deletedIds, restrictions, visibility]);
 
   // "Continuar lectura" solo para un documento que de verdad se abrió antes.
   const continueDoc = lastOpened?.id && docsById.has(lastOpened.id) && !docsById.get(lastOpened.id).archived
     ? docsById.get(lastOpened.id)
     : null;
 
+  const loadLibraryDocument = useCallback(async id => {
+    const local = storeRef.current.docs.find(item => item.id === id);
+    const entry = window.__bardoDocsSync?.pending?.get(id);
+    if (!window.__bardoFetchDocument || (entry?.doc?.id.startsWith('local-') && !entry.baseUpdatedAt && !entry.doc.serverUpdatedAt)) {
+      return local && visibility.accepts(local) ? local : null;
+    }
+    const version = visibility.version();
+    try {
+      const loaded = await window.__bardoFetchDocument(id);
+      if (!loaded) {
+        visibility.denyId(id);
+        const pending = window.__bardoDocsSync?.pending;
+        commitStore(prev => ({...prev, docs: prev.docs.filter(item => item.id !== id || pending?.has(id))}));
+        setHistoryRevision(n => n + 1);
+        showToast('Este documento ya no está disponible.');
+        return null;
+      }
+      if (!visibility.grant(docSpace(loaded), [id], version)) return null;
+      commitStore(prev => ({
+        ...prev,
+        docs: [...prev.docs.filter(item => item.id !== id), loaded],
+      }));
+      return loaded;
+    } catch (error) {
+      if (local && visibility.accepts(local) && historyPage?.state === 'error' && !error.status) return local;
+      showToast('No se pudo abrir el documento. Inténtalo de nuevo.');
+      return null;
+    }
+  }, [commitStore, historyPage?.state, showToast, visibility]);
+
   const docAction = useCallback(async (action, targetDoc) => {
-    const doc = targetDoc?.id ? targetDoc : docsById.get(targetDoc);
+    const doc = targetDoc?.id ? targetDoc : await loadLibraryDocument(targetDoc);
     if (!doc) return;
     if (action === 'open') openDoc(doc.id);
     if (action === 'edit' && canEditDoc(doc)) go(`#edit-${doc.id}`, {preserveBody: route.type === 'doc'});
@@ -2278,7 +2353,7 @@ function App() {
     if (action === 'text-preview') setModal({type: 'text-preview', docId: doc.id});
     if (action === 'markdown') await exportDoc(doc, 'md');
     if (action === 'pdf' || action === 'docx') await exportDoc(doc, action);
-  }, [docsById, duplicateDoc, exportDoc, go, openDoc, restoreDoc, route.type, showToast]);
+  }, [loadLibraryDocument, duplicateDoc, exportDoc, go, openDoc, restoreDoc, route.type, showToast]);
 
   /** Aplica la versión del servidor de un documento personal (enlace o espacio nuevos). */
   const adoptServerDoc = useCallback(serverDoc => {
@@ -2311,7 +2386,12 @@ function App() {
 
   const editorDocId = route.type === 'edit' ? currentDoc?.id : null;
   const editorRevision = editorDocId ? (revisions[editorDocId] || 0) : 0;
-  const showEditor = route.type === 'new' || (route.type === 'edit' && Boolean(currentDoc));
+  useEffect(() => {
+    if (route.type === 'edit' && currentDoc && !canEditDoc(currentDoc)) {
+      go(`#doc-${encodeURIComponent(currentDoc.id)}`, {replace: true, skipTransition: true});
+    }
+  }, [route.type, currentDoc, go]);
+  const showEditor = route.type === 'new' || (route.type === 'edit' && currentDoc && canEditDoc(currentDoc));
   const editorReadOnlyMessage = route.type === 'edit' && currentDoc?.importStatus === 'failed'
     ? 'No pudimos leer este archivo, así que no se puede editar. Ábrelo para descargar el original o eliminarlo.'
     : '';
@@ -2360,7 +2440,7 @@ function App() {
         onNavigate={href => go(href, {skipTransition: true})}
       />
       {route.type === 'kanban' && (
-        <Suspense fallback={<p className="mt-24 text-center text-sm text-muted-foreground" role="status">Cargando tareas…</p>}>
+        <Suspense fallback={<div className="kanban-inner pt-2"><LoadingSkeleton variant="board" label="Cargando tareas…" /></div>}>
           <KanbanModule
             cardId={route.cardId}
             docs={channelActiveDocs}
@@ -2376,7 +2456,7 @@ function App() {
       {route.type === 'home' && (
         <Home
           docs={activeDocs}
-          draft={draft}
+          draft={visibleDraft}
           continueDoc={continueDoc}
           onNewDoc={startNewDoc}
           onNewTask={() => {
@@ -2387,7 +2467,7 @@ function App() {
         />
       )}
       {route.type === 'planner' && (
-        <Suspense fallback={<p className="mt-24 text-center text-sm text-muted-foreground" role="status">Cargando reuniones…</p>}>
+        <Suspense fallback={<div className="mx-auto w-full max-w-2xl px-4 pt-2"><LoadingSkeleton variant={!route.tab || route.tab === 'home' ? 'list' : 'agenda'} label="Cargando reuniones…" /></div>}>
         <PlannerModule
           initialTab={route.tab || 'home'}
           navigation={route}
@@ -2408,9 +2488,9 @@ function App() {
           docs={filteredDocs}
           query={query}
           setQuery={setQuery}
-          continueDoc={continueDoc}
+          continueDoc={historyPage?.state === 'denied' ? null : continueDoc}
           onContinue={() => continueDoc && openDoc(continueDoc.id, true)}
-          draft={draft}
+          draft={visibleDraft}
           onContinueDraft={continueDraft}
           onOpen={openDoc}
           onNew={() => startNewDoc(librarySpace)}
@@ -2418,7 +2498,8 @@ function App() {
           onDocAction={docAction}
           activeTab={libraryTab}
           onTabChange={setLibraryTab}
-          activeCount={spaceActiveDocs.length}
+          activeCount={activeCount}
+          historyPage={historyPage}
           archivedCount={archivedCount}
           space={librarySpace}
           spaceCounts={spaceCounts}
@@ -2445,7 +2526,7 @@ function App() {
       )}
 
       {showEditor && (
-        <Suspense fallback={<p className="mt-24 text-center text-sm text-muted-foreground" role="status">Abriendo el editor…</p>}>
+        <Suspense fallback={<div className="document-shell"><LoadingSkeleton variant="reader" label="Abriendo el editor…" /></div>}>
         <BardoEditor
           key={route.type === 'new' ? `new:${newDocNonce}` : `${editorDocId}:${editorRevision}`}
           doc={route.type === 'new' ? null : currentDoc}
@@ -2518,11 +2599,20 @@ function App() {
       )}
 
       {route.type !== 'home' && route.type !== 'library' && route.type !== 'planner' && route.type !== 'kanban' && !currentDoc && route.type !== 'new' && (
-        <div className="missing-state flex flex-col items-center justify-center py-20 text-center">
-          <p className="text-base text-muted-foreground mb-4">
-            Este documento ya no existe o no está compartido en este canal.
-          </p>
-          <Button variant="secondary" onClick={() => go('#docs')}>
+        <div className={waitingForDocument ? 'document-shell' : 'missing-state flex flex-col items-center justify-center py-20 text-center'}>
+          {waitingForDocument ? (
+            <LoadingSkeleton variant="reader" label="Cargando documento…" />
+          ) : (
+            <p role="status" className="text-base text-muted-foreground mb-4">
+              {detailStatus?.id === missingDetailId && detailStatus?.state === 'error'
+                ? 'No se pudo cargar el documento.'
+                : 'Este documento ya no existe o no está compartido en este canal.'}
+            </p>
+          )}
+          {detailId && verifyDetail && detailStatus?.id === detailId && !waitingForDocument && (
+            <Button variant="secondary" className="mb-2" onClick={() => setDetailRetry(n => n + 1)}>Reintentar</Button>
+          )}
+          <Button variant="secondary" className={waitingForDocument ? 'mt-4' : undefined} onClick={() => go('#docs')}>
             Volver a Documentos
           </Button>
         </div>

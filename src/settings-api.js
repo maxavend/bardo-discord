@@ -11,7 +11,8 @@ import {
   isDiscordUnavailableError,
 } from './discord-permissions.js';
 import {apiError, json} from './docs-api.js';
-import {loadWorkspaceName, saveWorkspaceName, WORKSPACE_NAME_MAX} from './db.js';
+import {loadWorkspaceName, workspaceNameStatement, WORKSPACE_NAME_MAX} from './db.js';
+import {readRequestText, RequestBodyTooLargeError} from './request-body.js';
 import {botChannelState} from './kanban-api.js';
 import {
   DEFAULT_SETTINGS,
@@ -20,7 +21,7 @@ import {
   loadGuildSettings,
   loadUserSettings,
   resolveSettings,
-  saveChannelSettings,
+  channelSettingsStatement,
   saveDetectedGuildTimeZone,
   saveGuildSettings,
   saveUserSettings,
@@ -39,15 +40,13 @@ const methodNotAllowed = () => apiError(405, 'method_not_allowed', 'Esta acción
 const has = (payload, key) => Object.prototype.hasOwnProperty.call(payload, key);
 
 async function readBody(request) {
-  const text = await request.text().catch(() => '');
-  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
-    return {error: apiError(413, 'too_large', 'La solicitud es demasiado grande.')};
-  }
   try {
+    const text = await readRequestText(request, MAX_BODY_BYTES);
     const payload = text.trim() ? JSON.parse(text) : {};
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('not an object');
     return {payload};
-  } catch {
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) return {error: apiError(413, 'too_large', 'La solicitud es demasiado grande.')};
     return {error: apiError(400, 'invalid_json', 'El cuerpo de la solicitud no es JSON válido.')};
   }
 }
@@ -219,8 +218,10 @@ async function routeSettingsApi(request, url, env) {
     const parsed = cleanFields(body.payload, {allowName: true});
     if (parsed.error) return parsed.error;
     const {name, ...fields} = parsed.fields;
-    if (name !== undefined) await saveWorkspaceName(env.DB, session.guildId, session.channelId, name, session.userId);
-    if (Object.keys(fields).length) await saveChannelSettings(env.DB, session.guildId, session.channelId, fields, session.userId);
+    const changes = [];
+    if (name !== undefined) changes.push(workspaceNameStatement(env.DB, session.guildId, session.channelId, name, session.userId));
+    if (Object.keys(fields).length) changes.push(channelSettingsStatement(env.DB, session.guildId, session.channelId, fields, session.userId));
+    if (changes.length) await env.DB.batch(changes);
     return json(await snapshot(env, session));
   }
 

@@ -1,3 +1,5 @@
+import {civilMeetingTime, resolveMeetingTime} from '../../../src/meeting-time.js';
+
 /**
  * Smart duration parsing & formatting engine for Bardo Planner.
  * Converts natural strings like "3h", "1h 30m", "45m", "1.5h", "90" into minutes,
@@ -133,23 +135,32 @@ export function computePlannerTimes(plannerState) {
  * planned end is start + max(target, topics). While live, block extensions
  * push the estimated end past the plan.
  */
-export function getPlannedSchedule({startTime = '10:00', targetDuration = 0, blocks = []} = {}, sessionState = null) {
+export function getPlannedSchedule(meeting = {}, sessionState = null) {
+  const {targetDuration = 0, blocks = []} = meeting;
   const blocksMinutes = (blocks || []).reduce((total, block) => total + (Number(block?.durationMinutes) || 0), 0);
   const target = Number(targetDuration) > 0 ? Math.round(Number(targetDuration)) : 0;
   const plannedMinutes = Math.max(target, blocksMinutes);
   const extensionsMinutes = Object.values(sessionState?.blockExtensions || {})
     .reduce((total, extension) => total + (Number(extension?.extensionMinutes) || 0), 0);
   const estimatedMinutes = Math.max(target, blocksMinutes + extensionsMinutes);
-  const start = clockToMinutes(startTime || '10:00');
   return {
     blocksMinutes,
     targetMinutes: target,
     plannedMinutes,
     freeMinutes: Math.max(0, target - blocksMinutes),
     overMinutes: target > 0 ? Math.max(0, blocksMinutes - target) : 0,
-    plannedEnd: minutesToClock(start + plannedMinutes),
-    estimatedEnd: minutesToClock(start + estimatedMinutes),
+    plannedEnd: meetingClockAfter(meeting, plannedMinutes),
+    estimatedEnd: meetingClockAfter(meeting, estimatedMinutes),
   };
+}
+
+/** Wall clock after real elapsed minutes, including a clock change during the meeting. */
+export function meetingClockAfter(meeting, minutes) {
+  const instant = Date.parse(meeting?.scheduledAt);
+  if (Number.isFinite(instant) && meeting.timeZone) {
+    return civilMeetingTime(instant + minutes * 60_000, meeting.timeZone).startTime;
+  }
+  return minutesToClock(clockToMinutes(meeting?.startTime || '10:00') + minutes);
 }
 
 /** Longest meeting accepted when the end is earlier on the clock (crosses midnight). */
@@ -161,7 +172,18 @@ export const MAX_OVERNIGHT_MINUTES = 12 * 60;
  * most 12 h; otherwise it is likely an a.m./p.m. slip and returns null. Equal
  * times are rejected.
  */
-export function durationUntil(startTime, endTime) {
+export function durationUntil(startTime, endTime, meeting) {
+  if (meeting?.scheduledAt && meeting?.timeZone) {
+    const start = Date.parse(meeting.scheduledAt);
+    const sameDay = resolveMeetingTime(meeting.date, endTime, meeting.timeZone);
+    const next = sameDay.instants?.find(instant => Date.parse(instant) > start);
+    if (next) return (Date.parse(next) - start) / 60_000;
+    if (endTime >= startTime) return null;
+    const tomorrow = new Date(Date.parse(meeting.date + 'T00:00Z') + 86400_000).toISOString().slice(0, 10);
+    const overnight = resolveMeetingTime(tomorrow, endTime, meeting.timeZone);
+    const duration = (Date.parse(overnight.scheduledAt) - start) / 60_000;
+    return duration > 0 && duration <= MAX_OVERNIGHT_MINUTES ? duration : null;
+  }
   const diff = clockToMinutes(endTime) - clockToMinutes(startTime || '10:00');
   if (diff > 0) return diff;
   if (diff === 0) return null;

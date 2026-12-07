@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import {displayMeetingTime} from './date-utils.js';
+import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -27,6 +29,7 @@ import { getPlannedSchedule } from './time-engine.js';
 import { getHomeTopSection } from './planner-store.js';
 import { MemberAvatar, getAllDiscordEntities } from './PlannerMemberPicker.jsx';
 import { SegmentIndicator } from '@/components/ui/segment-indicator';
+import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
 import {
   eventStatusLabel,
   facilitatorsText,
@@ -64,20 +67,33 @@ export function PlannerHomeView({
   onNewCleanSession,
   onDeleteSession,
   events = [],
-  archivedEvents = [],
+  history,
   selectedEventId = null,
   onSelectEvent,
   onRestoreSession,
   onPermanentDeleteSession,
 }) {
-  const [eventsTab, setEventsTab] = useState('active');
+  const {tab: eventsTab, setTab: setEventsTab, visible} = history;
+  const listRef = useRef(null);
+  const moveFocusAfter = useRef(null);
+  const fetchPage = (event) => {
+    moveFocusAfter.current = {count: visible.length, button: event.currentTarget, tab: eventsTab, query: history.query};
+    history.loadMore();
+  };
+  useEffect(() => {
+    const mark = moveFocusAfter.current;
+    if (!mark || history.busy) return;
+    moveFocusAfter.current = null;
+    if (mark.tab === eventsTab && mark.query === history.query && visible.length > mark.count &&
+        (document.activeElement === mark.button || document.activeElement === document.body)) {
+      listRef.current?.querySelectorAll('.doc-row-main')[mark.count]?.focus();
+    }
+  }, [eventsTab, history.query, history.busy, visible.length]);
   const {
     title = 'Reunión sin título',
     description = '',
     date = '',
     startTime = '10:00',
-    blocks = [],
-    targetDuration = 0,
     host = '',
     mentions = '',
   } = plannerState || {};
@@ -90,8 +106,17 @@ export function PlannerHomeView({
   const isLive = isRunning || isPaused;
 
   const topSection = getHomeTopSection({plannerState, sessionStatus: status, events});
+  let historyMessage = history.error;
+  if (!historyMessage && history.busy) historyMessage = 'Cargando reuniones…';
+  if (!historyMessage && !visible.length) {
+    if (history.query) historyMessage = eventsTab === 'active' ? 'Ninguna reunión coincide con la búsqueda.' : 'Ninguna reunión archivada coincide con la búsqueda.';
+    else historyMessage = eventsTab === 'active' ? 'No hay reuniones activas en este canal. Crea una con «Nueva reunión».' : 'No hay reuniones archivadas.';
+  }
+  if (!historyMessage && history.query) {
+    historyMessage = `${visible.length} ${visible.length === 1 ? 'reunión encontrada' : 'reuniones encontradas'}${history.next ? ' en estas páginas' : ''}.`;
+  }
 
-  const schedule = getPlannedSchedule({startTime, targetDuration, blocks}, sessionState);
+  const schedule = getPlannedSchedule(plannerState || {}, sessionState);
   const totalMinutes = schedule.plannedMinutes;
   const estimatedEnd = isLive ? schedule.estimatedEnd : schedule.plannedEnd;
   const formattedDate = formatShortDate(date);
@@ -110,7 +135,7 @@ export function PlannerHomeView({
     <div className="w-full max-w-2xl mx-auto pt-2 pb-28 flex flex-col gap-5 animate-in fade-in duration-200">
 
       {/* ── Reunión actual / Empty state ─────────────────────────────────────── */}
-      {topSection === 'empty' && (
+      {topSection === 'empty' && !history.remote && (
         <section className="flex flex-col gap-2">
           <Card className="p-5 flex flex-col items-center gap-3 rounded-2xl shadow-[0_1px_3px_0_oklch(0_0_0/0.04)] border-border/60 bg-card text-center">
             <div className="size-10 rounded-xl bg-muted border border-border/60 flex items-center justify-center">
@@ -134,7 +159,7 @@ export function PlannerHomeView({
         </section>
       )}
 
-      {topSection === 'current' && (
+      {topSection === 'current' && !history.denied && history.activeCount !== null && (
         <section className="flex flex-col gap-2">
           <Card
             className={`relative p-4 sm:p-5 flex flex-col gap-3 rounded-2xl shadow-[0_1px_3px_0_oklch(0_0_0/0.04)] bg-card border transition-all duration-[var(--duration-quick,150ms)] ease-[var(--ease-smooth-out,cubic-bezier(0.22,1,0.36,1))] hover:border-primary hover:bg-[color-mix(in_oklch,var(--card),var(--primary)_2%)] has-[.home-card-open:focus-visible]:outline-2 has-[.home-card-open:focus-visible]:outline-ring ${
@@ -162,7 +187,7 @@ export function PlannerHomeView({
               {startTime && totalMinutes > 0 && (
                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                   <Clock className="size-3 shrink-0" />
-                  {startTime}–{estimatedEnd} · {formatMeetingDuration(totalMinutes)}
+                  {displayMeetingTime(plannerState, {endTime: estimatedEnd})} · {formatMeetingDuration(totalMinutes)}
                 </span>
               )}
               <span className="ml-auto">
@@ -266,8 +291,8 @@ export function PlannerHomeView({
       )}
 
       {/* ── Lista de reuniones del canal ─────────────────────────────────── */}
-      {(events.length > 0 || archivedEvents.length > 0) && (
-        <section className="library-section recent-section">
+      {(history.remote || events.length > 0 || Number(history.archivedCount) > 0) && (
+        <section className="library-section recent-section" aria-label="Historial de reuniones" ref={listRef}>
           <div className="flex items-center justify-between gap-3 mb-2 flex-wrap">
             <div className="flex items-center gap-1.5 p-0.5 rounded-lg bg-muted/60 border border-border/40 text-xs" role="group" aria-label="Mostrar reuniones">
               <SegmentIndicator />
@@ -281,7 +306,7 @@ export function PlannerHomeView({
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Reuniones ({events.length})
+                Reuniones{history.activeCount !== null && ` (${history.activeCount})`}
               </button>
               <button
                 type="button"
@@ -293,18 +318,18 @@ export function PlannerHomeView({
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Archivadas ({archivedEvents.length})
+                Archivadas{history.archivedCount !== null && ` (${history.archivedCount})`}
               </button>
             </div>
-            <span className="text-[11px] text-muted-foreground self-center">
-              {eventsTab === 'active' ? 'Elige una reunión para abrirla' : 'Puedes restaurarlas o eliminarlas'}
-            </span>
+            <Input type="search" className="w-full sm:max-w-64" aria-label="Buscar reuniones por título"
+              placeholder="Buscar por título" maxLength={100} value={history.input}
+              onChange={event => history.setInput(event.target.value)} />
           </div>
 
           {eventsTab === 'active' ? (
-            events.length > 0 ? (
+            visible.length > 0 ? (
               <div className="docs-list tab-swap" key="active">
-                {events.map((event) => {
+                {visible.map((event) => {
                   const eventMinutes = getPlannedSchedule(event).plannedMinutes;
                   const eventDate = formatShortDate(event.date) || 'Fecha por confirmar';
                   const blocksCount = event.blocks?.length || 0;
@@ -324,7 +349,7 @@ export function PlannerHomeView({
                         aria-label={`Abrir la reunión ${event.title}`}
                       >
                         <strong>{event.title}</strong>
-                        <span>{eventStatus} · {eventDate} · {event.startTime} · {blocksCount} {blocksCount === 1 ? 'bloque' : 'bloques'} · {formatMeetingDuration(eventMinutes)}</span>
+                        <span>{eventStatus} · {eventDate} · {displayMeetingTime(event)} · {blocksCount} {blocksCount === 1 ? 'bloque' : 'bloques'} · {formatMeetingDuration(eventMinutes)}</span>
                       </button>
                       {onDeleteSession && (
                         <DropdownMenu>
@@ -358,15 +383,11 @@ export function PlannerHomeView({
                   );
                 })}
               </div>
-            ) : (
-              <div className="p-6 text-center text-xs text-muted-foreground rounded-xl border border-dashed border-border/60">
-                No hay reuniones activas en este canal. Crea una con «Nueva reunión».
-              </div>
-            )
+            ) : null
           ) : (
-            archivedEvents.length > 0 ? (
+            visible.length > 0 ? (
               <div className="docs-list tab-swap" key="archived">
-                {archivedEvents.map((event) => {
+                {visible.map((event) => {
                   const eventMinutes = getPlannedSchedule(event).plannedMinutes;
                   const eventDate = formatShortDate(event.date) || 'Fecha por confirmar';
                   const blocksCount = event.blocks?.length || 0;
@@ -420,11 +441,17 @@ export function PlannerHomeView({
                   );
                 })}
               </div>
-            ) : (
-              <div className="p-6 text-center text-xs text-muted-foreground rounded-xl border border-dashed border-border/60">
-                No hay reuniones archivadas.
-              </div>
-            )
+            ) : null
+          )}
+          {history.busy && !history.error && !visible.length ? (
+            <LoadingSkeleton variant="list" label="Cargando reuniones…" />
+          ) : (
+            <div role="status" className="mt-2 text-sm text-muted-foreground">{historyMessage}</div>
+          )}
+          {(history.next || history.error) && (
+            <Button type="button" variant="secondary" className="mt-2 w-full sm:w-auto" disabled={history.busy} onClick={fetchPage}>
+              {history.error ? 'Reintentar' : 'Cargar más reuniones'}
+            </Button>
           )}
         </section>
       )}
