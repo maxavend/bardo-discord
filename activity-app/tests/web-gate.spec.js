@@ -48,6 +48,54 @@ async function expectNoHorizontalOverflow(page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+test('la cabecera de escritorio reserva los controles del sistema y deja usar el perfil', async ({page}) => {
+  await withChannel(page);
+  await page.addInitScript(({user, guild}) => {
+    localStorage.setItem('bardo.desktop.welcome.v1:' + user.id, '1');
+    const platform = new URLSearchParams(location.search).get('platform') || 'darwin';
+    window.bardoDesktop = {
+      version: 1,
+      titleBar: {version: 1, platform, ready: async () => {
+        document.documentElement.dataset.bardoTitlebar = platform;
+        return true;
+      }},
+      session: async () => ({signedIn: true, user}),
+      api: async path => ({status: 200, body: path === 'channel-session'
+        ? {bardo_token: 'test-web-token', guild_id: guild.id, channel_id: '300', user}
+        : {guilds: [guild]}}),
+      setTheme: async () => {},
+      onCommand: () => () => {},
+    };
+  }, {user: USER, guild: STUDIO});
+  for (const platform of ['darwin', 'win32']) {
+    await page.goto('/?pick=1&platform=' + platform);
+    const header = page.locator('.web-home-header');
+    const profile = header.getByRole('button', {name: /Tu perfil y ajustes/});
+    await expect(header).toHaveCSS('-webkit-app-region', 'drag');
+    await expect(profile).toHaveCSS('-webkit-app-region', 'no-drag');
+    const bounds = await profile.boundingBox();
+    if (page.viewportSize().width > 600) {
+      if (platform === 'darwin') expect((await header.getByRole('link', {name: /Bardo/}).boundingBox()).x).toBeGreaterThanOrEqual(84);
+      else expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize().width - 144);
+    } else {
+      expect(bounds.y).toBeGreaterThanOrEqual(46);
+    }
+    await profile.click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(header).toHaveCSS('-webkit-app-region', 'no-drag');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await page.evaluate(() => document.documentElement.toggleAttribute('data-bardo-fullscreen', true));
+    await expect(header).not.toHaveCSS('-webkit-app-region', 'drag');
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.goto('/?guild=200&channel=300&platform=win32#docs');
+  const header = page.locator('.doc-topbar');
+  await expect(header).toHaveCSS('-webkit-app-region', 'drag');
+  await expect(header.getByRole('button', {name: 'Nuevo documento', exact: true})).toHaveCSS('-webkit-app-region', 'no-drag');
+  await expectNoHorizontalOverflow(page);
+});
+
 test('sin sesión pide entrar con Discord y explica el error del login', async ({page}) => {
   await asWebApp(page);
   const workspaceRequests = [];
@@ -80,6 +128,7 @@ test('la raíz mantiene el home aunque haya un canal reciente y permite retomarl
   await page.goto('/');
 
   await expect(page.getByRole('heading', {name: 'Mis servidores', exact: true})).toBeVisible();
+  await expect(page.locator('.web-home-header')).not.toHaveCSS('-webkit-app-region', 'drag');
   await expect(page.getByRole('heading', {name: 'Continuar en un canal'})).toBeVisible();
   await expect(page.getByRole('button', {name: /canal-0/})).toBeVisible();
   await expect(page.getByRole('button', {name: /canal-1/})).toHaveCount(0);

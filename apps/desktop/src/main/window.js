@@ -14,6 +14,15 @@ const STATE_FILE = 'window-state.json';
 const DEFAULT_SIZE = {width: 1280, height: 820};
 // Fondos del arranque de Bardo: sin destello blanco antes de que cargue la web.
 const BACKGROUND = {dark: '#16131c', light: '#fbfafc'};
+const HAS_CAPTION_OVERLAY = process.platform === 'win32' || process.platform === 'darwin';
+
+function windowsCaption() {
+  return {
+    color: '#00000000',
+    symbolColor: nativeTheme.shouldUseDarkColors ? '#f5f3fa' : '#231f29',
+    height: 46,
+  };
+}
 
 let permissionsReady = false;
 
@@ -51,7 +60,12 @@ export async function createMainWindow({onNavigateOutside} = {}) {
     show: false,
     title: 'Bardo',
     backgroundColor: nativeTheme.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light,
-    autoHideMenuBar: false,
+    autoHideMenuBar: process.platform === 'win32',
+    ...(HAS_CAPTION_OVERLAY && {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: process.platform === 'win32' ? windowsCaption() : true,
+      ...(process.platform === 'darwin' && {trafficLightPosition: {x: 14, y: 16}}),
+    }),
     webPreferences: {
       preload: PRELOAD,
       contextIsolation: true,
@@ -75,6 +89,19 @@ export async function createMainWindow({onNavigateOutside} = {}) {
   window.on('close', remember);
 
   const {webContents} = window;
+  if (HAS_CAPTION_OVERLAY) {
+    // También al navegar o reintentar desde la pantalla local sin conexión.
+    const syncFullscreen = () => webContents.send('bardo:window-fullscreen', window.isFullScreen());
+    window.on('enter-full-screen', syncFullscreen);
+    window.on('leave-full-screen', syncFullscreen);
+    webContents.on('dom-ready', syncFullscreen);
+  }
+  const syncTheme = () => {
+    window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light);
+    if (process.platform === 'win32') window.setTitleBarOverlay(windowsCaption());
+  };
+  nativeTheme.on('updated', syncTheme);
+  window.once('closed', () => nativeTheme.off('updated', syncTheme));
   // Nuevas ventanas y enlaces externos van al navegador del sistema.
   webContents.setWindowOpenHandler(({url}) => {
     if (isAppUrl(url)) {
@@ -112,6 +139,6 @@ export async function createMainWindow({onNavigateOutside} = {}) {
 }
 
 export function setWindowTheme(window, theme) {
+  if (window.isDestroyed()) return;
   nativeTheme.themeSource = theme === 'dark' || theme === 'light' ? theme : 'system';
-  if (!window.isDestroyed()) window.setBackgroundColor(nativeTheme.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light);
 }

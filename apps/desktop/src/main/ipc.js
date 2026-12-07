@@ -41,6 +41,12 @@ export function registerIpc({sessionManager, getWindow}) {
     persisted: sessionManager.persisted,
   }));
 
+  handle('bardo:title-bar-ready', event => {
+    const window = getWindow();
+    if (window?.webContents !== event.sender) return null;
+    return window.isFullScreen();
+  });
+
   handle('bardo:session', async () => {
     await sessionManager.load();
     return {signedIn: sessionManager.signedIn, user: sessionManager.user};

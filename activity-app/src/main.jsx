@@ -8,9 +8,10 @@ import {warmRouteModule} from './route-modules.js';
 import {syncThemePreference} from './theme-sync.js';
 import {authenticateBardoDiscord, isEmbeddedActivity, launchCustomId, logBreadcrumb} from './production-discord-auth.js';
 import {reportChannelAccessFailure} from './production-launch-auth.js';
-import {isDesktopApp} from './desktop/desktop-bridge.js';
+import {desktopBridge, isDesktopApp} from './desktop/desktop-bridge.js';
 import '@fontsource-variable/inter/opsz.css';
 import './styles.css';
+import './desktop/title-bar.css';
 import './editor-focus.css';
 import './keyboard-sticky.css';
 import './keyboard-sticky.js';
@@ -21,7 +22,12 @@ const loadApp = () => import('./App.jsx');
 const WebGate = lazy(() => import('./web/WebGate.jsx').then(module => ({default: module.WebGate})));
 // Bardo para escritorio: menú nativo, selector rápido y atajos. La web no lo descarga.
 const DesktopShell = lazy(() => import('./desktop/DesktopShell.jsx').then(module => ({default: module.DesktopShell})));
-if (isDesktopApp()) document.documentElement.dataset.bardoDesktop = 'true';
+if (isDesktopApp()) {
+  document.documentElement.dataset.bardoDesktop = 'true';
+  const titleBar = desktopBridge().titleBar;
+  // El preload activa el diseño únicamente cuando la ventana acepta el protocolo.
+  if (titleBar?.version === 1) void titleBar.ready().catch(() => {});
+}
 
 function requestedRouteType(customId) {
   const target = customId?.slice('bardo:open:'.length);
