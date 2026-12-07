@@ -187,6 +187,36 @@ test('fresh authentication can bypass a positive cached permission after access 
   assert.equal(await canUserViewChannel(env, 'guild-123', 'user-123', 'channel-123'), true);
   revoked = true;
   assert.equal(await canUserViewChannel({...env, DISCORD_PERMISSION_CACHE_TTL_MS: 0}, 'guild-123', 'user-123', 'channel-123'), false);
+  assert.equal(await canUserViewChannel(env, 'guild-123', 'user-123', 'channel-123'), false);
+});
+
+test('una consulta anterior que termina tarde no reinstala un permiso revocado', async () => {
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let revoked = false;
+  const env = {
+    DISCORD_TOKEN: 'test',
+    DISCORD_FETCH: async input => {
+      const beforeRevocation = !revoked;
+      const overwrites = beforeRevocation ? [] : [{id: 'user-123', type: 1, deny: '1024', allow: '0'}];
+      if (beforeRevocation && new URL(input).pathname.endsWith('/channels/channel-123')) {
+        started.resolve();
+        await resume.promise;
+      }
+      return createDiscordFetch({channelOverwrites: overwrites})(input);
+    },
+  };
+  const args = ['guild-123', 'user-123', 'channel-123'];
+  const firstRead = canUserViewChannel(env, ...args);
+  await started.promise;
+  revoked = true;
+  try {
+    assert.equal(await canUserViewChannel({...env, DISCORD_PERMISSION_CACHE_TTL_MS: 0}, ...args), false);
+  } finally {
+    resume.resolve();
+  }
+  await firstRead;
+  assert.equal(await canUserViewChannel(env, ...args), false);
 });
 
 test('un miembro en timeout puede leer el canal pero no escribir', async () => {

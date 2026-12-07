@@ -605,7 +605,7 @@ test('el aviso de error del navegador solo registra campos acotados y responde 2
   console.warn = (...args) => warnings.push(args.join(' '));
   try {
     const posted = await worker.fetch(new Request('http://localhost/api/client-error', {
-      method: 'POST', body: JSON.stringify({ kind: 'chunk', message: 'x'.repeat(500), probe: '200 text/javascript', path: '/', build: '/assets/index-a.js', token: 'secreto' }),
+      method: 'POST', body: JSON.stringify({ kind: 'chunk', message: 'texto del documento', probe: 'muestra de contenido', path: '/personal', build: '/assets/index-a.js', asset: '/assets/App.0001.js', status: 404, token: 'secreto' }),
     }), {});
     assert.equal(posted.status, 204);
     const get = await worker.fetch(new Request('http://localhost/api/client-error'), {});
@@ -614,9 +614,7 @@ test('el aviso de error del navegador solo registra campos acotados y responde 2
     console.warn = original;
   }
   const logged = JSON.parse(warnings.find(line => line.startsWith('Client error')).slice('Client error '.length));
-  assert.equal(logged.kind, 'chunk');
-  assert.equal(logged.message.length, 300);
-  assert.equal(logged.token, undefined);
+  assert.deepEqual(logged, {kind: 'chunk', build: '/assets/index-a.js', asset: '/assets/App.0001.js', status: 404});
 });
 
 test('los assets con hash se cachean un año sin revalidar y el HTML no hereda ese caché', async () => {

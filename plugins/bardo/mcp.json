@@ -3,7 +3,10 @@
   "mcpServers": {
     "bardo": {
       "type": "streamable-http",
-      "url": "https://bardo-discord.bardo-discord.workers.dev/mcp"
+      "url": "https://bardo-discord.bardo-discord.workers.dev/mcp",
+      "extensions": {
+        "com.openai": {"auth": {"type": "oauth"}}
+      }
     }
   }
 }

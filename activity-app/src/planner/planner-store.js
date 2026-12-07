@@ -1,3 +1,5 @@
+import {civilMeetingTime, discordMeetingTimestamp, meetingZoneLabel} from '../../../src/meeting-time.js';
+import {currentTimeZone} from '../settings/settings-client.js';
 import {scopedDocsKey} from '../docs-storage.js';
 import {computePlannerTimes, getPlannedSchedule, wasMeetingLeftOpen} from './time-engine.js';
 import {
@@ -9,7 +11,7 @@ import {
   migrateLiveSessionState,
   normalizeLegacyLiveShape,
 } from './session-runner.js';
-import {todayLocalIso, toLocalDateIso, parseLocalDateIso} from './date-utils.js';
+import {todayLocalIso, parseLocalDateIso} from './date-utils.js';
 import {facilitatorsText, formatMeetingDuration} from './copy-tokens.js';
 import {plannerRequest, isPlannerRemoteEnabled} from './planner-sync.js';
 
@@ -298,6 +300,9 @@ export function normalizeServerSession(session) {
   const {status: _status, ...rest} = session;
   return {
     ...rest,
+    ...(session.status === 'archived' ? {archived: true, eventStatus: 'archived'} : {}),
+    timeZone: session.timeZone || null,
+    scheduledAt: session.scheduledAt || null,
     eventId: session.eventId || session.id,
     host: session.host ?? session.hostName ?? '',
     mentions: session.mentions || '',
@@ -314,6 +319,8 @@ export function toPlannerEvent(s) {
     title: s.title,
     date: s.date,
     startTime: s.startTime,
+    timeZone: s.timeZone || null,
+    scheduledAt: s.scheduledAt || null,
     targetDuration: s.targetDuration,
     host: s.host ?? s.hostName ?? '',
     hostId: s.hostId || null,
@@ -341,10 +348,6 @@ export function loadPlannerEvents() {
   return DEMO_PLANNER_EVENTS.map(clonePlannerState);
 }
 
-function pad2(value) {
-  return String(value).padStart(2, '0');
-}
-
 function currentUserName() {
   const user = typeof window !== 'undefined' ? window.__BARDO_USER__ : null;
   return user?.global_name || user?.username || '';
@@ -354,19 +357,25 @@ function currentUserName() {
  * Start of the next half hour after `now`, in local time: 10:07 → 10:30,
  * 10:30 → 11:00, 23:45 → 00:00 of the next day (the date follows).
  */
-export function nextHalfHourSlot(now = new Date()) {
-  const value = new Date(now instanceof Date ? now.getTime() : now);
-  value.setSeconds(0, 0);
-  value.setMinutes(value.getMinutes() < 30 ? 30 : 60);
-  return {date: toLocalDateIso(value), startTime: `${pad2(value.getHours())}:${pad2(value.getMinutes())}`};
+function nextHalfHourInstant(now, timeZone) {
+  const value = new Date(now);
+  const minutes = Number(civilMeetingTime(value, timeZone).startTime.slice(3));
+  value.setUTCSeconds(0, 0);
+  value.setUTCMinutes(value.getUTCMinutes() + 30 - minutes % 30);
+  return value;
+}
+
+export function nextHalfHourSlot(now = new Date(), timeZone = currentTimeZone()) {
+  return civilMeetingTime(nextHalfHourInstant(now, timeZone), timeZone);
 }
 
 /**
  * A new, untouched meeting: next half hour today, 60 min booked, one bloque.
  * Pure (no storage); callers decide whether to persist it.
  */
-export function createCleanPlannerSession({now = new Date(), host = ''} = {}) {
-  const slot = nextHalfHourSlot(now);
+export function createCleanPlannerSession({now = new Date(), host = '', timeZone = currentTimeZone()} = {}) {
+  const instant = nextHalfHourInstant(now, timeZone);
+  const slot = civilMeetingTime(instant, timeZone);
   const time = new Date(now instanceof Date ? now.getTime() : now).getTime();
   return computePlannerTimes({
     ...DEFAULT_EMPTY_SESSION,
@@ -375,6 +384,8 @@ export function createCleanPlannerSession({now = new Date(), host = ''} = {}) {
     host: host || DEFAULT_EMPTY_SESSION.host,
     date: slot.date,
     startTime: slot.startTime,
+    timeZone,
+    scheduledAt: instant.toISOString(),
     targetDuration: 60,
   });
 }
@@ -732,20 +743,19 @@ export async function deletePlannerSessionPermanentlyById(sessionId) {
   return {ok: true};
 }
 
-export async function fetchArchivedPlannerSessions() {
-  if (!isPlannerRemoteEnabled()) return [];
-  try {
-    const data = await plannerRequest('/api/planner/sessions?archived=1', {method: 'GET'});
-    return (data?.sessions || []).map((s) => ({
-      ...toPlannerEvent(s),
-      eventStatus: s.status,
-      archived: true,
-      archivedAt: s.archivedAt || s.updatedAt || null,
-    }));
-  } catch (err) {
-    console.error('Bardo Planner: error al obtener sesiones archivadas', err);
-    return [];
-  }
+export async function fetchPlannerHistory({archived = false, query = '', cursor = null, signal} = {}) {
+  const params = new URLSearchParams();
+  if (archived) params.set('archived', '1');
+  if (query) params.set('q', query);
+  if (cursor) params.set('cursor', cursor);
+  const data = await plannerRequest(`/api/planner/sessions${params.size ? `?${params}` : ''}`, {signal});
+  if (!Array.isArray(data?.sessions)) throw new Error('No se recibió el historial de reuniones.');
+  return {
+    events: data.sessions.map(s => archived
+      ? {...toPlannerEvent(s), archived: true, archivedAt: s.updatedAt}
+      : toPlannerEvent(s)),
+    nextCursor: data.nextCursor || null,
+  };
 }
 
 /** "2026-10-08" → "jueves 8 de octubre" (es-CL); unknown values pass through. */
@@ -764,11 +774,13 @@ export function generateDiscordAnnouncement(plannerState) {
   const mentions = (computed.mentions || '').trim();
   const dateStr = computed.date ? formatMeetingDateLong(computed.date) : 'Fecha por confirmar';
   const startStr = computed.startTime || '10:00';
+  const localStamp = discordMeetingTimestamp(computed);
   const schedule = getPlannedSchedule(computed);
 
   let text = `📢 **Reunión: ${computed.title}**\n`;
   if (mentions) text += `👥 ${mentions}\n`;
-  text += `📅 **Fecha:** ${dateStr} · ⏰ **Hora:** ${startStr} a ${schedule.plannedEnd} (${formatMeetingDuration(schedule.plannedMinutes)})\n`;
+  text += `📅 **Fecha:** ${dateStr} · ⏰ **Hora:** ${startStr} a ${schedule.plannedEnd} · ${meetingZoneLabel(computed)} (${formatMeetingDuration(schedule.plannedMinutes)})\n`;
+  if (localStamp) text += `En tu zona: ${localStamp}\n`;
   if (computed.host) text += `👤 **${facilitatorsText(computed.host, ':** ')}\n`;
   if (computed.description) text += `\n> ${computed.description}\n`;
 
@@ -802,7 +814,7 @@ export function generateAgendaMarkdown(plannerState) {
   const lines = [];
   const meta = [
     `**Fecha:** ${computed.date ? formatMeetingDateLong(computed.date) : 'Por confirmar'}`,
-    `**Hora:** ${computed.startTime || '10:00'} a ${schedule.plannedEnd} (${formatMeetingDuration(schedule.plannedMinutes)})`,
+    `**Hora:** ${computed.startTime || '10:00'} a ${schedule.plannedEnd} · ${meetingZoneLabel(computed)} (${formatMeetingDuration(schedule.plannedMinutes)})`,
   ];
   if (computed.host) meta.push(`**${facilitatorsText(computed.host, ':** ')}`);
   if (mentions) meta.push(`**Participan:** ${mentions}`);

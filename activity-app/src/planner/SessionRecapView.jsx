@@ -29,7 +29,7 @@ import { collectMeetingAgreements, formatMeetingDateLong, generateMinutesMarkdow
 import { MemberAvatar } from './PlannerMemberPicker.jsx';
 
 const TRIAGE_LABELS = {task: 'En Tareas', dm: 'Enviado por MD', discarded: 'Descartado'};
-import { todayLocalIso } from './date-utils.js';
+import { displayMeetingTime, todayLocalIso } from './date-utils.js';
 import { formatSpokenDuration, getPlannedSchedule } from './time-engine.js';
 import { facilitatorsText } from './copy-tokens.js';
 import { PlannerAudioPlayer } from './PlannerAudioPlayer.jsx';
@@ -140,7 +140,7 @@ export function SessionRecapView({
   const schedule = getPlannedSchedule(plannerState || {});
   const metaLine = [
     formatRecapDate(plannerState?.date),
-    plannerState?.startTime ? `${plannerState.startTime}–${schedule.plannedEnd}` : null,
+    plannerState?.startTime ? displayMeetingTime(plannerState, {endTime: schedule.plannedEnd}) : null,
     !recap.leftOpen && recap.actualDurationMinutes > 0 ? `Duró ${formatSpokenDuration(recap.actualDurationMinutes)}` : null,
     plannerState?.host ? facilitatorsText(plannerState.host) : null,
   ].filter(Boolean).join(' · ');

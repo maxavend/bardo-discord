@@ -32,7 +32,7 @@ import {
   DownloadIcon,
   DeleteIcon as TrashIcon,
 } from '@/components/ui/animated-icons';
-import { clockToMinutes, minutesToClock, isBreakBlock, parseCustomDurationMinutes, CUSTOM_DURATION_MAX_MINUTES } from './time-engine.js';
+import { meetingClockAfter, isBreakBlock, parseCustomDurationMinutes, CUSTOM_DURATION_MAX_MINUTES } from './time-engine.js';
 import {
   POINT_STATUS,
   SESSION_STATUS,
@@ -474,7 +474,7 @@ export function PlannerAgendaView({
   };
 
   // Calculation of cumulative start/end times
-  let runningMinutes = clockToMinutes(state?.startTime || '10:00');
+  let runningMinutes = 0;
 
   return (
     <div className="w-full max-w-4xl mx-auto pb-28 pt-2 flex flex-col gap-4 animate-in fade-in duration-150">
@@ -500,9 +500,9 @@ export function PlannerAgendaView({
           {blocks.map((block, index) => {
             const isLast = index === blocks.length - 1;
             const blockDuration = Number(block.durationMinutes) || 15;
-            const blockStart = minutesToClock(runningMinutes);
+            const blockStart = meetingClockAfter(state, runningMinutes);
             runningMinutes += blockDuration;
-            const blockEnd = minutesToClock(runningMinutes);
+            const blockEnd = meetingClockAfter(state, runningMinutes);
             const activeBlockIndex = isSessionActive ? blocks.findIndex((b) => b.id === activeBlockId) : -1;
             const isLive = isSessionActive && block.id === activeBlockId;
             const completedBlockIds = sessionState?.completedBlockIds || [];

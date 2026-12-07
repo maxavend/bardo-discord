@@ -1,4 +1,3 @@
-import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -38,6 +37,7 @@ import { MaterialMorphShape } from './MaterialMorphShape.jsx';
 export function SessionDock({
   plannerState,
   sessionState,
+  now,
   recordingStatus,
   recordingElapsedMs,
   recordingContext,
@@ -57,13 +57,6 @@ export function SessionDock({
   onOpenDecisionCapture,
   onRequestFinish,
 }) {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(interval);
-  }, []);
-
   if (
     !sessionState ||
     sessionState.status === SESSION_STATUS.IDLE ||

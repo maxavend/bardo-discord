@@ -77,9 +77,8 @@ export function ProjectChip({project, wrap = false, className}) {
 }
 
 /**
- * En móvil el círculo se ve de 16 px, pero el botón que lo envuelve mide 24 × 32:
- * se ve fino sin perder el área táctil. `compact` es la versión de escritorio
- * para filas angostas (16 px); si no, 24 px.
+ * El botón mide 24 × 32 en móvil y 24 × 24 en escritorio. En filas compactas
+ * solo se reduce el círculo visual.
  */
 export function ColorPicker({value, onChange, label, className, compact = false}) {
   return (
@@ -92,7 +91,7 @@ export function ColorPicker({value, onChange, label, className, compact = false}
           aria-checked={value === option}
           aria-label={TAG_COLOR_LABELS[option]}
           onClick={() => onChange(option)}
-          className={cn('flex h-8 w-6 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring', compact ? 'sm:size-4' : 'sm:size-6')}
+            className="flex h-8 w-6 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:size-6"
         >
           <span
             aria-hidden="true"

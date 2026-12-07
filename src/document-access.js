@@ -15,6 +15,7 @@ export async function documentRoleForSession(env, session, documentId) {
   const personal = await loadPersonalDocument(env.DB, documentId);
   if (personal) {
     if (personal.ownerId === String(session.userId)) return 'owner';
+    if (personal.archived) return null;
     if (personal.linkAccess === 'edit') return 'editor';
     if (personal.linkAccess === 'read') return 'viewer';
     return null;

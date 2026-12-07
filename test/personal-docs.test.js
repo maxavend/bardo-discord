@@ -213,3 +213,19 @@ test('ni la adopción de legados ni un clic en «Abrir» asignan un personal a u
   assert.equal(db.rows('SELECT * FROM document_channel_access WHERE document_id = ?', doc.id).length, 0);
   assert.equal(db.rows('SELECT * FROM document_guild_access WHERE document_id = ?', doc.id).length, 0);
 });
+
+test('un personal archivado aparece solo en el historial de su dueño y su enlace recupera el acceso al restaurarlo', async () => {
+  const {env} = await setup();
+  const doc = await createPersonal(env);
+  await call(env, `/api/docs/${doc.id}/sharing`, {method: 'PATCH', body: {linkAccess: 'read'}});
+  assert.equal((await call(env, `/api/docs/${doc.id}`, {token: OTHER_TOKEN})).status, 200);
+  await call(env, `/api/docs/${doc.id}`, {method: 'DELETE'});
+  const list = '/api/docs?space=personal&archived=1&counts=1&summary=1';
+  assert.deepEqual((await call(env, list)).json.documents.map(d => d.id), [doc.id]);
+  const other = await call(env, list, {token: OTHER_TOKEN});
+  assert.deepEqual(other.json.documents, []);
+  assert.equal(other.json.counts.archived, 0);
+  assert.equal((await call(env, `/api/docs/${doc.id}`, {token: OTHER_TOKEN})).status, 403);
+  await call(env, `/api/docs/${doc.id}/restore`, {method: 'POST'});
+  assert.equal((await call(env, `/api/docs/${doc.id}`, {token: OTHER_TOKEN})).status, 200);
+});

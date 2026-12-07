@@ -307,8 +307,8 @@ test('copiar usa el portapapeles y, si Discord lo bloquea, el método alternativ
 
 test('"Abrir reunión" en Discord abre la agenda de esa reunión, no la lista', () => {
   assert.equal(plannerSessionLaunchHash('reu-1', 'reu-1'), '#planner-agenda');
-  assert.equal(plannerSessionLaunchHash('reu-1', 'reu-2'), '#planner');
-  assert.equal(plannerSessionLaunchHash('reu-1', null), '#planner');
+  assert.equal(plannerSessionLaunchHash('reu-1', 'reu-2'), '#planner-session:reu-1');
+  assert.equal(plannerSessionLaunchHash('reu con espacio', null), '#planner-session:reu%20con%20espacio');
   assert.equal(plannerSessionLaunchHash('', ''), '#planner');
 });
 

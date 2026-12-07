@@ -48,8 +48,14 @@ const reuNewCommand = new SlashCommandBuilder()
   .addStringOption((option) =>
     option
       .setName('hora')
-      .setDescription('Hora de inicio en formato HH:MM de 24 horas, por ejemplo 15:30. Si la omites, 10:00.')
+      .setDescription('Hora del espacio en formato HH:MM de 24 horas. Si la omites, 10:00.')
       .setMaxLength(5),
+  )
+  .addStringOption((option) =>
+    option
+      .setName('hora_repetida')
+      .setDescription('Si el reloj repite la hora elegida, indica cuál usar. Por defecto se usa la primera.')
+      .addChoices({name: 'Primera', value: 'first'}, {name: 'Segunda', value: 'second'}),
   )
   .addIntegerOption((option) =>
     option

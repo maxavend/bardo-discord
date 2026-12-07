@@ -3,12 +3,15 @@ import {
   DOCS_STORE_KEY as STORE_KEY,
   DOCS_PENDING_KEY,
   HttpError,
+  isNeverCreated,
   createApiRequest,
   createDocsSync,
   fetchDocsLibrary,
   serverDocToLocal,
   userFacingError,
 } from './production-docs-sync.js';
+import {documentVisibility} from './docs-visibility.js';
+import {reportChannelAccessFailure} from './production-launch-auth.js';
 import {normalizePendingImports} from './production-import-normalizer.js';
 import {createGuardedDiscordSdk} from './discord-message-guard.js';
 import {
@@ -125,11 +128,12 @@ async function initSdk() {
 
 /**
  * Where a Discord "Abrir reunión" button (custom_id planner-session:<id>)
- * lands: that meeting's agenda when it is the one loaded, otherwise the
- * meetings list (e.g. the meeting was archived or deleted meanwhile).
+ * lands: jump to the already verified agenda, or resolve the individual
+ * meeting by id when it is outside the first history page.
  */
 export function plannerSessionLaunchHash(requestedId, openedPlannerId) {
-  return requestedId && openedPlannerId && requestedId === openedPlannerId ? '#planner-agenda' : '#planner';
+  if (!requestedId) return '#planner';
+  return requestedId === openedPlannerId ? '#planner-agenda' : `#planner-session:${encodeURIComponent(requestedId)}`;
 }
 
 /**
@@ -157,6 +161,28 @@ export function prefillNewDocTitle(rawTitle, storage = globalThis.localStorage, 
   }
 }
 
+// La presencia es opcional en Discord. Un cliente que no responde a este RPC
+// puede seguir abriendo y editando el contenido de su canal.
+async function observeParticipants(sdk) {
+  if (!sdk?.commands?.getInstanceConnectedParticipants) return;
+  const token = window.__BARDO_SESSION_TOKEN__;
+  const isCurrent = () => window.__BARDO_SESSION_TOKEN__ === token && !window.__bardoChannelAccessFailure;
+  const update = ({participants} = {}) => {
+    if (!isCurrent() || !Array.isArray(participants)) return;
+    window.__bardoLiveParticipants = participants.map(p => ({
+      id: p.id,
+      username: p.username,
+      globalName: p.global_name || p.username,
+      avatar: p.avatar ? `https://cdn.discordapp.com/avatars/${p.id}/${p.avatar}.png?size=64` : null,
+    }));
+    window.dispatchEvent(new CustomEvent('bardo-participants-change'));
+  };
+  try {
+    update(await sdk.commands.getInstanceConnectedParticipants());
+    if (isCurrent()) await sdk.subscribe?.('ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE', update);
+  } catch {}
+}
+
 export async function prepareBardoProduction(options = {}) {
   const instanceId = options.instanceId
     || window.__BARDO_INSTANCE_ID__
@@ -168,6 +194,8 @@ export async function prepareBardoProduction(options = {}) {
   window.__bardoChannelContext = null;
   window.__bardoLiveParticipants = [];
   window.__bardoChannelSessions = [];
+  window.__bardoPlannerHistoryCursor = undefined;
+  window.__bardoPlannerAccessError = '';
   const homeStatus = (module, status) => {
     window.__bardoHomeStatus = {...window.__bardoHomeStatus, [module]: status};
     window.dispatchEvent(new CustomEvent('bardo-home-status', {detail: window.__bardoHomeStatus}));
@@ -230,59 +258,65 @@ export async function prepareBardoProduction(options = {}) {
     window.__BARDO_CUSTOM_ID__ = `bardo:open:${payload.launchTarget}`;
   }
 
-  try {
-    const contextRes = await fetch('/api/discord/channel-context', {headers, cache:'no-store'});
-    if (contextRes.ok) {
-      window.__bardoChannelContext = await contextRes.json();
-      homeStatus('context', 'ready');
-    }
-  } catch (err) {
-    console.warn('Bardo: no se pudo cargar contexto de canal', err);
-  }
-
-  if (sdk?.commands?.getInstanceConnectedParticipants) {
-    const updateParticipants = (participants) => {
-      if (participants && Array.isArray(participants.participants)) {
-        window.__bardoLiveParticipants = participants.participants.map((p) => ({
-          id: p.id,
-          username: p.username,
-          globalName: p.global_name || p.username,
-          avatar: p.avatar ? `https://cdn.discordapp.com/avatars/${p.id}/${p.avatar}.png?size=64` : null,
-        }));
-        window.dispatchEvent(new CustomEvent('bardo-participants-change'));
-      }
-    };
+  // Ambos datos son del canal ya autorizado. El nombre/roles y la agenda
+  // pueden viajar juntos; los dos están resueltos antes de montar el espacio.
+  const channelContext = (async () => {
     try {
-      updateParticipants(await sdk.commands.getInstanceConnectedParticipants());
-      if (sdk.subscribe) await sdk.subscribe('ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE', updateParticipants);
-    } catch {}
-  }
+      const response = await fetch('/api/discord/channel-context', {headers, cache:'no-store'});
+      if (response.ok) {
+        window.__bardoChannelContext = await response.json();
+        homeStatus('context', 'ready');
+      }
+    } catch (err) {
+      console.warn('Bardo: no se pudo cargar contexto de canal', err);
+    }
+  })();
 
+  let openedPlannerId = null;
   // Planner bootstrap: pick the session to open (live > last opened > latest),
   // keep local unsynced edits, and reconcile the live state by `updatedAt`
   // instead of blindly overwriting the local copy with the server's.
   try {
-    const plannerStore = await import('./planner/planner-store.js');
-    const {readPendingPlannerEdits, readPendingLiveStates} = await import('./planner/planner-sync.js');
+    const [plannerStore, {readPendingPlannerEdits, readPendingLiveStates}, plannerRes] = await Promise.all([
+      import('./planner/planner-store.js'), import('./planner/planner-sync.js'),
+      fetch('/api/planner/sessions', {headers, cache:'no-store'}),
+    ]);
     const readLocalJson = (key) => {
       try { return JSON.parse(localStorage.getItem(scopedDocsKey(key, docsScope)) || 'null'); } catch { return null; }
     };
-    const plannerRes = await fetch('/api/planner/sessions', {headers, cache:'no-store'});
     if (plannerRes.ok) {
       const plannerPayload = await plannerRes.json();
-      const sessions = Array.isArray(plannerPayload?.sessions) ? plannerPayload.sessions : [];
+      if (!Array.isArray(plannerPayload?.sessions)) throw new Error('No se recibió el historial de reuniones.');
+      const sessions = plannerPayload.sessions;
       window.__bardoChannelSessions = sessions;
+      window.__bardoPlannerHistoryCursor = plannerPayload.nextCursor || null;
       homeStatus('planner', 'ready');
       const localPlanner = readLocalJson(PLANNER_STORE_KEY);
       const pendingEdits = readPendingPlannerEdits(localStorage);
       // Launch from a "planner-session:<id>" button: that agenda wins, with the
       // same keep-local-edits rule as any other boot.
       const launchCustomId = String(window.__BARDO_CUSTOM_ID__ || '').replace(/^bardo:open:/, '');
-      const preferredId = launchCustomId.startsWith('planner-session:') ? launchCustomId.slice('planner-session:'.length) : null;
-      const {session: chosen, keepLocal} = plannerStore.choosePlannerBootSession(sessions, localPlanner, pendingEdits, preferredId);
+      let hashId = null;
+      if (location.hash.startsWith('#planner-session:')) {
+        try { hashId = decodeURIComponent(location.hash.slice('#planner-session:'.length)); } catch { /* malformed external link */ }
+      }
+      const preferredId = launchCustomId.startsWith('planner-session:') ? launchCustomId.slice('planner-session:'.length) : hashId;
+      let bootCandidates = preferredId ? sessions.filter(row => row.id === preferredId) : sessions;
+      // Paging the index must not displace an older agenda with unsent edits in its local slot.
+      if (!preferredId && localPlanner?.id && pendingEdits[localPlanner.id] && !sessions.some(row => row.id === localPlanner.id)) {
+        const detail = await fetch(`/api/planner/sessions/${encodeURIComponent(localPlanner.id)}?fresh=1`, {headers, cache:'no-store'});
+        if (detail.ok) {
+          const meeting = await detail.json();
+          if (meeting?.id === localPlanner.id && meeting.status !== 'archived') bootCandidates = [...sessions, meeting];
+        } else if (detail.status >= 500) {
+          throw new Error('No se pudo verificar la última reunión abierta.');
+        }
+      }
+      const {session: chosen, keepLocal} = plannerStore.choosePlannerBootSession(bootCandidates, localPlanner, pendingEdits, preferredId);
       if (chosen) {
         const plannerForLive = keepLocal ? localPlanner : plannerStore.normalizeServerSession(chosen);
         if (!keepLocal) localStorage.setItem(scopedDocsKey(PLANNER_STORE_KEY, docsScope), JSON.stringify(plannerForLive));
+        openedPlannerId = chosen.id;
         try {
           const liveRes = await fetch(`/api/planner/sessions/${encodeURIComponent(chosen.id)}/live`, {headers, cache:'no-store'});
           if (liveRes.ok) {
@@ -309,7 +343,7 @@ export async function prepareBardoProduction(options = {}) {
         } catch (err) {
           console.warn('Bardo: no se pudo cargar el estado en vivo del planner', err);
         }
-      } else if (plannerStore.isDemoPlannerState(localPlanner)) {
+      } else if (!preferredId && plannerStore.isDemoPlannerState(localPlanner)) {
         localStorage.removeItem(scopedDocsKey(PLANNER_STORE_KEY, docsScope));
         localStorage.removeItem(scopedDocsKey(LIVE_SESSION_STORE_KEY, docsScope));
       }
@@ -317,6 +351,7 @@ export async function prepareBardoProduction(options = {}) {
   } catch (err) {
     console.warn('Bardo: no se pudieron cargar sesiones de D1', err);
   }
+  await channelContext;
 
   // ── Documentos: motor de sincronización con cola persistente ────────────
   const docsHeaders = () => ({
@@ -325,7 +360,29 @@ export async function prepareBardoProduction(options = {}) {
     ...(window.__BARDO_CUSTOM_ID__ ? {'x-bardo-custom-id': window.__BARDO_CUSTOM_ID__} : {}),
     ...(instanceId ? {'x-bardo-instance-id': instanceId} : {}),
   });
-  const docsRequest = createApiRequest({getHeaders: docsHeaders});
+  const visibility = documentVisibility();
+  const sendDocsRequest = createApiRequest({getHeaders: docsHeaders});
+  function denySpace(space, status) {
+    const entries = [...docsSync.pending.values()];
+    const newIds = new Set(entries.filter(entry => isNeverCreated(entry) && !entry.doc.serverUpdatedAt).map(entry => entry.doc.id));
+    const known = [...readCachedDocs(), ...entries.map(entry => entry.doc)].filter(doc => !newIds.has(doc.id));
+    visibility.denySpace(space, known);
+    if (space === 'all' || space === 'channel') reportChannelAccessFailure(status);
+  }
+  async function docsRequest(path, init) {
+    const token = window.__BARDO_SESSION_TOKEN__;
+    try { return await sendDocsRequest(path, init); }
+    catch (error) {
+      if (token === window.__BARDO_SESSION_TOKEN__ && !init?.signal?.aborted) {
+        if (error.status === 401) denySpace('all', 401);
+        const match = /^\/api\/docs\/([^/?]+)$/.exec(path);
+        if (match && (error.status === 404 || (error.status === 403 && error.data?.error === 'forbidden'))) {
+          visibility.denyId(decodeURIComponent(match[1]));
+        }
+      }
+      throw error;
+    }
+  }
   const remoteListeners = new Set();
   const remoteBacklog = [];
   const deliverRemote = event => {
@@ -363,13 +420,27 @@ export async function prepareBardoProduction(options = {}) {
     deliverRemote({type: 'offline-boot'});
   }
   docsSync.loadPending();
+  if (libraryLoaded) {
+    // La ausencia de una edición en la página inicial no comprueba su acceso.
+    const returned = new Set(serverDocuments.map(doc => doc.id));
+    for (const [id, entry] of docsSync.pending) {
+      if (!returned.has(id) && !isNeverCreated(entry)) visibility.denyId(id);
+    }
+    if (payload.canViewChannel === false) denySpace('channel', 403);
+    for (const space of ['personal', 'channel']) {
+      if (space === 'channel' && !payload.canViewChannel) continue;
+      const ids = serverDocuments.filter(doc => (doc.space || 'channel') === space).map(doc => doc.id);
+      visibility.grant(space, ids, visibility.version());
+    }
+  }
   // Importaciones que ya fallaron en este dispositivo: se muestran como error
   // (con "Eliminar" / "Descargar original") en vez de "Procesando archivo…".
   const importFailures = readImportFailures();
-  const stillPendingIds = new Set(serverDocuments.filter(item => item?.importStatus === 'pending').map(item => item.id));
+  // Una página parcial no confirma que un archivo anterior ya se procesó.
+  const finishedIds = new Set(serverDocuments.filter(item => item?.importStatus !== 'pending').map(item => item.id));
   let failuresChanged = false;
   Object.keys(importFailures).forEach(id => {
-    if (libraryLoaded && !stillPendingIds.has(id)) {
+    if (finishedIds.has(id)) {
       delete importFailures[id];
       failuresChanged = true;
     }
@@ -430,12 +501,7 @@ export async function prepareBardoProduction(options = {}) {
       if (result.ok) {
         libraryLoaded = true;
         homeStatus('docs', 'ready');
-        const items = Array.isArray(result.payload?.documents) ? result.payload.documents : [];
-        docsSync.registerRemote(items);
-        deliverRemote({
-          type: 'refresh',
-          docs: items.filter(item => !docsSync.pending.has(item.id)).map(item => serverDocToLocal(item)),
-        });
+        deliverRemote(docsSync.refreshLibrary(result.payload.documents));
         docsSync.retryNow();
         return;
       }
@@ -450,8 +516,13 @@ export async function prepareBardoProduction(options = {}) {
   // el store. Si un archivo no se puede leer (dañado, con contraseña, escaneado
   // o demasiado largo) el documento muestra el error en vez de quedar
   // "Procesando archivo…" para siempre.
-  const pendingImports = serverDocuments.filter(item => item?.importStatus === 'pending' && item?.hasSource && !isFinalImportFailure(importFailures[item.id]));
-  if (pendingImports.length) {
+  const normalizing = new Set();
+  function queuePendingImports(items) {
+    const failures = readImportFailures();
+    const pendingImports = items.filter(doc => doc?.importStatus === 'pending' && doc.hasSource
+      && !normalizing.has(doc.id) && !isFinalImportFailure(failures[doc.id]));
+    if (!pendingImports.length) return;
+    pendingImports.forEach(doc => normalizing.add(doc.id));
     setTimeout(() => {
       normalizePendingImports(pendingImports, {
         request: docsRequest,
@@ -483,9 +554,12 @@ export async function prepareBardoProduction(options = {}) {
             .filter(item => !docsSync.pending.has(item.id))
             .map(item => serverDocToLocal(item)),
         });
-      }).catch(error => console.error('Bardo Docs: no se pudieron normalizar importaciones', error));
+      })
+        .catch(error => console.error('Bardo Docs: no se pudieron normalizar importaciones', error))
+        .finally(() => pendingImports.forEach(doc => normalizing.delete(doc.id)));
     }, 0);
   }
+  queuePendingImports(serverDocuments);
 
   const explicitCustomId = window.__BARDO_CUSTOM_ID__?.startsWith('bardo:open:')
     ? window.__BARDO_CUSTOM_ID__.slice('bardo:open:'.length)
@@ -532,10 +606,6 @@ export async function prepareBardoProduction(options = {}) {
     // The planner bootstrap above already opened this agenda (preferredId),
     // keeping unsynced local edits; writing the raw server row here would
     // revert them. Land on its agenda, not on the meetings list.
-    let openedPlannerId = null;
-    try {
-      openedPlannerId = JSON.parse(localStorage.getItem(scopedDocsKey(PLANNER_STORE_KEY, docsScope)) || 'null')?.id || null;
-    } catch {}
     history.replaceState(null, '', plannerSessionLaunchHash(explicitCustomId.slice('planner-session:'.length), openedPlannerId));
   } else if (contextId && docs.some(doc => doc.id === contextId)) {
     rememberOpened(contextId);
@@ -665,6 +735,7 @@ export async function prepareBardoProduction(options = {}) {
    * compartido en este canal.
    */
   window.__bardoFetchDocument = async documentId => {
+    const version = visibility.version();
     let data;
     try {
       data = await request(`/api/docs/${encodeURIComponent(documentId)}`);
@@ -673,17 +744,44 @@ export async function prepareBardoProduction(options = {}) {
       throw error;
     }
     const item = data?.id ? data : (data?.document || null);
-    if (!item?.id) return null;
+    if (item?.id !== documentId) throw new Error('Respuesta de documento incompleta.');
+    // La lectura comprueba el acceso aunque haya cambios pendientes. Una
+    // respuesta antigua nunca sustituye el cuerpo ni la base de esa edición.
+    if (!visibility.grant(item.space || 'channel', [documentId], version)) throw new Error('Vuelve a comprobar el acceso.');
+    const pendingItem = docsSync.pending.get(documentId)?.doc;
+    if (pendingItem) {
+      if (item.role !== 'viewer') docsSync.retryAuthorized(documentId);
+      return {...pendingItem, space: item.space, role: item.role, ownerId: item.ownerId, linkAccess: item.linkAccess};
+    }
     docsSync.registerRemote([item]);
-    return serverDocToLocal(item);
+    queuePendingImports([item]);
+    const failure = readImportFailures()[item.id];
+    const local = serverDocToLocal(item);
+    return local.importStatus === 'pending' && isFinalImportFailure(failure)
+      ? {...local, importStatus: 'failed', importError: failure.message || ''}
+      : local;
   };
 
-  /** Archivados (id y espacio, sin contenido) para el contador de cada pestaña. */
-  window.__bardoFetchArchivedSummary = async () => {
-    const res = await request('/api/docs?archived=1&summary=1');
-    return (Array.isArray(res?.documents) ? res.documents : [])
-      .filter(item => item?.id)
-      .map(item => ({id: item.id, space: item.space === 'personal' ? 'personal' : 'channel'}));
+  // Los resúmenes paginados nunca entran al motor de edición: carecen del
+  // cuerpo y no constituyen una versión confirmada de un documento.
+  window.__bardoFetchDocumentPage = async ({space, archived, query, cursor, signal}) => {
+    const version = visibility.version();
+    const params = new URLSearchParams({space, summary: '1'});
+    if (archived) params.set('archived', '1');
+    if (query) params.set('q', query);
+    if (cursor) params.set('cursor', cursor);
+    else params.set('counts', '1');
+    let data;
+    try { data = await request(`/api/docs?${params}`, {signal}); }
+    catch (error) {
+      if (!signal?.aborted && error.status === 403) denySpace(space, 403);
+      throw error;
+    }
+    if (!Array.isArray(data?.documents) || !('nextCursor' in data)) throw new Error('Página de documentos incompleta.');
+    const rows = data.documents.map(item => ({...item, origin: item.sourceName ? 'Desde Discord' : 'Creado en Bardo'}));
+    if (signal?.aborted || !visibility.grant(space, rows.map(row => row.id), version)) throw new Error('Vuelve a comprobar el acceso.');
+    rows.filter(row => row.role !== 'viewer').forEach(row => docsSync.retryAuthorized(row.id));
+    return {rows, counts: data.counts || null, nextCursor: data.nextCursor};
   };
 
   window.__bardoDeleteDocumentPermanent = async documentId => {
@@ -708,14 +806,6 @@ export async function prepareBardoProduction(options = {}) {
     return null;
   };
 
-  window.__bardoFetchArchivedDocs = async () => {
-    const res = await request('/api/docs?archived=1');
-    const items = Array.isArray(res?.documents) ? res.documents : [];
-    // Registrar como confirmados por el servidor: así no se reenvían como nuevos (POST).
-    docsSync.registerRemote(items, {archived: true});
-    return items.map(item => serverDocToLocal(item, {archived: true}));
-  };
-
   // Planner persistence is owned by activity-app/src/planner/planner-sync.js,
   // which PlannerModule drives explicitly: debounced PATCH with baseUpdatedAt,
   // 409/404 handling, retries, and live pushes scoped by an explicit session
@@ -738,5 +828,6 @@ export async function prepareBardoProduction(options = {}) {
     }
   };
 
+  void observeParticipants(sdk);
   return true;
 }

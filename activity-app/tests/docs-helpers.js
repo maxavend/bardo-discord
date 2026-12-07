@@ -31,19 +31,23 @@ export function makeDoc({title, body = '<p><br></p>', ...rest}) {
   };
 }
 
-/**
- * Deja localStorage con exactamente estos documentos y recarga. No usa
- * addInitScript a propósito: así un `page.reload()` posterior conserva lo que
- * la app haya guardado.
- */
-export async function seedDocs(page, docs, {lastOpenedId = null, hash = '#docs'} = {}) {
-  await page.goto(`/?theme=dark${hash}`);
-  await page.evaluate(({docs: items, lastOpenedId: openedId, storeKey, lastOpenedKey}) => {
+/** Carga el estado inicial una vez, antes de que Bardo lea localStorage. */
+export async function seedDocs(page, docs, {lastOpenedId = null, draft = null, hash = '#docs'} = {}) {
+  // Un cambio de hash en una página ya abierta no crea un documento nuevo.
+  if (page.url() !== 'about:blank') await page.goto('about:blank');
+  const seed = await page.addInitScript(({items, openedId, initialDraft, storeKey, lastOpenedKey}) => {
+    if (window !== window.top) return;
     localStorage.clear();
     localStorage.setItem(storeKey, JSON.stringify({version: 1, docs: items, deletedIds: []}));
     if (openedId) localStorage.setItem(lastOpenedKey, JSON.stringify({id: openedId, offset: 0, at: Date.now()}));
-  }, {docs, lastOpenedId, storeKey: STORE_KEY, lastOpenedKey: LAST_OPENED_KEY});
-  await page.reload();
+    if (initialDraft) localStorage.setItem('bardo.docs.heroui.draft.v1', JSON.stringify(initialDraft));
+  }, {items: docs, openedId: lastOpenedId, initialDraft: draft, storeKey: STORE_KEY, lastOpenedKey: LAST_OPENED_KEY});
+  try {
+    await page.goto(`/?theme=dark${hash}`);
+  } finally {
+    // Las siguientes recargas deben recuperar lo que guardó realmente la app.
+    await seed.dispose();
+  }
 }
 
 export function seedLocalDocument(page) {

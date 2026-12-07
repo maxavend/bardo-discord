@@ -1,9 +1,13 @@
-import React, {lazy, Suspense, useState, useEffect, useCallback} from 'react';
+import React, {lazy, Suspense, useState, useEffect, useCallback, useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {applyDiscordTheme, collectDiscordThemeDiagnostics} from './discord-theme.js';
+import {BootSkeleton} from './loading/LoadingSkeleton.jsx';
+import {parseRoute} from './app-route.js';
+import {isLeavingPage, reloadIfVersionChanged, retryAssetAndReload} from './app-version.js';
+import {warmRouteModule} from './route-modules.js';
 import {syncThemePreference} from './theme-sync.js';
-import {prepareBardoProduction} from './production-bridge.js';
-import {authenticateBardoDiscord, logBreadcrumb} from './production-discord-auth.js';
+import {authenticateBardoDiscord, isEmbeddedActivity, launchCustomId, logBreadcrumb} from './production-discord-auth.js';
+import {reportChannelAccessFailure} from './production-launch-auth.js';
 import {isDesktopApp} from './desktop/desktop-bridge.js';
 import '@fontsource-variable/inter/opsz.css';
 import './styles.css';
@@ -12,66 +16,45 @@ import './keyboard-sticky.css';
 import './keyboard-sticky.js';
 import './no-zoom.js';
 
-const BOOT_PERSONALITY_MESSAGES = [
-  'Conectando con Discord…',
-  'Cargando tu espacio…',
-  'Ya casi está…',
-];
-
-const appModulePromise = import('./App.jsx');
-const App = lazy(() => appModulePromise);
+const loadApp = () => import('./App.jsx');
 // Pantallas previas al canal en la web: Discord nunca las descarga.
 const WebGate = lazy(() => import('./web/WebGate.jsx').then(module => ({default: module.WebGate})));
 // Bardo para escritorio: menú nativo, selector rápido y atajos. La web no lo descarga.
 const DesktopShell = lazy(() => import('./desktop/DesktopShell.jsx').then(module => ({default: module.DesktopShell})));
 if (isDesktopApp()) document.documentElement.dataset.bardoDesktop = 'true';
 
-// Si el enlace abre una vista pesada (editor, Reuniones, Tareas), su módulo
-// se descarga junto con App y no después: sin cascada al entrar directo.
-const ROUTE_MODULES = [
-  [/^#(new|edit-)/, () => import('./editor/BardoEditor.jsx')],
-  [/^#planner/, () => import('./planner/PlannerModule.jsx')],
-  [/^#kanban/, () => import('./kanban/KanbanModule.jsx')],
-];
-ROUTE_MODULES.find(([pattern]) => pattern.test(location.hash))?.[1]().catch(() => {});
-
-// ── Theme before React mounts: the one discord-theme.js already applied ──────
-function resolveBootTheme() {
-  return document.documentElement.dataset.bardoTheme || 'dark';
+function requestedRouteType(customId) {
+  const target = customId?.slice('bardo:open:'.length);
+  if (!target) return parseRoute().type;
+  if (target === 'planner' || target.startsWith('planner-session:')) return 'planner';
+  if (target === 'kanban' || target.startsWith('kanban-card:')) return 'kanban';
+  if (target === 'new-doc' || target.startsWith('new-doc:')) return 'new';
+  if (target.startsWith('edit:')) return 'edit';
+  if (target === 'docs') return 'library';
+  if (target === 'home') return 'home';
+  return 'doc';
 }
 
-// ── Boot loading screen — HeroUI themed and reassuring ───────────────────────
-function ActivityBootShell({leaving = false}) {
-  const theme = resolveBootTheme();
-  const [messageIndex, setMessageIndex] = useState(0);
+// Choose only a layout here. Content and account storage are read after authentication.
+function requestedBootVariant() {
+  const params = new URLSearchParams(location.search);
+  const embedded = isEmbeddedActivity();
+  const web = isDesktopApp() || Boolean(document.querySelector('meta[name="bardo-web"]'));
+  if (web && !embedded && !(params.get('guild') && params.get('channel')) && !window.__BARDO_CHANNEL_ID__) return 'gate';
 
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setMessageIndex(index => (index + 1) % BOOT_PERSONALITY_MESSAGES.length);
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const type = requestedRouteType(launchCustomId(window.__BARDO_DISCORD_SDK__));
+  return {library: 'list', doc: 'reader', edit: 'reader', new: 'reader', planner: 'agenda', kanban: 'board'}[type] || 'home';
+}
 
-  return (
-    <main className={`boot-screen${leaving ? ' boot-screen--leaving' : ''}`} data-theme={theme} aria-live="polite">
-      <section className="boot-content" aria-label="Cargando Bardo">
-        <div className="boot-loader" role="status">
-          {/* Los ojitos miran y parpadean mientras Bardo abre el espacio.
-              Con movimiento reducido, se quedan quietos. */}
-          <div className="bardo-loader" role="img" aria-label="Cargando Bardo">
-            <div className="bardo-loader__eyes" aria-hidden="true">
-              <span className="bardo-loader__eye" />
-              <span className="bardo-loader__eye" />
-            </div>
-          </div>
-          <div className="boot-copy">
-            <span key={messageIndex} className="boot-stage">{BOOT_PERSONALITY_MESSAGES[messageIndex]}</span>
-            <p className="boot-hint">Documentos, reuniones y tareas de tu canal</p>
-          </div>
-        </div>
-      </section>
-    </main>
-  );
+function ActivityBootShell({stage, variant = requestedBootVariant()}) {
+  const labels = {
+    authorize_started: 'Esperando autorización de Discord…',
+    authorize_success: 'Verificando tu sesión…',
+    token_exchange_success: 'Verificando tu sesión…',
+    authenticate_success: 'Verificando tu sesión…',
+    docs_hydrated: 'Abriendo tu espacio…',
+  };
+  return <BootSkeleton variant={variant} label={labels[stage] ?? 'Abriendo Bardo…'} />;
 }
 
 function ThemeDiagnosticsOverlay() {
@@ -95,16 +78,22 @@ function ThemeDiagnosticsOverlay() {
 }
 
 // ── Error screen — same visual language, clear recovery ─────────────────────
-function ActivityErrorShell({message, onRetry, retryLabel = 'Intentar de nuevo'}) {
+function ActivityErrorShell({message, onRetry, retryLabel = 'Intentar de nuevo', pickerHref}) {
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    setRetrying(true);
+    try { await onRetry(); } finally { setRetrying(false); }
+  };
   return (
     <main className="boot-screen" aria-live="polite">
       <section className="boot-content boot-content--error" aria-label="Error al cargar Bardo">
         <p className="boot-eyebrow">Error al abrir Bardo</p>
         <h1>No pudimos abrir tu espacio</h1>
         <p className="boot-error-message">{message}</p>
-        <button className="boot-retry-button" type="button" onClick={onRetry}>
-          {retryLabel}
+        <button className="boot-retry-button" type="button" disabled={retrying} onClick={retry}>
+          {retrying ? 'Reintentando…' : retryLabel}
         </button>
+        {pickerHref && <a href={pickerHref}>Elegir otro canal</a>}
       </section>
     </main>
   );
@@ -112,43 +101,31 @@ function ActivityErrorShell({message, onRetry, retryLabel = 'Intentar de nuevo'}
 
 // ── Recuperación ante fallos fuera del arranque ─────────────────────────────
 // Sin esto, un error al dibujar desmonta toda la app y queda la pantalla vacía.
-const STALE_RELOAD_KEY = 'bardo.stale-chunk-reload';
-const STALE_RELOAD_WINDOW_MS = 30_000;
+const CHUNK_ERROR_MESSAGE = 'No pudimos descargar una parte de Bardo. Revisa tu conexión y vuelve a cargar la página.';
 const isStaleChunkError = error => /dynamically imported module|Importing a module script failed|error loading dynamically imported|Unable to preload CSS/i
   .test(String(error?.message || error || ''));
 
-/** Tras un despliegue, una pestaña abierta pide archivos que ya no existen:
- * recarga una sola vez para tomar la versión nueva. */
-function reloadForNewVersion() {
-  try {
-    const last = Number(sessionStorage.getItem(STALE_RELOAD_KEY)) || 0;
-    if (Date.now() - last < STALE_RELOAD_WINDOW_MS) return false;
-    sessionStorage.setItem(STALE_RELOAD_KEY, String(Date.now()));
-  } catch {
-    return false;
-  }
-  window.location.reload();
-  return true;
-}
-
-/** Avisa al servidor qué falló (sin datos del canal) y, si fue una descarga,
- * qué responde ese archivo al pedirlo de nuevo: red bloqueada, 404 o cuerpo raro. */
+/** Los diagnósticos de carga solo incluyen metadatos del bundle de Bardo. */
 async function reportClientError(kind, error) {
   try {
-    const message = String(error?.message || error || '').replace(window.location.origin, '').slice(0, 300);
-    let probe = '';
-    const failedUrl = String(error?.message || '').match(/(https?:\/\/\S+?\.(?:js|css))\b/)?.[1];
-    if (failedUrl) {
-      try {
-        const response = await fetch(failedUrl, {cache: 'no-store'});
-        const body = await response.text();
-        probe = `${response.status} ${response.headers.get('content-type') || '-'} ${body.length}b ${body.slice(0, 40).replace(/\s+/g, ' ')}`;
-      } catch (probeError) {
-        probe = `fetch: ${probeError?.message || probeError}`;
+    if (isLeavingPage() || !(document.querySelector('meta[name="bardo-web"]') || isEmbeddedActivity() || isDesktopApp())) return;
+    const build = document.querySelector('script[type="module"][src*="/assets/index"]')?.getAttribute('src');
+    const report = {kind, build};
+    const assetUrl = kind !== 'render' && String(error?.message || '').match(/https?:\/\/[^\s'")]+/)?.[0];
+    if (assetUrl) {
+      const url = new URL(assetUrl);
+      if (url.origin === location.origin && /^\/assets\/[\w.-]+\.(js|css)$/.test(url.pathname)) {
+        report.asset = url.pathname;
+        try {
+          const response = await fetch(url.pathname, {method: 'HEAD', cache: 'no-store', credentials: 'omit', redirect: 'error'});
+          report.status = response.status;
+        } catch {
+          report.status = 0;
+        }
       }
     }
-    const build = document.querySelector('script[type="module"][src*="/assets/index"]')?.getAttribute('src') || '';
-    const payload = JSON.stringify({kind, message, probe, path: window.location.pathname, build});
+    const payload = JSON.stringify(report);
+    if (isLeavingPage()) return;
     if (!navigator.sendBeacon?.('/api/client-error', new Blob([payload], {type: 'application/json'}))) {
       fetch('/api/client-error', {method: 'POST', body: payload, keepalive: true, headers: {'Content-Type': 'application/json'}}).catch(() => {});
     }
@@ -159,7 +136,8 @@ async function reportClientError(kind, error) {
 
 window.addEventListener('vite:preloadError', (event) => {
   reportClientError('preload', event.payload);
-  if (reloadForNewVersion()) event.preventDefault();
+  // El límite de errores de la vista recupera un módulo obsoleto al abrirlo.
+  // Pasar el puntero por una pestaña no debe recargar el trabajo en curso.
 });
 
 class RootErrorBoundary extends React.Component {
@@ -177,21 +155,19 @@ class RootErrorBoundary extends React.Component {
     logBreadcrumb('render_error', {error: error instanceof Error ? error.message : String(error)});
     const stale = isStaleChunkError(error);
     reportClientError(stale ? 'chunk' : 'render', error);
-    if (stale) reloadForNewVersion();
+    if (stale) void reloadIfVersionChanged();
   }
 
   render() {
     if (!this.state.error) return this.props.children;
     const stale = isStaleChunkError(this.state.error);
-    const detail = String(this.state.error?.message || this.state.error)
-      .replace(window.location.origin, '').slice(0, 160);
     return (
       <ActivityErrorShell
         message={stale
-          ? `No pudimos descargar una parte de Bardo. Vuelve a cargar; si se repite, desactiva bloqueadores de anuncios para este sitio. Detalle: ${detail}`
-          : `Algo falló al mostrar esta pantalla. Vuelve a cargar; lo que ya guardaste sigue ahí. Detalle: ${detail}`}
+          ? CHUNK_ERROR_MESSAGE
+          : 'Algo falló al mostrar esta pantalla. Vuelve a cargar la página para abrir tu espacio.'}
         retryLabel="Volver a cargar"
-        onRetry={() => window.location.reload()}
+        onRetry={stale ? retryAssetAndReload : () => window.location.reload()}
       />
     );
   }
@@ -215,7 +191,7 @@ function DocumentOnlyUnavailable({message, onRetry}) {
   );
 }
 
-function ThemedApp({productionState, onRetry}) {
+function ThemedApp({App, productionState, onRetry}) {
   if (productionState?.active && !productionState?.ready) {
     return <DocumentOnlyUnavailable message={productionState.message || 'No se pudo cargar Bardo. Inténtalo de nuevo.'} onRetry={onRetry} />;
   }
@@ -224,21 +200,24 @@ function ThemedApp({productionState, onRetry}) {
 
 function ActivityRoot() {
   const [status, setStatus] = useState('booting');
-  const [bootLeaving, setBootLeaving] = useState(false);
+  const [App, setApp] = useState(null);
   const [stage, setStage] = useState('activity_boot_started');
   const [errorMessage, setErrorMessage] = useState('');
   const [productionState, setProductionState] = useState({active: false, ready: true, documentId: null});
   const [webGate, setWebGate] = useState(null);
+  const [accessFailure, setAccessFailure] = useState(() => window.__bardoChannelAccessFailure || null);
+  const booting = useRef(false);
   const loadingPreview = import.meta.env.DEV && new URLSearchParams(window.location.search).get('bardo_loading') === '1';
 
   const runBootstrap = useCallback(async () => {
-    applyDiscordTheme({allowSystem: false});
-    setStatus('booting');
-    setBootLeaving(false);
-    setErrorMessage('');
-    setWebGate(null);
-
+    if (booting.current) return;
+    booting.current = true;
     try {
+      applyDiscordTheme({allowSystem: false});
+      setStatus('booting');
+      setErrorMessage('');
+      setWebGate(null);
+
       const auth = await authenticateBardoDiscord({
         onStageChange: (nextStage) => setStage(nextStage),
       });
@@ -246,7 +225,7 @@ function ActivityRoot() {
       // scheme, then resolve the Activity theme before rendering the app.
       // rAF never fires while the page is hidden (Activity opened in the
       // background), so cap the wait instead of stalling on the boot screen.
-      await new Promise((resolve) => {
+      if (auth.sdk) await new Promise((resolve) => {
         requestAnimationFrame(() => resolve());
         window.setTimeout(resolve, 100);
       });
@@ -272,19 +251,16 @@ function ActivityRoot() {
         return;
       }
 
+      // Los módulos de trabajo solo se descargan al abrir un espacio.
+      warmRouteModule(requestedRouteType(auth.customId));
+      const appModule = loadApp();
       if (auth.embedded) {
         // El tema guardado en la cuenta llega junto con el resto del arranque.
         const themeSync = syncThemePreference();
         setStage('docs_hydrated');
         logBreadcrumb('docs_hydrated');
-        await prepareBardoProduction({
-          sessionToken: auth.sessionToken,
-          customId: auth.customId,
-          sdk: auth.sdk,
-          guildId: auth.guildId,
-          instanceId: auth.instanceId,
-          initialDocsPayload: auth.initialDocsPayload,
-        });
+        const prepare = import('./production-bridge.js').then(({prepareBardoProduction}) => prepareBardoProduction(auth));
+        await Promise.all([appModule, prepare]);
 
         await Promise.race([themeSync, new Promise(resolve => window.setTimeout(resolve, 1500))]);
         setStage('document_resolved');
@@ -300,43 +276,99 @@ function ActivityRoot() {
         setProductionState({active: false, ready: true, documentId: null});
       }
 
-      // Keep the boot shell mounted until the app chunk is ready too. This
-      // avoids a second visible loading pass from Suspense after bootstrap.
-      await appModulePromise;
-      setBootLeaving(true);
-      const exitDuration = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 1 : 280;
-      await new Promise((resolve) => window.setTimeout(resolve, exitDuration));
+      const {default: ReadyApp} = await appModule;
+      setApp(() => ReadyApp);
       setStatus('ready');
     } catch (error) {
+      if (isLeavingPage()) return;
+      if (isStaleChunkError(error)) {
+        if (await reloadIfVersionChanged() || isLeavingPage()) return;
+        setErrorMessage(CHUNK_ERROR_MESSAGE);
+        setStatus('chunk-error');
+        return;
+      }
       console.error('Bardo Activity bootstrap failed:', error);
       const msg = error instanceof Error ? error.message : 'Error desconocido al inicializar Bardo.';
       logBreadcrumb('bootstrap_error', {error: msg});
       setErrorMessage(msg);
       setStatus('error');
+    } finally {
+      booting.current = false;
     }
   }, []);
 
   useEffect(() => {
+    const onDenied = event => setAccessFailure(event.detail);
+    window.addEventListener('bardo-channel-access-lost', onDenied);
     runBootstrap();
+    return () => window.removeEventListener('bardo-channel-access-lost', onDenied);
   }, [runBootstrap]);
+
+  useEffect(() => {
+    if (status !== 'ready' || !productionState.active || accessFailure) return;
+    let active = true;
+    let pending = null;
+    const checkAccess = async () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine || pending) return;
+      const controller = new AbortController();
+      pending = controller;
+      const timeout = window.setTimeout(() => controller.abort(), 10_000);
+      try {
+        const response = await fetch('/api/discord/channel-context', {
+          method: 'HEAD', cache: 'no-store', signal: controller.signal,
+        });
+        if (active) reportChannelAccessFailure(response.status);
+      } catch {
+        // Without a response we cannot distinguish disconnection from denial.
+      } finally {
+        clearTimeout(timeout);
+        pending = null;
+      }
+    };
+    const onPageShow = event => { if (event.persisted) void checkAccess(); };
+    const interval = window.setInterval(checkAccess, 60_000);
+    document.addEventListener('visibilitychange', checkAccess);
+    window.addEventListener('online', checkAccess);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      active = false;
+      pending?.abort();
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', checkAccess);
+      window.removeEventListener('online', checkAccess);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [status, productionState.active, accessFailure]);
 
   if (loadingPreview) {
     return <><ActivityBootShell stage="activity_boot_started" /><ThemeDiagnosticsOverlay /></>;
   }
 
+  if (accessFailure) {
+    const expired = accessFailure === 401;
+    return <ActivityErrorShell
+      message={expired ? 'Tu sesión venció. Vuelve a entrar a Bardo.' : 'Ya no tienes acceso a este canal de Discord.'}
+      onRetry={() => window.location.reload()}
+      retryLabel={expired ? 'Volver a entrar' : 'Reintentar'}
+      pickerHref={!expired && window.__BARDO_WEB__ ? (isDesktopApp() ? '/?pick=1' : '/') : null}
+    />;
+  }
+
   if (status === 'gate') {
-    return <Suspense fallback={<ActivityBootShell />}><WebGate gate={webGate} onRetry={runBootstrap} /></Suspense>;
+    return <Suspense fallback={<ActivityBootShell variant="gate" />}><WebGate gate={webGate} onRetry={runBootstrap} /></Suspense>;
   }
 
   if (status === 'booting') {
-    return <><ActivityBootShell leaving={bootLeaving} stage={stage} /><ThemeDiagnosticsOverlay /></>;
+    return <><ActivityBootShell stage={stage} /><ThemeDiagnosticsOverlay /></>;
   }
 
-  if (status === 'error') {
-    return <><ActivityErrorShell message={errorMessage} onRetry={runBootstrap} /><ThemeDiagnosticsOverlay /></>;
+  if (status === 'error' || status === 'chunk-error') {
+    const needsReload = status === 'chunk-error';
+    return <><ActivityErrorShell message={errorMessage} onRetry={needsReload ? retryAssetAndReload : runBootstrap}
+      retryLabel={needsReload ? 'Volver a cargar' : 'Intentar de nuevo'} /><ThemeDiagnosticsOverlay /></>;
   }
 
-  return <><ThemedApp productionState={productionState} onRetry={runBootstrap} /><ThemeDiagnosticsOverlay /></>;
+  return <><ThemedApp App={App} productionState={productionState} onRetry={runBootstrap} /><ThemeDiagnosticsOverlay /></>;
 }
 
 // Un fallo en la capa de escritorio (selector, atajos) nunca tumba la app.

@@ -420,3 +420,46 @@ test('GET /api/docs: un enlace a una tarea de otro canal del servidor devuelve l
   db.run("UPDATE kanban_cards SET archived_at = '2026-10-01T00:00:00.000Z' WHERE id = 'card-otro'");
   assert.equal((await launchPayload(env, 'bardo:open:kanban-card:card-otro')).launchDenied, null);
 });
+
+test('historial de documentos: fecha e id desempatan, las altas concurrentes no desplazan la página siguiente', async () => {
+  const {db, env} = await setup();
+  for (let i = 0; i < 154; i += 1) insertDocument(db, {
+    id: `history-${String(i).padStart(3, '0')}`, title: i === 0 ? 'Fondo histórico' : 'Acta',
+    markdown: i === 0 ? 'Reunión de pingüinos [QA] * ?' : 'Otra acta', createdAt: '2026-10-01T00:00:00Z',
+  });
+  const path = '/api/docs?space=channel&summary=1&limit=150';
+  const first = await call(env, path + '&counts=1');
+  assert.equal(first.json.documents.length, 150);
+  assert.equal(first.json.documents[0].id, 'history-153');
+  assert.equal(first.json.counts.active, 155);
+  for (const id of ['later-a', 'later-b']) insertDocument(db, {id, createdAt: '2026-12-05T00:00:00Z'});
+  const second = await call(env, path + '&cursor=' + first.json.nextCursor);
+  assert.deepEqual(second.json.documents.map(doc => doc.id), ['history-003', 'history-002', 'history-001', 'history-000', 'doc-1']);
+  assert.equal(second.json.nextCursor, null);
+  assert.equal((await call(env, path + '&q=Acta&cursor=' + first.json.nextCursor)).status, 400);
+  assert.equal((await call(env, path + '&cursor=anything')).status, 400);
+  const searched = await call(env, path + '&q=' + encodeURIComponent('PINGUINOS reunion [QA] * ?'));
+  assert.deepEqual(searched.json.documents.map(doc => doc.id), ['history-000']);
+  assert.equal(searched.json.documents[0].markdown, '');
+  assert.match((await call(env, '/api/docs/history-000')).json.markdown, /pingüinos/);
+  await call(env, '/api/docs/history-000', {method: 'DELETE'});
+  assert.equal((await call(env, path + '&q=pinguinos')).json.documents.length, 0);
+  assert.deepEqual((await call(env, path + '&archived=1&q=pinguinos')).json.documents.map(doc => doc.id), ['history-000']);
+  assert.equal((await call(env, '/api/docs/history-000')).json.archived, true);
+});
+
+test('cada página y lectura individual comprueban el permiso actual de Discord', async () => {
+  const {db, env} = await setup();
+  insertDocument(db, {id: 'doc-2'});
+  const allowed = createDiscordFetch({permissions: '1024'});
+  const denied = createDiscordFetch({permissions: '0'});
+  let visible = true;
+  env.DISCORD_FETCH = (...args) => (visible ? allowed : denied)(...args);
+  const path = '/api/docs?space=channel&summary=1&limit=1';
+  const page = await call(env, path);
+  assert.ok(page.json.nextCursor);
+  assert.equal((await call(env, '/api/docs/doc-1')).status, 200);
+  visible = false;
+  assert.equal((await call(env, path + '&cursor=' + page.json.nextCursor)).status, 403);
+  assert.equal((await call(env, '/api/docs/doc-1')).status, 403);
+});

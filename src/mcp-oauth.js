@@ -608,8 +608,13 @@ export async function handleMcpOAuth(request, url, env) {
   if (request.method === 'OPTIONS' && pathname !== AUTHORIZE_PATH) {
     return new Response(null, {status: 204, headers: CORS_HEADERS});
   }
-  if (pathname === METADATA_AUTH_PATH) return publicJson(authorizationMetadata(env));
-  if (isMetadata) return publicJson(resourceMetadata(env));
+  if (isMetadata) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return publicJson({error: 'method_not_allowed'}, 405, {Allow: 'GET, HEAD, OPTIONS'});
+    }
+    const metadata = publicJson(pathname === METADATA_AUTH_PATH ? authorizationMetadata(env) : resourceMetadata(env));
+    return request.method === 'HEAD' ? new Response(null, {headers: metadata.headers}) : metadata;
+  }
   if (pathname === REGISTER_PATH) return handleRegister(request, env);
   if (pathname === TOKEN_PATH) return handleToken(request, env);
   if (pathname === REVOKE_PATH) return handleRevoke(request, env);

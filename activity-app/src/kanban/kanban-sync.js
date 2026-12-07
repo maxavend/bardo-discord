@@ -96,6 +96,12 @@ function createPayload(op) {
 
 const enc = encodeURIComponent;
 
+function assertBoardResponse(data) {
+  if (!data?.board?.id || !Array.isArray(data.cards)) {
+    throw new PlannerApiError('Respuesta de tablero incompleta.', {status: 503});
+  }
+}
+
 function requestFor(op) {
   switch (op.type) {
     case 'create': return ['/api/kanban/cards', {method: 'POST', body: createPayload(op)}];
@@ -133,25 +139,24 @@ export function createKanbanEngine({
   storage = typeof localStorage !== 'undefined' ? localStorage : null,
   fetchImpl,
   onNotice = () => {},
+  onBoardReadDenied = () => {},
   now = () => Date.now(),
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = handle => clearTimeout(handle),
   seed = null,
 } = {}) {
-  const boardKey = () => scopedDocsKey(KANBAN_BOARD_KEY);
-  const pendingKey = () => scopedDocsKey(KANBAN_PENDING_KEY);
-  const request = (path, init = {}) => plannerRequest(path, {
-    ...init,
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  }, fetchImpl);
-
-  const cached = readJson(storage, boardKey());
+  const boardKey = scopedDocsKey(KANBAN_BOARD_KEY);
+  const pendingKey = scopedDocsKey(KANBAN_PENDING_KEY);
+  const cached = readJson(storage, boardKey);
   let server = cached?.board ? {...emptyServerState(), ...cached} : (remote ? emptyServerState() : (seed || localStarterState()));
-  let ops = remote ? (readJson(storage, pendingKey()) || []).filter(op => op && op.type) : [];
+  const storedOps = remote && readJson(storage, pendingKey);
+  let ops = Array.isArray(storedOps) ? storedOps.filter(op => op && op.type) : [];
   let capabilities = null;
   let status = 'idle';
   let loaded = Boolean(server.board);
   let loadError = null;
+  let accessError = null;
+  let accessRevision = 0;
   let snapshot = null;
   let flushTimer = null;
   let flushing = false;
@@ -161,8 +166,48 @@ export function createKanbanEngine({
   const listeners = new Set();
 
   function persist() {
-    writeJson(storage, boardKey(), {board: server.board, cards: server.cards, cursor: server.cursor, structureRev: server.structureRev});
-    if (remote) writeJson(storage, pendingKey(), ops.length ? ops : null);
+    writeJson(storage, boardKey, accessError ? null : server);
+    if (remote) writeJson(storage, pendingKey, ops.length ? ops : null);
+  }
+
+  function denyAccess(error) {
+    accessRevision += 1;
+    accessError = error;
+    loadError = error;
+    server = emptyServerState();
+    capabilities = null;
+    loaded = false;
+    status = 'error';
+    if (flushTimer) clearTimer(flushTimer);
+    flushTimer = null;
+    persist();
+    emit();
+  }
+
+  async function request(path, init = {}, {verifyAccess = false} = {}) {
+    if (accessError && !verifyAccess) throw accessError;
+    const revision = accessRevision;
+    let data;
+    let failure;
+    try {
+      data = await plannerRequest(path, {
+        ...init,
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      }, fetchImpl);
+    } catch (error) {
+      failure = error;
+    }
+    // Una respuesta iniciada antes de perder acceso no puede repoblar la copia.
+    if (revision !== accessRevision) throw accessError || new PlannerApiError('La sesión cambió.', {status: 503});
+    if (!failure) return data;
+    const channelDenied = failure.status === 403 && (
+      path.startsWith('/api/kanban/board?') || failure.code === 'forbidden' || failure.code === 'channel_required'
+    );
+    if (failure.status === 401 || channelDenied) {
+      denyAccess(failure);
+      if ((!init.method || init.method === 'GET') && path.startsWith('/api/kanban/board?')) onBoardReadDenied(failure.status);
+    }
+    throw failure;
   }
 
   function emit() {
@@ -179,7 +224,7 @@ export function createKanbanEngine({
   function getSnapshot() {
     if (!snapshot) {
       snapshot = {
-        view: applyOps(server, ops),
+        view: loaded ? applyOps(server, ops) : server,
         server,
         pendingCount: ops.length,
         capabilities,
@@ -193,7 +238,7 @@ export function createKanbanEngine({
   }
 
   function scheduleFlush(delay = 0) {
-    if (!remote) return;
+    if (!remote || accessError) return;
     if (flushTimer) clearTimer(flushTimer);
     flushTimer = setTimer(() => {
       flushTimer = null;
@@ -238,14 +283,25 @@ export function createKanbanEngine({
       dropOp(op);
       return;
     }
+    const revision = accessRevision;
     try {
       const data = await request(...target);
+      if (accessError) throw accessError;
+      if (revision !== accessRevision) return;
+      const confirmed = STRUCTURE_OPS.has(op.type)
+        ? data?.board?.id === server.board?.id && Boolean(data?.board?.id)
+        : Boolean(data?.card?.id) && data.card.id === (op.card?.id || op.id);
+      if (!confirmed) throw new PlannerApiError('El servidor no confirmó el cambio.', {status: 503});
       applyResponse(op, data);
       dropOp(op);
       attempt = 0;
       setStatus(ops.length ? 'saving' : 'saved');
     } catch (error) {
       if (!(error instanceof PlannerApiError)) throw error;
+      if (accessError) throw error;
+      // La cola sigue intacta. Si ya recuperamos acceso, flush vuelve a
+      // intentarlo con la nueva sesión en vez de declararla sin conexión.
+      if (revision !== accessRevision) return;
       if (isRetryableStatus(error.status)) {
         attempt += 1;
         setStatus('offline');
@@ -269,18 +325,16 @@ export function createKanbanEngine({
           delete cards[op.id];
           server = {...server, cards};
           onNotice({message: data.message || 'Esa tarea ya no existe en este canal.'});
-        } else if (error.status === 401) {
-          onNotice({message: data.message || 'Tu sesión de Bardo expiró. Cierra Bardo y vuelve a abrirlo.'});
         } else {
           onNotice({message: data.message || 'No se pudo guardar el cambio. Inténtalo de nuevo.', cardId: op.id});
         }
       }
-      setStatus(error.status === 401 ? 'error' : 'idle');
+      setStatus('idle');
     }
   }
 
   async function flush() {
-    if (!remote || flushing) return;
+    if (!remote || flushing || accessError || !loaded) return;
     flushing = true;
     try {
       while (ops.length) {
@@ -338,8 +392,13 @@ export function createKanbanEngine({
       emit();
       return;
     }
+    const revision = accessRevision;
     try {
-      const data = await request('/api/kanban/board?capabilities=1');
+      const data = await request('/api/kanban/board?capabilities=1', {}, {verifyAccess: true});
+      if (revision !== accessRevision) return;
+      assertBoardResponse(data);
+      if (accessError) status = 'idle';
+      accessError = null;
       server = applyBoardResponse(server, {...data, full: true});
       capabilities = data.capabilities || null;
       loaded = true;
@@ -348,6 +407,7 @@ export function createKanbanEngine({
       emit();
       scheduleFlush(0);
     } catch (error) {
+      if (accessError || revision !== accessRevision) return;
       loadError = error;
       loaded = Boolean(server.board);
       emit();
@@ -358,19 +418,28 @@ export function createKanbanEngine({
   async function poll() {
     if (!remote || polling || paused > 0 || !loaded) return;
     polling = true;
+    const revision = accessRevision;
     try {
       const since = server.cursor ?? '';
       const data = await request(`/api/kanban/board?since=${since}`);
-      if (paused > 0) return; // se soltó una tarjeta mientras llegaba la respuesta
-      if (!data?.unchanged) {
+      if (revision !== accessRevision || accessError || paused > 0) return;
+      const recovered = Boolean(loadError);
+      const changed = data?.unchanged !== true;
+      if (changed) {
+        assertBoardResponse(data);
         server = applyBoardResponse(server, data);
         persist();
-        emit();
       }
+      loadError = null;
+      if (recovered || changed) emit();
       if (status === 'offline') setStatus('idle');
       if (ops.length) scheduleFlush(0);
     } catch (error) {
-      if (error instanceof PlannerApiError && isRetryableStatus(error.status)) setStatus('offline');
+      if (revision === accessRevision && !accessError && error instanceof PlannerApiError && isRetryableStatus(error.status)) {
+        loadError = error;
+        status = 'offline';
+        emit();
+      }
     } finally {
       polling = false;
     }
@@ -458,6 +527,7 @@ export function createKanbanEngine({
   async function call(path, init) {
     if (!remote) throw new PlannerApiError('Disponible al abrir Bardo en Discord.', {status: 0, code: 'local_mode'});
     const data = await request(path, init);
+    if (accessError) throw accessError;
     if (data?.card) {
       server = applyServerCard(server, data.card);
       persist();
@@ -532,6 +602,7 @@ export function createKanbanEngine({
           }
           const id = createCard({...item, columnId});
           created.push(currentCard(id));
+          existingRefs.add(item.sourceRef);
         }
         return {created, existing};
       }
@@ -541,7 +612,15 @@ export function createKanbanEngine({
         columnId,
         cards: cards.map(({assignee, ...item}) => ({...item, assigneeId: assignee?.id || null, assigneeName: assignee?.name || null})),
       }});
-      for (const card of data?.created || []) server = applyServerCard(server, card);
+      if (accessError) throw accessError;
+      if (!Array.isArray(data?.created) || !Array.isArray(data.existing)) {
+        throw new PlannerApiError('No pudimos confirmar las tareas de los acuerdos. Vuelve a intentarlo.', {status: 503});
+      }
+      const confirmed = new Set([...data.created, ...data.existing].filter(card => card?.id).map(card => card.sourceRef));
+      if (cards.some(card => !confirmed.has(card.sourceRef))) {
+        throw new PlannerApiError('Algunos acuerdos siguen sin confirmar. Vuelve a intentarlo.', {status: 503});
+      }
+      for (const card of data.created) server = applyServerCard(server, card);
       persist();
       emit();
       return data;

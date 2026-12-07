@@ -1,8 +1,11 @@
+import {meetingStartMillis} from '../../src/meeting-time.js';
 /**
  * Qué muestra Inicio y en qué orden, sin React: lo urgente primero (la reunión
  * de ahora, las tareas que vencen) y lo reciente después. Las fechas de tareas
- * son días ISO en la zona del espacio; las de reuniones, hora local.
+ * son días ISO en la zona del espacio; cada reunión conserva su zona e instante de inicio.
  */
+
+import {displayMeetingTime, toLocalDateIso} from './planner/date-utils.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -53,13 +56,11 @@ export function groupTasksByUrgency(cards, today, {limit = 6} = {}) {
 }
 
 export function meetingStart(meeting) {
-  if (!meeting?.date) return null;
-  const time = Date.parse(`${meeting.date}T${meeting.startTime || '00:00'}`);
+  const time = meetingStartMillis(meeting);
   return Number.isNaN(time) ? null : time;
 }
 
-function meetingEnd(meeting) {
-  const start = meetingStart(meeting);
+function meetingEnd(meeting, start) {
   const minutes = Number(meeting?.targetDuration) > 0 ? Number(meeting.targetDuration) : DEFAULT_MEETING_MINUTES;
   return start === null ? null : start + minutes * MINUTE;
 }
@@ -72,63 +73,74 @@ const isClosed = meeting => ['finished', 'completed', 'archived'].includes(meeti
  * empieza dentro de una semana (o que debía empezar y aún está en su horario).
  */
 export function focusMeeting(meetings, now = Date.now()) {
-  const live = meetings.find(isLive);
-  if (live) return live;
-  return meetings
-    .filter(meeting => !isClosed(meeting))
-    .filter(meeting => {
-      const start = meetingStart(meeting);
-      const end = meetingEnd(meeting);
-      return start !== null && end > now && start - now <= FOCUS_WINDOW_MS;
-    })
-    .sort((a, b) => meetingStart(a) - meetingStart(b))[0] || null;
+  let nearest = null;
+  let nearestStart = Infinity;
+  for (const meeting of meetings) {
+    if (isLive(meeting)) return meeting;
+    if (isClosed(meeting)) continue;
+    const start = meetingStart(meeting);
+    if (start !== null && start < nearestStart && start - now <= FOCUS_WINDOW_MS && meetingEnd(meeting, start) > now) {
+      nearest = meeting;
+      nearestStart = start;
+    }
+  }
+  return nearest;
 }
 
 /** Próximas (por fecha) y, si no hay, las últimas que terminaron. */
 export function meetingList(meetings, now = Date.now(), {exclude = null, limit = 3} = {}) {
-  const others = meetings.filter(meeting => (meeting.id || meeting.eventId) !== exclude && meeting.eventStatus !== 'archived');
-  const upcoming = others
-    .filter(meeting => !isClosed(meeting) && (meetingEnd(meeting) ?? Infinity) > now)
-    .sort((a, b) => (meetingStart(a) ?? Infinity) - (meetingStart(b) ?? Infinity));
-  const past = others
-    .filter(meeting => !upcoming.includes(meeting))
-    .sort((a, b) => (meetingStart(b) ?? 0) - (meetingStart(a) ?? 0));
-  return {upcoming: upcoming.slice(0, limit), past: past.slice(0, Math.max(0, limit - upcoming.length))};
+  const upcoming = [];
+  const past = [];
+  for (const meeting of meetings) {
+    if ((meeting.id || meeting.eventId) === exclude || meeting.eventStatus === 'archived') continue;
+    const start = meetingStart(meeting);
+    if (!isClosed(meeting) && (meetingEnd(meeting, start) ?? Infinity) > now) {
+      upcoming.push({meeting, start: start ?? Infinity});
+    } else {
+      past.push({meeting, start: start ?? 0});
+    }
+  }
+  upcoming.sort((a, b) => a.start - b.start);
+  const remaining = Math.max(0, limit - upcoming.length);
+  if (remaining) past.sort((a, b) => b.start - a.start);
+  return {
+    upcoming: upcoming.slice(0, limit).map(item => item.meeting),
+    past: past.slice(0, remaining).map(item => item.meeting),
+  };
 }
 
 const timeFormat = new Intl.DateTimeFormat('es-CL', {hour: '2-digit', minute: '2-digit', hour12: false});
 const dayFormat = new Intl.DateTimeFormat('es-CL', {weekday: 'short', day: 'numeric', month: 'short'});
 
-function localDayKey(time) {
-  const date = new Date(time);
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-}
-
 /** «En curso», «En 25 min», «Hoy, 15:00», «Mañana, 10:00» o «jue, 30 oct, 10:00». */
 export function meetingWhen(meeting, now = Date.now()) {
-  if (isLive(meeting)) return 'En curso';
+  if (isLive(meeting)) return meeting?.scheduledAt ? `En curso · ${displayMeetingTime(meeting)}` : 'En curso';
   const start = meetingStart(meeting);
-  if (start === null) return 'Sin fecha';
-  const clock = meeting.startTime ? timeFormat.format(start) : '';
+  if (start === null) return meeting?.date ? `${meeting.date} · ${displayMeetingTime(meeting)}` : 'Sin fecha';
+  const clock = meeting.scheduledAt ? displayMeetingTime(meeting) : (meeting.startTime ? timeFormat.format(start) : '');
   const diff = start - now;
-  if (!isClosed(meeting) && diff <= 0 && meetingEnd(meeting) > now) return `Ahora${clock ? `, ${clock}` : ''}`;
-  if (!isClosed(meeting) && diff > 0 && diff < 60 * MINUTE) return `En ${Math.max(1, Math.round(diff / MINUTE))} min`;
+  if (!isClosed(meeting) && diff <= 0 && meetingEnd(meeting, start) > now) return `Ahora${clock ? `, ${clock}` : ''}`;
+  if (!isClosed(meeting) && diff > 0 && diff < 60 * MINUTE) return `En ${Math.max(1, Math.round(diff / MINUTE))} min${meeting.scheduledAt ? ` · ${clock}` : ''}`;
   const withClock = label => (clock ? `${label}, ${clock}` : label);
-  if (localDayKey(start) === localDayKey(now)) return withClock('Hoy');
-  if (localDayKey(start) === localDayKey(now + DAY)) return withClock('Mañana');
-  if (localDayKey(start) === localDayKey(now - DAY)) return withClock('Ayer');
-  return withClock(dayFormat.format(start));
+  const today = toLocalDateIso(now, meeting.timeZone || undefined);
+  if (meeting.date === today) return withClock('Hoy');
+  if (meeting.date === addDaysIso(today, 1)) return withClock('Mañana');
+  if (meeting.date === addDaysIso(today, -1)) return withClock('Ayer');
+  return withClock(meeting.timeZone ? new Intl.DateTimeFormat('es-CL', {timeZone: meeting.timeZone, weekday: 'short', day: 'numeric', month: 'short'}).format(start) : dayFormat.format(start));
 }
 
 /** Los documentos editados más recientemente, de cualquier espacio. */
 export function recentDocuments(docs, limit = 5) {
-  return [...docs]
-    .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
-    .slice(0, limit);
+  return docs.map(doc => ({doc, time: Date.parse(doc.updatedAt) || 0}))
+    .sort((a, b) => b.time - a.time)
+    .slice(0, limit)
+    .map(item => item.doc);
 }
+
+const longDayFormat = new Intl.DateTimeFormat('es-CL', {weekday: 'long', day: 'numeric', month: 'long'});
 
 /** «Martes 28 de octubre», con mayúscula inicial. */
 export function longDate(now = Date.now()) {
-  const text = new Intl.DateTimeFormat('es-CL', {weekday: 'long', day: 'numeric', month: 'long'}).format(now).replace(',', '');
+  const text = longDayFormat.format(now).replace(',', '');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

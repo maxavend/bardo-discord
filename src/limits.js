@@ -5,3 +5,5 @@
 export const TITLE_MAX = 200;
 export const REU_DESCRIPTION_MAX = 1500;
 export const REU_DURATION_MAX_MINUTES = 24 * 60;
+export const MAX_DM_AGREEMENTS = 25;
+export const MAX_DM_PEOPLE = 10;

@@ -1,3 +1,5 @@
+import {meetingClockAfter} from './time-engine.js';
+
 /**
  * Session Runner — Core domain model for Bardo Live Session.
  *
@@ -666,17 +668,12 @@ export function addTaskToSession(sessionState, task) {
 }
 
 export function recalculateEstimatedEndTime(plannerState, sessionState) {
-  const startTime = plannerState?.startTime || '10:00';
-  const [h, m] = startTime.split(':').map(Number);
-  const baseMinutes = (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
   const totalPlannedMinutes = plannerState?.totalCalculatedDuration || 0;
   const totalExtensionsMinutes = Object.values(sessionState?.blockExtensions || {}).reduce(
     (acc, extension) => acc + (extension.extensionMinutes || 0),
     0
   );
-  const finalMinutes = baseMinutes + totalPlannedMinutes + totalExtensionsMinutes;
-  const normalized = ((Math.round(finalMinutes) % 1440) + 1440) % 1440;
-  return `${String(Math.floor(normalized / 60)).padStart(2, '0')}:${String(normalized % 60).padStart(2, '0')}`;
+  return meetingClockAfter(plannerState, totalPlannedMinutes + totalExtensionsMinutes);
 }
 
 export function getRecordingContextKey(sessionState) {

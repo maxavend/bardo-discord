@@ -1,3 +1,4 @@
+import { resolveMeetingTime } from './meeting-time.js';
 import {
   InteractionType,
   InteractionResponseType,
@@ -638,6 +639,19 @@ async function handleCommandInteraction(interaction, env, ctx) {
     const hostName = interaction.member?.nick || interaction.member?.user?.global_name || interaction.member?.user?.username || interaction.user?.username || 'Organizador';
 
     const now = new Date().toISOString();
+    let timeZone;
+    try {
+      ({timeZone} = await loadEffectiveSettings(env.DB, interaction.guild_id, interaction.channel_id, settingsDefaults(env)));
+    } catch {
+      return ephemeral('No pudimos leer la zona horaria del canal. Vuelve a intentar crear la reunión.');
+    }
+    const date = fecha || todayInTimeZone(timeZone);
+    const startTime = hora || '10:00';
+    const schedule = resolveMeetingTime(date, startTime, timeZone);
+    if (schedule.error) return ephemeral(schedule.error);
+    const secondOccurrence = options.find(opt => opt.name === 'hora_repetida')?.value === 'second';
+    if (secondOccurrence && schedule.instants.length < 2) return ephemeral('Esta hora ocurre una sola vez ese día. Quita la opción de hora repetida.');
+
     const targetDuration = typeof duracion === 'number' && duracion > 0 ? Math.min(duracion, REU_DURATION_MAX_MINUTES) : 60;
     const session = {
       id: crypto.randomUUID(),
@@ -646,8 +660,10 @@ async function handleCommandInteraction(interaction, env, ctx) {
       title: titulo || 'Nueva reunión',
       hostId,
       hostName,
-      date: fecha || todayInTimeZone((await channelSettings(env, interaction)).timeZone),
-      startTime: hora || '10:00',
+      date,
+      startTime,
+      timeZone: schedule.timeZone,
+      scheduledAt: secondOccurrence ? schedule.instants[1] : schedule.scheduledAt,
       targetDuration,
       description: descripcion,
       mentions: '',
@@ -1271,13 +1287,13 @@ async function handleClientError(request) {
   } catch {
     return new Response(null, { status: 204 });
   }
-  const field = (name, max = 300) => String(report?.[name] ?? '').slice(0, max);
+  if (!['chunk', 'render', 'preload'].includes(report?.kind)) return new Response(null, { status: 204 });
+  const assetPath = value => typeof value === 'string' && /^\/assets\/[\w.-]{1,96}\.(?:js|css)$/.test(value) ? value : undefined;
   console.warn('Client error', JSON.stringify({
-    kind: field('kind', 40),
-    message: field('message'),
-    probe: field('probe', 200),
-    path: field('path', 80),
-    build: field('build', 60),
+    kind: report.kind,
+    build: assetPath(report.build),
+    asset: assetPath(report.asset),
+    status: Number.isInteger(report.status) && report.status >= 0 && report.status <= 599 ? report.status : undefined,
   }));
   return new Response(null, { status: 204 });
 }

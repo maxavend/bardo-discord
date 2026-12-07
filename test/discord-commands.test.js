@@ -212,3 +212,17 @@ test('/bardo wins over a stale document custom_id and does not launch before its
   assert.equal(await launchTargetFromLibrary(env), null);
   await Promise.all(pending);
 });
+
+test('/reu-new distingue las dos ocurrencias en Santiago y publica el instante elegido', async () => {
+  const {db, send} = await setup();
+  const schedule = [{name: 'titulo', value: 'Coordinación'}, {name: 'fecha', value: '2026-04-04'}, {name: 'hora', value: '23:30'}];
+  const result = await send(command('reu-new', [...schedule, {name: 'hora_repetida', value: 'second'}]));
+  const stored = db.row('SELECT time_zone, scheduled_at FROM planner_sessions');
+  assert.equal(stored.time_zone, 'America/Santiago');
+  assert.equal(stored.scheduled_at, '2026-04-05T03:30:00.000Z');
+  assert.ok(JSON.stringify(result.data.components).includes(`<t:${Date.parse(stored.scheduled_at) / 1000}:f>`));
+  const gap = await send(command('reu-new', [{name: 'titulo', value: 'Coordinación'}, {name: 'fecha', value: '2026-09-06'}, {name: 'hora', value: '00:15'}]));
+  assert.equal(gap.data.flags & 64, 64);
+  assert.match(gap.data.content, /no existen/);
+  assert.equal(db.row('SELECT COUNT(*) AS n FROM planner_sessions').n, 1);
+});

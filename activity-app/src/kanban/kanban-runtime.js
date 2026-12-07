@@ -3,6 +3,7 @@ import {useEffect, useSyncExternalStore} from 'react';
 import {toast} from '@/lib/toast';
 import {getDocsStorageScope} from '../docs-storage.js';
 import {isPlannerRemoteEnabled} from '../planner/planner-sync.js';
+import {reportChannelAccessFailure} from '../production-launch-auth.js';
 import {createKanbanEngine, KANBAN_POLL_MS} from './kanban-sync.js';
 
 let engine = null;
@@ -17,6 +18,9 @@ export function getKanbanEngine() {
     engine = createKanbanEngine({
       remote: isPlannerRemoteEnabled(),
       onNotice: ({message}) => toast(message),
+      onBoardReadDenied: status => {
+        if (getDocsStorageScope() === scope) reportChannelAccessFailure(status);
+      },
     });
   }
   return engine;
@@ -39,17 +43,18 @@ export function useKanbanSnapshot() {
   return useSyncExternalStore(current.subscribe, current.getSnapshot, current.getSnapshot);
 }
 
-/** Poll cada 4 s mientras la vista está visible; se pausa con la pestaña oculta. */
-export function useKanbanPolling(enabled = true) {
+/** El tablero y su resumen comparten la carga y consultan cambios solo mientras se ven. */
+export function useKanbanPolling(enabled = true, intervalMs = KANBAN_POLL_MS) {
   useEffect(() => {
     if (!enabled) return undefined;
     const current = getKanbanEngine();
     void ensureKanbanLoaded();
+    if (!current.getSnapshot().remote) return undefined;
     const tick = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void current.poll();
     };
-    const timer = setInterval(tick, KANBAN_POLL_MS);
+    const timer = setInterval(tick, intervalMs);
     const onVisible = () => {
       if (document.visibilityState === 'visible') tick();
     };
@@ -62,7 +67,7 @@ export function useKanbanPolling(enabled = true) {
       window.removeEventListener('pagehide', flushOnHide);
       current.flushNow();
     };
-  }, [enabled]);
+  }, [enabled, intervalMs]);
 }
 
 export function currentUserId() {

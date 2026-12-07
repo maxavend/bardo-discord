@@ -8,6 +8,7 @@ import {desktopBridge, gateFetch, isDesktopApp} from '../desktop/desktop-bridge.
 
 const LAST_CHANNELS_KEY = 'bardo.web.channels.v1';
 const MAX_RECENT_CHANNELS = 5;
+const GATE_TIMEOUT_MS = 15000;
 
 const AUTH_ERRORS = {
   cancelled: 'Cancelaste el inicio de sesión en Discord. Vuelve a intentarlo cuando quieras.',
@@ -96,7 +97,7 @@ function takeAuthError() {
   if (!code) return null;
   url.searchParams.delete('auth_error');
   window.history.replaceState(null, '', url);
-  return AUTH_ERRORS[code] || AUTH_ERRORS.failed;
+  return Object.hasOwn(AUTH_ERRORS, code) ? AUTH_ERRORS[code] : AUTH_ERRORS.failed;
 }
 
 /** Destino pedido por la dirección, igual que los botones «Abrir» de Discord. */
@@ -128,7 +129,7 @@ export function markWelcomeSeen(userId) {
 async function readSession() {
   let response;
   try {
-    response = await gateFetch('session');
+    response = await gateFetch('session', {signal: AbortSignal.timeout(GATE_TIMEOUT_MS)});
   } catch {
     return {offline: true};
   }
@@ -140,7 +141,9 @@ async function readSession() {
 }
 
 async function openChannel(user, guildId, channelId, customId) {
-  const response = await gateFetch('channel-session', {method: 'POST', body: {guildId, channelId}});
+  const response = await gateFetch('channel-session', {
+    method: 'POST', body: {guildId, channelId}, signal: AbortSignal.timeout(GATE_TIMEOUT_MS),
+  });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload?.bardo_token) {
     const error = new Error(payload?.message || 'No pudimos abrir este canal. Inténtalo de nuevo.');
@@ -213,8 +216,12 @@ export async function bootWebApp() {
     return await openChannel(user, target.guildId, target.channelId, requested ? launchCustomId(params) : null);
   } catch (error) {
     if (error.status === 401) return {gate: 'signin', message: 'Tu sesión venció. Vuelve a entrar para abrir este canal.'};
-    // Sin permiso o sin Discord: nunca una pantalla en blanco, se elige otro canal.
-    if (error.status === 403) forgetChannel(user.id, target.channelId);
-    return {gate: 'picker', user, message: error.message};
+    if ([400, 403, 404].includes(error.status)) {
+      forgetChannel(user.id, target.channelId);
+      return {gate: 'picker', user, message: error.message};
+    }
+    // Un fallo temporal permite reintentar el enlace original, incluido el documento.
+    return {gate: 'error', canPickChannel: true,
+      message: error.status ? error.message : 'No pudimos conectar con Bardo. Revisa tu conexión e inténtalo de nuevo.'};
   }
 }

@@ -56,6 +56,19 @@ test('la lista de reuniones muestra próximas y completa con las recientes', () 
   assert.deepEqual(meetingList(meetings, now, {exclude: 'a', limit: 3}).upcoming, []);
 });
 
+test('mañana sigue siendo el próximo día del calendario al cambiar de horario', () => {
+  const original = process.env.TZ;
+  try {
+    process.env.TZ = 'America/New_York';
+    for (const [now, tomorrow] of [['2025-03-08T23:30', '2025-03-09'], ['2025-11-02T00:15', '2025-11-03']]) {
+      assert.match(meetingWhen({date: tomorrow, startTime: '12:00'}, Date.parse(now)), /^Mañana/);
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+});
+
 test('la fecha larga empieza con mayúscula', () => {
   assert.match(longDate(at('2026-10-28', '12:00')), /^Miércoles 28 de octubre$/);
 });

@@ -1,3 +1,4 @@
+import { discordMeetingTimestamp, meetingZoneLabel } from './meeting-time.js';
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -168,8 +169,10 @@ export function buildReuNewPayload({ session, channelName = null }) {
   const durationText = session.targetDuration ? `${session.targetDuration} min` : '60 min';
   const dateText = session.date || 'Hoy';
   const timeText = session.startTime || 'Por definir';
+  const localStamp = discordMeetingTimestamp(session);
+  const zoneText = ' · ' + meetingZoneLabel(session);
   const hostText = session.hostName ? ` · Facilita: ${safeInline(session.hostName, 120)}` : '';
-  const metaLine = `📅 **${dateText}** a las **${timeText}** (${durationText})${hostText}`;
+  const metaLine = `📅 **${dateText}** a las **${timeText}${zoneText}** (${durationText})${localStamp ? ` · En tu zona: ${localStamp}` : ''}${hostText}`;
 
   const descLine = session.description ? `\n\n${unmaskLinks(session.description)}` : '';
 
@@ -245,7 +248,7 @@ export function buildReusListPayload({ sessions = [], channelName = null }) {
   if (live.length > 0) {
     listText += '🔴 **En curso**\n';
     for (const s of live.slice(0, 5)) {
-      listText += `• **${safeInline(s.title, 120)}**${s.startTime ? ` — empezó a las ${s.startTime}` : ''}\n`;
+      listText += `• **${safeInline(s.title, 120)}**${s.startTime ? ` — inicio programado: ${discordMeetingTimestamp(s) || `${s.startTime} · zona sin confirmar`}` : ''}\n`;
     }
     listText += '\n';
   }
@@ -253,7 +256,7 @@ export function buildReusListPayload({ sessions = [], channelName = null }) {
   if (scheduled.length > 0) {
     listText += '⏳ **Programadas**\n';
     for (const s of scheduled.slice(0, 5)) {
-      listText += `• **${safeInline(s.title, 120)}** — ${s.date || ''} ${s.startTime || ''}\n`;
+      listText += `• **${safeInline(s.title, 120)}** — ${discordMeetingTimestamp(s) || `${s.date || ''} ${s.startTime || ''} · zona sin confirmar`}\n`;
     }
     listText += '\n';
   }
@@ -590,11 +593,14 @@ export function buildAgreementDmPayload({ items = [], meetingTitle = null, guild
   const who = actorName
     ? `${escapeDiscordMarkdown(truncateText(actorName, 80))} te envía ${many ? `${items.length} acuerdos` : 'un acuerdo'} de la reunión${meeting}${where}.`
     : `Tienes ${many ? `${items.length} acuerdos` : 'un acuerdo'} de la reunión${meeting}${where}.`;
-  const lines = items.slice(0, 10).map(item => {
-    const origin = item.origin ? `\n-# ${escapeDiscordMarkdown(truncateText(item.origin, 120))}` : '';
-    return `${many ? '• ' : ''}**${escapeDiscordMarkdown(truncateText(item.content, 300))}**${origin}`;
+  // Reserve space for every agreement that will be marked as delivered.
+  const perItem = Math.floor((3000 - who.length - 2) / Math.max(1, items.length)) - 8;
+  const lines = items.map(item => {
+    const content = truncateText(safeInline(item.content, 300), perItem);
+    const room = perItem - content.length - 4;
+    const origin = item.origin && room >= 16 ? `\n-# ${truncateText(safeInline(item.origin, 120), room)}` : '';
+    return `${many ? '• ' : ''}**${content}**${origin}`;
   });
-  if (items.length > 10) lines.push(`*…y ${items.length - 10} más.*`);
   const container = new ContainerBuilder()
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## 🤝 ${many ? 'Acuerdos a tu cargo' : 'Acuerdo a tu cargo'}`))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(truncateText(`${who}\n\n${lines.join('\n')}`, 3000)))

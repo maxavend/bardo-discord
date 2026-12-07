@@ -9,7 +9,8 @@ Bardo guarda documentos, reuniones y tareas por canal de Discord. Las herramient
 
 ## Antes de empezar
 
-- Si las herramientas no aparecen, pide conectar el servidor con `/mcp`; se autoriza en el navegador con Discord.
+- Para configurar el cliente, abre **Conexiones de IA** en la web de Bardo y usa el prompt del cliente correspondiente. Si ya existe una conexión a esa dirección, reutilízala. La persona elige los permisos en el navegador.
+- Para comprobar la configuración, llama a `connection_status` sin argumentos. Devuelve el estado y los permisos concedidos incluso si la cuenta todavía no tiene canales disponibles.
 - Empieza con `list_channels` para obtener `guild_id` y `channel_id`, salvo que ya los tengas. Si hay varios canales posibles, pregunta cuál.
 - `channel_overview` sirve para orientarse en un canal.
 

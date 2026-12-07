@@ -1,3 +1,4 @@
+import {meetingStartMillis} from '../../../src/meeting-time.js';
 import {
   SESSION_STATUS,
   POINT_STATUS,
@@ -56,17 +57,15 @@ export function formatMinutesToClock(minutes = 0) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-export function isSessionUpcoming(plannerState, now = new Date()) {
-  if (!plannerState?.date || !plannerState?.startTime) return false;
-  try {
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    if (plannerState.date !== today) return false;
-    const [h, m] = plannerState.startTime.split(':').map(Number);
-    const difference = now.getHours() * 60 + now.getMinutes() - (h * 60 + m);
-    return difference >= -30 && difference <= 60;
-  } catch {
-    return false;
-  }
+export function minutesUntilMeeting(plannerState, now = Date.now()) {
+  if (!plannerState?.date || !plannerState.startTime) return NaN;
+  const startsAt = meetingStartMillis(plannerState);
+  return Math.floor(startsAt / 60_000) - Math.floor(Number(now) / 60_000);
+}
+
+export function isSessionUpcoming(plannerState, now = Date.now()) {
+  const minutes = minutesUntilMeeting(plannerState, now);
+  return minutes >= -60 && minutes <= 30;
 }
 
 function emptyEvaluation(event = null) {
@@ -87,7 +86,7 @@ function emptyEvaluation(event = null) {
 /** Temporal evaluation remains Block-scoped. Point state never changes the timer. */
 export function evaluateSessionAssistant(plannerState, sessionState, now = Date.now()) {
   if (!sessionState || sessionState.status === SESSION_STATUS.IDLE) {
-    return emptyEvaluation(isSessionUpcoming(plannerState) ? ASSISTANT_EVENT.SESSION_UPCOMING : null);
+    return emptyEvaluation(isSessionUpcoming(plannerState, now) ? ASSISTANT_EVENT.SESSION_UPCOMING : null);
   }
   if (sessionState.status === SESSION_STATUS.COMPLETED) return emptyEvaluation(ASSISTANT_EVENT.SESSION_COMPLETED);
   if (sessionState.status === SESSION_STATUS.INTERRUPTED) return emptyEvaluation(ASSISTANT_EVENT.SESSION_INTERRUPTED);

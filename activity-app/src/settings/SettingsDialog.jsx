@@ -1,12 +1,11 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
-import {CircleCheck, CircleInfo, CircleXmark, ChevronDown} from '@gravity-ui/icons';
+import {useCallback, useEffect, useState} from 'react';
+import {CircleCheck, CircleInfo, CircleXmark} from '@gravity-ui/icons';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Switch} from '@/components/ui/switch';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group';
-import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
-import {Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList} from '@/components/ui/command';
+import {TimeZonePicker} from './TimeZonePicker.jsx';
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {OverlayScrollArea} from '@/components/ui/scroll-area';
 import {SHEET_DIALOG_CLASS, SHEET_DIALOG_SCROLL_CLASS} from '@/components/sheet-dialog.js';
@@ -20,11 +19,8 @@ import {
   deviceTimeZone,
   fetchSettings,
   getStartModulePreference,
-  listTimeZones,
   patchSettings,
   setStartModulePreference,
-  SUGGESTED_TIME_ZONES,
-  timeZoneRegion,
 } from './settings-client.js';
 
 const SOURCE_TEXT = {
@@ -62,72 +58,6 @@ function Row({label, hint, children, htmlFor}) {
 
 function LockedNotice({children}) {
   return <p className="rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground" role="note">{children}</p>;
-}
-
-function TimeZoneItem({zone, selected, onPick}) {
-  const region = timeZoneRegion(zone);
-  return (
-    <CommandItem
-      value={`${zone} ${describeTimeZone(zone)} ${region}`}
-      onSelect={() => onPick(zone)}
-      data-checked={selected}
-      className="cursor-pointer text-xs"
-    >
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate">{describeTimeZone(zone)}</span>
-        {region && <span className="text-[11px] font-normal text-muted-foreground">{region}</span>}
-      </span>
-    </CommandItem>
-  );
-}
-
-function TimeZonePicker({value, inheritLabel, onChange, disabled, id}) {
-  const [open, setOpen] = useState(false);
-  const zones = useMemo(() => listTimeZones(), []);
-  const suggested = useMemo(() => {
-    const device = deviceTimeZone();
-    return [...new Set([value, device, ...SUGGESTED_TIME_ZONES].filter(zone => zone && zones.includes(zone)))];
-  }, [zones, value]);
-  const rest = useMemo(() => zones.filter(zone => !suggested.includes(zone)), [zones, suggested]);
-  const label = value ? describeTimeZone(value) : inheritLabel;
-  const pick = next => {
-    onChange(next);
-    setOpen(false);
-  };
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={(
-          <Button id={id} variant="outline" size="sm" disabled={disabled} className="h-8 max-w-[15rem] justify-between gap-2 px-3 text-xs font-medium">
-            <span className="truncate">{label}</span>
-            <ChevronDown width={12} height={12} aria-hidden="true" />
-          </Button>
-        )}
-      />
-      {/* Bajo el botón, alineado a su borde derecho; el alto se adapta al espacio disponible. */}
-      <PopoverContent align="end" sideOffset={6} className="w-80 overflow-hidden p-0">
-        <Command className="flex max-h-[min(22rem,var(--available-height,22rem))] flex-col">
-          <CommandInput placeholder="Buscar ciudad o región…" className="text-xs" />
-          <CommandList className="max-h-none min-h-0 flex-1">
-            <CommandEmpty>No encontramos esa zona horaria.</CommandEmpty>
-            {inheritLabel && (
-              <CommandGroup>
-                <CommandItem value={`__inherit__ ${inheritLabel}`} onSelect={() => pick(null)} data-checked={!value} className="cursor-pointer text-xs">
-                  {inheritLabel}
-                </CommandItem>
-              </CommandGroup>
-            )}
-            <CommandGroup heading="Sugeridas">
-              {suggested.map(zone => <TimeZoneItem key={zone} zone={zone} selected={zone === value} onPick={pick} />)}
-            </CommandGroup>
-            <CommandGroup heading="Todas">
-              {rest.map(zone => <TimeZoneItem key={zone} zone={zone} selected={zone === value} onPick={pick} />)}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
-  );
 }
 
 function BotChecks({bot}) {
@@ -208,7 +138,7 @@ function PersonalTab({snapshot, remote, onPatch, saving}) {
           </ToggleGroup>
         </Row>
       </Section>
-      <Section title="Avisos">
+      {(!remote || snapshot) && <Section title="Avisos">
         <Row
           label="Mensaje directo cuando te asignan una tarea"
           hint={remote ? null : 'Disponible en Discord.'}
@@ -221,7 +151,7 @@ function PersonalTab({snapshot, remote, onPatch, saving}) {
             onCheckedChange={checked => onPatch('personal', {taskDmNotices: Boolean(checked)})}
           />
         </Row>
-      </Section>
+      </Section>}
     </div>
   );
 }
@@ -244,7 +174,7 @@ function NoticeSwitches({level, values, effective, sources, canEdit, saving, onP
             <>
               {SOURCE_TEXT[sources?.[key]] || ''}
               {overridden && canEdit && (
-                <button type="button" className="ml-2 underline underline-offset-2" onClick={() => onPatch(level, {[key]: null})}>
+                <button type="button" disabled={saving} className="ml-2 underline underline-offset-2" onClick={() => onPatch(level, {[key]: null})}>
                   Usar lo del servidor
                 </button>
               )}
@@ -258,23 +188,30 @@ function NoticeSwitches({level, values, effective, sources, canEdit, saving, onP
   });
 }
 
-function SpaceNameRow({canEdit}) {
+function SpaceNameRow({canEdit, snapshot, remote, onPatch, saving}) {
   const workspace = useWorkspace();
-  const [draft, setDraft] = useState(workspace.customName || '');
-  const [saving, setSaving] = useState(false);
-  useEffect(() => setDraft(workspace.customName || ''), [workspace.customName]);
+  const storedName = (remote ? snapshot?.space?.name : workspace.customName) || '';
+  const [draft, setDraft] = useState(storedName);
+  const [savingLocal, setSavingLocal] = useState(false);
+  useEffect(() => setDraft(storedName), [storedName]);
   const fallback = workspace.channelName ? `#${workspace.channelName}` : 'Bardo';
-  const dirty = draft.replace(/\s+/g, ' ').trim() !== (workspace.customName || '');
+  const dirty = draft.replace(/\s+/g, ' ').trim() !== storedName;
+  const busy = saving || savingLocal;
   const save = async event => {
     event.preventDefault();
-    setSaving(true);
+    if (!canEdit || !dirty || busy) return;
+    if (remote) {
+      if (await onPatch('space', {name: draft})) toast('Nombre guardado.');
+      return;
+    }
+    setSavingLocal(true);
     try {
       await renameWorkspace(draft);
       toast('Nombre guardado.');
     } catch (error) {
       toast(error?.message || 'No se pudo guardar el nombre. Revisa tu conexión e inténtalo de nuevo.');
     } finally {
-      setSaving(false);
+      setSavingLocal(false);
     }
   };
   return (
@@ -286,12 +223,12 @@ function SpaceNameRow({canEdit}) {
           value={draft}
           maxLength={WORKSPACE_NAME_MAX}
           placeholder={fallback}
-          disabled={!canEdit}
+          disabled={!canEdit || busy}
           onChange={event => setDraft(event.target.value)}
           className="h-9"
         />
         {/* Mismo alto que el input de al lado (h-9). */}
-        <Button type="submit" disabled={!canEdit || !dirty || saving}>{saving ? 'Guardando…' : 'Guardar'}</Button>
+        <Button type="submit" disabled={!canEdit || !dirty || busy}>Guardar</Button>
       </div>
       <span className="text-xs text-muted-foreground">
         Si lo dejas vacío, se usa {workspace.channelName ? 'el nombre del canal' : '«Bardo»'}.
@@ -308,7 +245,7 @@ function SpaceTab({snapshot, remote, onPatch, saving}) {
     <div className="flex flex-col gap-6">
       {remote && !canEdit && <LockedNotice>Solo quien gestiona este canal puede cambiarlos.</LockedNotice>}
       <Section title="Este canal" description={remote ? 'Lo ve todo el canal.' : 'Solo en este dispositivo.'}>
-        <SpaceNameRow canEdit={canEdit} />
+        <SpaceNameRow canEdit={canEdit} snapshot={snapshot} remote={remote} onPatch={onPatch} saving={saving} />
         <Row
           label="Zona horaria"
           htmlFor="settings-space-tz"
@@ -381,6 +318,7 @@ export function SettingsDialog({open, initialTab = 'personal', onClose, remote})
   const [tab, setTab] = useState(initialTab);
   const [snapshot, setSnapshot] = useState(null);
   const [state, setState] = useState({loading: false, error: null, saving: false});
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (open) setTab(initialTab);
@@ -388,28 +326,30 @@ export function SettingsDialog({open, initialTab = 'personal', onClose, remote})
 
   useEffect(() => {
     if (!open || !remote) return undefined;
-    let cancelled = false;
+    const controller = new AbortController();
     setState(previous => ({...previous, loading: true, error: null}));
-    fetchSettings()
+    fetchSettings(controller.signal)
       .then(data => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setSnapshot(data);
         setState(previous => ({...previous, loading: false}));
       })
       .catch(error => {
-        if (!cancelled) setState(previous => ({...previous, loading: false, error: error?.message || 'No se pudieron cargar los ajustes.'}));
+        if (!controller.signal.aborted) setState(previous => ({...previous, loading: false, error: error?.message || 'No se pudieron cargar los ajustes.'}));
       });
-    return () => { cancelled = true; };
-  }, [open, remote]);
+    return () => controller.abort();
+  }, [open, remote, attempt]);
 
   const onPatch = useCallback(async (section, fields) => {
-    setState(previous => ({...previous, saving: true}));
+    setState(previous => ({...previous, saving: true, error: null}));
     try {
       const next = await patchSettings(section, fields);
       setSnapshot(next);
       if (section !== 'personal') applySettingsSnapshot(next);
+      return true;
     } catch (error) {
-      toast(error?.message || 'No se pudo guardar el ajuste. Revisa tu conexión e inténtalo de nuevo.');
+      setState(previous => ({...previous, error: error?.message || 'No se pudo guardar el ajuste. Revisa tu conexión e inténtalo de nuevo.'}));
+      return false;
     } finally {
       setState(previous => ({...previous, saving: false}));
     }
@@ -431,10 +371,11 @@ export function SettingsDialog({open, initialTab = 'personal', onClose, remote})
               <TabsTrigger value="server" className="text-xs">Servidor</TabsTrigger>
             </TabsList>
             {remote && state.loading && !snapshot && <p className="text-sm text-muted-foreground" role="status">Cargando ajustes…</p>}
-            {remote && state.error && !snapshot && (
+            {remote && state.saving && <p className="text-sm text-muted-foreground" role="status">Guardando el ajuste…</p>}
+            {remote && state.error && (
               <div className="flex flex-col items-start gap-2" role="alert">
                 <p className="text-sm text-destructive">{state.error}</p>
-                <Button variant="secondary" size="sm" onClick={() => { setState(previous => ({...previous, error: null})); onClose(); }}>Cerrar</Button>
+                {!snapshot && <Button variant="secondary" size="sm" onClick={() => setAttempt(value => value + 1)}>Intentar de nuevo</Button>}
               </div>
             )}
             <TabsContent value="personal"><PersonalTab {...props} /></TabsContent>

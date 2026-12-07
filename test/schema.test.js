@@ -37,6 +37,26 @@ test('los nombres de migración son únicos y correlativos', () => {
   numbers.forEach((number, index) => assert.equal(number, index + 1, `numeración rota en ${files[index]}`));
 });
 
+test('actualizar desde 0021 conserva el horario escrito y la agenda de las reuniones existentes', () => {
+  const legacy = createTestDb({migrate: false});
+  const storedDate = '2026-10-25';
+  const blocks = JSON.stringify([{id: 'bloque', title: 'Acuerdos'}]);
+  for (const file of migrationFiles()) {
+    if (file.startsWith('0022_')) {
+      legacy.run(`INSERT INTO planner_sessions
+        (id, guild_id, channel_id, title, date, start_time, target_duration, blocks_json, created_at, created_by, updated_at, updated_by)
+        VALUES ('prior', 'g', 'c', 'Histórica', ?, '02:30', 45, ?, '2026-01-01', 'u', '2026-01-01', 'u')`,
+      storedDate, blocks);
+    }
+    legacy.sqlite.exec(readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8'));
+  }
+  assert.deepEqual(legacy.row(`SELECT date, start_time, blocks_json, time_zone, scheduled_at
+    FROM planner_sessions WHERE id = 'prior'`), {
+    date: storedDate, start_time: '02:30', blocks_json: blocks, time_zone: null, scheduled_at: null,
+  });
+  legacy.sqlite.close();
+});
+
 function extractPreparedSql(source) {
   const statements = [];
   const pattern = /\.prepare\(\s*(`(?:[^`\\]|\\.)*`|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/g;
@@ -93,6 +113,10 @@ test('cada export de db.js ejecuta su SQL contra el esquema final sin errores de
     saveDocumentSource: () => db.saveDocumentSource(d1, 'd1', {bytes: new Uint8Array([1, 2]), type: 'pdf'}),
     loadDocument: () => db.loadDocument(d1, 'd1'),
     documentExists: () => db.documentExists(d1, 'd1'),
+    countDocumentScope: async () => {
+      await db.countDocumentScope(d1, {space: 'channel', guildId: 'g1', channelId: 'c1'});
+      await db.countDocumentScope(d1, {space: 'personal', userId: 'u1'});
+    },
     listDocumentsForChannel: async () => {
       await db.listDocumentsForChannel(d1, 'g1', 'c1');
       await db.listDocumentsForChannel(d1, 'g1', 'c1', {archived: true, summary: true});
@@ -150,9 +174,11 @@ test('cada export de db.js ejecuta su SQL contra el esquema final sin errores de
     deletePlannerSessionPermanently: () => db.deletePlannerSessionPermanently(d1, 's1', 'g1', 'c1'),
     cleanupExpiredRecords: () => db.cleanupExpiredRecords(d1),
     loadWorkspaceName: () => db.loadWorkspaceName(d1, 'g1', 'c1'),
-    saveWorkspaceName: async () => {
-      await db.saveWorkspaceName(d1, 'g1', 'c1', 'Equipo', 'u1');
-      await db.saveWorkspaceName(d1, 'g1', 'c1', '', 'u1');
+    workspaceNameStatement: async () => {
+      await db.workspaceNameStatement(d1, 'g1', 'c1', 'Equipo', 'u1').run();
+      assert.equal(await db.loadWorkspaceName(d1, 'g1', 'c1'), 'Equipo');
+      await db.workspaceNameStatement(d1, 'g1', 'c1', '', 'u1').run();
+      assert.equal(await db.loadWorkspaceName(d1, 'g1', 'c1'), null);
     },
     claimAgreementDm: async () => {
       await db.savePlannerSession(d1, {...planner, id: 's-dm'});

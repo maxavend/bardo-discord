@@ -4,6 +4,7 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {CalendarDaysIcon, Columns3Icon, FileTextIcon, HomeIcon} from '@/components/ui/animated-icons';
 import {useIconAnimation} from '@/components/ui/animated-icons/use-icon-animation.js';
+import {useNarrowScreen} from '@/lib/use-narrow-screen.js';
 import {lensFilter, surfaceFilter} from './hub-lens.js';
 
 export const HUB_MODULES = [
@@ -154,13 +155,15 @@ function useHubLens({active, enabled = true, tabSelector, liftedSize, onNavigate
   const onPointerDown = event => {
     const nav = navRef.current;
     const tab = event.target.closest?.(tabSelector);
-    if (!nav || !tab || event.button !== 0 || !event.isPrimary || prefersReducedMotion()) return;
+    if (!nav || !tab || event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     clearTimeout(settleTimer.current);
-    gesture.current = {pointerId: event.pointerId, startX: event.clientX, dragging: false, tab};
-    nav.style.setProperty('--hub-x', `${event.clientX - nav.getBoundingClientRect().left}px`);
-    placeIndicator(nav, tab);
-    aimLens(nav, tab);
-    nav.dataset.lifted = '';
+    const reduced = prefersReducedMotion();
+    gesture.current = {pointerId: event.pointerId, startX: event.clientX, dragging: false, reduced, tab};
+    if (!reduced) {
+      placeIndicator(nav, tab);
+      aimLens(nav, tab);
+      nav.dataset.lifted = '';
+    }
   };
 
   const onPointerMove = event => {
@@ -180,6 +183,11 @@ function useHubLens({active, enabled = true, tabSelector, liftedSize, onNavigate
     const tabs = [...nav.querySelectorAll(tabSelector)];
     const tab = nearestTab(tabs, event.clientX);
     if (!tab) return;
+    if (current.reduced) {
+      if (tab !== current.tab) placeIndicator(nav, tab);
+      current.tab = tab;
+      return;
+    }
     if (tab !== current.tab) aimLens(nav, tab);
     current.tab = tab;
     // El lente sigue al dedo sin salirse de la primera ni la última pestaña.
@@ -187,7 +195,6 @@ function useHubLens({active, enabled = true, tabSelector, liftedSize, onNavigate
     const first = tabs[0];
     const last = tabs[tabs.length - 1];
     const left = Math.min(Math.max(x - tab.offsetWidth / 2, first.offsetLeft), last.offsetLeft + last.offsetWidth - tab.offsetWidth);
-    nav.style.setProperty('--hub-x', `${x}px`);
     placeIndicator(nav, tab, left);
   };
 
@@ -223,6 +230,12 @@ function useHubLens({active, enabled = true, tabSelector, liftedSize, onNavigate
       onPointerMove,
       onPointerUp,
       onPointerCancel,
+      onLostPointerCapture: event => {
+        if (event.target === navRef.current) onPointerCancel(event);
+      },
+      onPointerLeave: event => {
+        if (event.pointerType === 'mouse' && !gesture.current?.dragging) onPointerCancel(event);
+      },
       onClickCapture,
       // Arrastrar un link abriría el arrastre nativo y cancelaría el gesto.
       onDragStart: event => event.preventDefault(),
@@ -238,17 +251,20 @@ const DOT = 5;
  * nueva y ahí se vuelve a cerrar en punto: primero avanza el borde que va
  * delante y después lo alcanza el de atrás.
  */
-function stretchDot(dot, from, to) {
-  const start = from - DOT / 2;
+function stretchDot(dot, start, fromWidth, fromHeight, to) {
   const end = to - DOT / 2;
-  const span = Math.abs(to - from) + DOT;
   const reach = Math.min(start, end);
-  // Estirado es un trazo de 3 px, centrado en la misma línea que el punto.
-  dot.animate([
-    {transform: `translate(${start}px, 0)`, width: `${DOT}px`, height: `${DOT}px`, easing: 'cubic-bezier(0.3, 0, 0.2, 1)'},
-    {transform: `translate(${reach}px, 1px)`, width: `${span}px`, height: '3px', offset: 0.45, easing: 'cubic-bezier(0.5, 0, 0.1, 1)'},
-    {transform: `translate(${end}px, 0)`, width: `${DOT}px`, height: `${DOT}px`},
-  ], {duration: 460});
+  const span = Math.max(start + fromWidth, end + DOT) - reach;
+  const frame = (left, width, height) => ({
+    transform: `translate(${left}px, ${(DOT - height) / 2}px)`,
+    width: `${width}px`,
+    height: `${height}px`,
+  });
+  return dot.animate([
+    {...frame(start, fromWidth, fromHeight), easing: 'cubic-bezier(0.3, 0, 0.2, 1)'},
+    {...frame(reach, span, 3), offset: 0.45, easing: 'cubic-bezier(0.5, 0, 0.1, 1)'},
+    frame(end, DOT, DOT),
+  ], {duration: 350});
 }
 
 /**
@@ -257,9 +273,15 @@ function stretchDot(dot, from, to) {
  * movimiento es el del punto de la marca.
  */
 export function ModuleTabs({active, onNavigate}) {
+  const narrow = useNarrowScreen();
+  return narrow ? null : <DesktopTabs active={active} onNavigate={onNavigate} />;
+}
+
+function DesktopTabs({active, onNavigate}) {
   const navRef = useRef(null);
   const dotRef = useRef(null);
   const lastCenter = useRef(null);
+  const dotMotion = useRef(null);
 
   useLayoutEffect(() => {
     const nav = navRef.current;
@@ -272,12 +294,19 @@ export function ModuleTabs({active, onNavigate}) {
         return;
       }
       const center = tab.offsetLeft + tab.offsetWidth / 2;
+      const from = lastCenter.current;
+      if (center === from) return;
+      const dot = dotRef.current;
+      const currentBox = dotMotion.current?.playState === 'running' ? dot.getBoundingClientRect() : null;
+      dotMotion.current?.cancel();
       nav.style.setProperty('--hub-dot-x', `${center - DOT / 2}px`);
       nav.dataset.ready = '';
-      const from = lastCenter.current;
       lastCenter.current = center;
-      if (animate && from !== null && Math.abs(from - center) > 1 && dotRef.current?.animate && !prefersReducedMotion()) {
-        stretchDot(dotRef.current, from, center);
+      if (animate && from !== null && Math.abs(from - center) > 1 && dot?.animate && !prefersReducedMotion()) {
+        // Un segundo cambio parte del punto que se está viendo, incluso si
+        // todavía está estirado hacia la pestaña anterior.
+        const start = currentBox ? currentBox.left - nav.getBoundingClientRect().left : from - DOT / 2;
+        dotMotion.current = stretchDot(dot, start, currentBox?.width ?? DOT, currentBox?.height ?? DOT, center);
       }
     };
     place(true);
@@ -313,7 +342,8 @@ function useKeyboardOpen() {
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return undefined;
-    const update = () => setOpen(viewport.height < window.innerHeight * 0.75);
+    const update = () => setOpen(viewport.height * viewport.scale < window.innerHeight * 0.75);
+    update();
     viewport.addEventListener('resize', update);
     return () => viewport.removeEventListener('resize', update);
   }, []);
@@ -354,19 +384,29 @@ const barLensSize = (tab, nav) => [tab.offsetWidth + 16, nav.clientHeight + 6];
 // Vidrio de la cápsula: su filtro de refracción sigue el tamaño de la barra,
 // que cambia al compactarse.
 function useGlassSurface(ref, enabled) {
-  useLayoutEffect(() => {
+  useEffect(() => {
     const node = ref.current;
     if (!enabled || !node) return undefined;
+    let timer;
     const apply = () => {
       const filter = surfaceFilter(node.offsetWidth, node.offsetHeight);
       if (!filter) return;
       node.style.setProperty('--hub-glass-filter', filter);
       node.dataset.glass = '';
     };
-    apply();
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(apply) : null;
+    // La cápsula cambia de tamaño en cada frame al compactarse. Mantener el
+    // mapa anterior hasta el tamaño final evita codificar un PNG por frame.
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(apply, 80);
+    };
+    schedule();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
     observer?.observe(node);
-    return () => observer?.disconnect();
+    return () => {
+      clearTimeout(timer);
+      observer?.disconnect();
+    };
   }, [ref, enabled]);
 }
 
@@ -376,8 +416,13 @@ function useGlassSurface(ref, enabled) {
  * lente deslizable que las pestañas del header.
  */
 export function ModuleBar({active, visible, onNavigate}) {
+  const narrow = useNarrowScreen();
+  return narrow && visible ? <MobileBar active={active} onNavigate={onNavigate} /> : null;
+}
+
+function MobileBar({active, onNavigate}) {
   const keyboardOpen = useKeyboardOpen();
-  const shown = visible && !keyboardOpen;
+  const shown = !keyboardOpen;
   const minimized = useMinimizeOnScroll(shown);
   const {navRef, lensHandlers} = useHubLens({active, enabled: shown, tabSelector: '.module-hub-bar-item', liftedSize: barLensSize, onNavigate});
   useGlassSurface(navRef, shown);

@@ -103,11 +103,11 @@ export function createBrowser(worker, env) {
       return response;
     },
     /** Inicia sesión con Discord y sigue hasta el destino final (return_to). */
-    async login(returnTo = '/') {
+    async login(returnTo = '/', code = 'discord-code') {
       const start = await browser.fetch(`/auth/discord?return_to=${encodeURIComponent(returnTo)}`);
       const authorize = new URL(start.headers.get('location'));
       const state = authorize.searchParams.get('state');
-      const callback = await browser.fetch(`/auth/discord/callback?code=discord-code&state=${encodeURIComponent(state)}`);
+      const callback = await browser.fetch(`/auth/discord/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`);
       return {start, authorize, callback};
     },
   };

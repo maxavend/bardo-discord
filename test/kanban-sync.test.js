@@ -3,7 +3,7 @@
 // operaciones que sobreviven a quedarse sin conexión.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createKanbanEngine, KANBAN_PENDING_KEY, localStarterState} from '../activity-app/src/kanban/kanban-sync.js';
+import {createKanbanEngine, KANBAN_BOARD_KEY, KANBAN_PENDING_KEY, localStarterState} from '../activity-app/src/kanban/kanban-sync.js';
 import {mergeCardConflict, mergeSubtasks} from '../activity-app/src/kanban/kanban-merge.js';
 import {applyOps, filterCards} from '../activity-app/src/kanban/kanban-store.js';
 import {handleKanbanApi} from '../src/kanban-api.js';
@@ -200,6 +200,102 @@ test('el poll trae lo que hizo otra persona y respeta lo pendiente propio', asyn
   assert.deepEqual(titles, ['De A', 'De B (pendiente)']);
 });
 
+test('al expirar la sesión, la cola espera a revalidar el acceso y termina ambos cambios', async () => {
+  const {board} = localStarterState();
+  const storage = memoryStorage();
+  const writes = [];
+  let authorized = false;
+  const engine = createKanbanEngine({
+    remote: true, storage, ...fakeTimers(),
+    fetchImpl: async (path, init) => {
+      if (path.includes('/board?')) return Response.json({board, cards: []});
+      writes.push(JSON.parse(init.body));
+      if (!authorized) return Response.json({}, {status: 401});
+      return Response.json({card: {...writes.at(-1), rev: writes.length}});
+    },
+  });
+  await engine.load();
+  engine.createCard({title: 'A', columnId: board.columns[0].id});
+  engine.createCard({title: 'B', columnId: board.columns[0].id});
+  await engine.flush();
+  await engine.flush();
+  assert.equal(engine.getSnapshot().loadError.status, 401);
+  assert.equal(engine.getSnapshot().view.board, null);
+  assert.deepEqual(engine.getSnapshot().view.cards, {});
+  assert.equal(storage.getItem(KANBAN_BOARD_KEY), null);
+  assert.equal(JSON.parse(storage.getItem(KANBAN_PENDING_KEY)).length, 2);
+  assert.deepEqual(writes.map(card => card.title), ['A']);
+
+  authorized = true;
+  await engine.load();
+  await engine.flush();
+  assert.equal(engine.getSnapshot().loaded, true);
+  assert.equal(engine.getSnapshot().pendingCount, 0);
+  assert.deepEqual(writes.map(card => card.title), ['A', 'A', 'B']);
+});
+
+test('una denegación del tablero invalida también una carga anterior todavía en curso', async () => {
+  const {board} = localStarterState();
+  const storage = memoryStorage();
+  let finishLoad;
+  let calls = 0;
+  const engine = createKanbanEngine({
+    remote: true, storage, ...fakeTimers(),
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 2) await new Promise(resolve => { finishLoad = resolve; });
+      else if (calls === 3) return Response.json({}, {status: 403});
+      return Response.json({board, cards: [{id: 'c1', rev: 1}]});
+    },
+  });
+  await engine.load();
+  const loading = engine.load();
+  await engine.poll();
+  finishLoad();
+  await loading;
+  assert.equal(engine.getSnapshot().loadError.status, 403);
+  assert.equal(engine.getSnapshot().loaded, false);
+  assert.equal(engine.getSnapshot().view.board, null);
+  assert.deepEqual(engine.getSnapshot().view.cards, {});
+  assert.equal(storage.getItem(KANBAN_BOARD_KEY), null);
+});
+
+test('un alta en vuelo al perder acceso no repuebla el tablero ni elimina el cambio pendiente', async () => {
+  const {board} = localStarterState();
+  const storage = memoryStorage();
+  let finishWrite;
+  let writes = 0;
+  const engine = createKanbanEngine({
+    remote: true, storage, ...fakeTimers(),
+    fetchImpl: async (path, init) => {
+      if (path.includes('capabilities')) return Response.json({board, cards: []});
+      if (path.includes('since=')) return Response.json({}, {status: 403});
+      writes += 1;
+      if (writes === 1) await new Promise(resolve => { finishWrite = resolve; });
+      return Response.json({card: {...JSON.parse(init.body), rev: 1}});
+    },
+  });
+  await engine.load();
+  const id = engine.createCard({title: 'Pendiente', columnId: board.columns[0].id});
+  const saving = engine.flush();
+  await engine.poll();
+  finishWrite();
+  await saving;
+  await engine.flush();
+  assert.equal(writes, 1);
+  assert.equal(engine.getSnapshot().loaded, false);
+  assert.deepEqual(engine.getSnapshot().server.cards, {});
+  assert.equal(storage.getItem(KANBAN_BOARD_KEY), null);
+  assert.equal(JSON.parse(storage.getItem(KANBAN_PENDING_KEY))[0].card.id, id);
+
+  await engine.load();
+  await engine.flush();
+  assert.equal(engine.getSnapshot().loadError, null);
+  assert.equal(engine.getSnapshot().view.cards[id].title, 'Pendiente');
+  assert.equal(JSON.parse(storage.getItem(KANBAN_BOARD_KEY)).cards[id].title, 'Pendiente');
+  assert.equal(storage.getItem(KANBAN_PENDING_KEY), null);
+});
+
 test('un error de validación descarta el cambio, vuelve al servidor y explica por qué', async () => {
   const {makeEngine} = await setup();
   const {engine, timers, notices} = makeEngine();
@@ -208,6 +304,97 @@ test('un error de validación descarta el cambio, vuelve al servidor y explica p
   await settle(timers, engine);
   assert.equal(engine.getSnapshot().view.board.columns.length, 6);
   assert.match(notices[0], /hasta 6 columnas/);
+});
+
+test('un 403 de lectura al guardar una tarea conserva la cola y retira el tablero', async () => {
+  const {board} = localStarterState();
+  const storage = memoryStorage();
+  const engine = createKanbanEngine({
+    remote: true, storage, ...fakeTimers(),
+    fetchImpl: async path => path.includes('capabilities')
+      ? Response.json({board, cards: []})
+      : Response.json({error: 'forbidden'}, {status: 403}),
+  });
+  await engine.load();
+  const id = engine.createCard({title: 'Conservar', columnId: board.columns[0].id});
+  await engine.flush();
+  assert.equal(engine.getSnapshot().loadError.status, 403);
+  assert.equal(storage.getItem(KANBAN_BOARD_KEY), null);
+  assert.equal(JSON.parse(storage.getItem(KANBAN_PENDING_KEY))[0].card.id, id);
+});
+
+test('una respuesta de guardado y un sondeo previos a revalidar no alteran la nueva sesión', async () => {
+  const {board} = localStarterState();
+  let unblockWrite, unblockPoll;
+  let loads = 0, writes = 0;
+  const engine = createKanbanEngine({
+    remote: true, storage: memoryStorage(), ...fakeTimers(),
+    fetchImpl: async (path, init) => {
+      if (path.includes('capabilities')) {
+        if (++loads === 2) return Response.json({}, {status: 403});
+        return Response.json({board, cards: []});
+      }
+      if (path.includes('since=')) {
+        await new Promise(resolve => { unblockPoll = resolve; });
+        return Response.json({board, cards: [{id: 'vieja', title: 'Ya no visible', rev: 9}]});
+      }
+      const card = JSON.parse(init.body);
+      if (++writes === 1) {
+        await new Promise(resolve => { unblockWrite = resolve; });
+        return Response.json({card: {...card, title: 'Confirmación antigua', rev: 9}});
+      }
+      return Response.json({card: {...card, title: 'Confirmación actual', rev: 10}});
+    },
+  });
+  await engine.load();
+  const id = engine.createCard({title: 'Trabajo pendiente', columnId: board.columns[0].id});
+  const writing = engine.flush();
+  const polling = engine.poll();
+  await engine.load(); // revocada
+  assert.equal(engine.getSnapshot().view.board, null);
+  await engine.load(); // revalidada mientras las peticiones antiguas siguen en vuelo
+  unblockWrite();
+  await writing;
+  unblockPoll();
+  await polling;
+  assert.equal(writes, 2);
+  assert.equal(engine.getSnapshot().server.cards[id].title, 'Confirmación actual');
+  assert.equal(engine.getSnapshot().server.cards.vieja, undefined);
+  assert.equal(engine.getSnapshot().pendingCount, 0);
+  assert.equal(engine.getSnapshot().status, 'saved');
+});
+
+test('una respuesta de escritura incompleta conserva la operación pendiente', async () => {
+  const {board} = localStarterState();
+  const storage = memoryStorage();
+  const engine = createKanbanEngine({
+    remote: true, storage, ...fakeTimers(),
+    fetchImpl: async path => path.includes('capabilities')
+      ? Response.json({board, cards: []})
+      : Response.json({}),
+  });
+  await engine.load();
+  const id = engine.createCard({title: 'Guardado sin confirmar', columnId: board.columns[0].id});
+  await engine.flush();
+  assert.equal(engine.getSnapshot().pendingCount, 1);
+  assert.equal(engine.getSnapshot().status, 'offline');
+  assert.equal(JSON.parse(storage.getItem(KANBAN_PENDING_KEY))[0].card.id, id);
+});
+
+test('una consulta incompleta conserva la vista y el siguiente sondeo correcto retira el error', async () => {
+  const {board} = localStarterState();
+  const replies = [{board, cards: [{id: 'c1', title: 'Acta', rev: 1}]}, {}, {unchanged: true, rev: 1}];
+  const engine = createKanbanEngine({
+    remote: true, storage: memoryStorage(), ...fakeTimers(),
+    fetchImpl: async () => Response.json(replies.shift()),
+  });
+  await engine.load();
+  await engine.poll();
+  assert.equal(engine.getSnapshot().loadError.status, 503);
+  assert.equal(engine.getSnapshot().view.cards.c1.title, 'Acta');
+  await engine.poll();
+  assert.equal(engine.getSnapshot().loadError, null);
+  assert.equal(engine.getSnapshot().status, 'idle');
 });
 
 test('modo local (sin Discord): todo se aplica y persiste sin red', () => {
@@ -221,6 +408,24 @@ test('modo local (sin Discord): todo se aplica y persiste sin red', () => {
   assert.equal(card.title, 'Local');
   assert.equal(card.subtasks.length, 1);
   assert.equal(card.pending, false);
+});
+
+test('el resumen solo confirma tareas cuando el tablero devuelve todos los acuerdos solicitados', async () => {
+  const {board} = localStarterState();
+  const cards = [{sourceRef: 'planner:s:a', title: 'Primero'}, {sourceRef: 'planner:s:b', title: 'Segundo'}];
+  let confirmed = false;
+  const engine = createKanbanEngine({
+    remote: true, storage: memoryStorage(), ...fakeTimers(),
+    fetchImpl: async path => path.includes('capabilities')
+      ? Response.json({board, cards: []})
+      : Response.json({created: [{...cards[0], id: 'uno', rev: 1}], existing: confirmed ? [{...cards[1], id: 'dos', rev: 1}] : []}),
+  });
+  await engine.load();
+  const batch = {sessionId: 's', columnId: board.columns[0].id, cards};
+  await assert.rejects(engine.createFromAgreements(batch), {status: 503});
+  confirmed = true;
+  const result = await engine.createFromAgreements(batch);
+  assert.deepEqual([result.created[0].sourceRef, result.existing[0].sourceRef], cards.map(card => card.sourceRef));
 });
 
 test('fusión de subtareas por id: suma lo nuevo, quita lo borrado y respeta las ediciones ajenas', () => {
