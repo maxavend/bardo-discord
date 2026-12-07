@@ -39,7 +39,7 @@ La identidad sigue siendo solo Discord: no hay cuentas propias.
 - Navegación solo dentro de `WEB_ORIGIN`; lo demás se abre en el navegador.
 - Micrófono (solo audio) únicamente para Bardo.
 - El IPC solo atiende al marco principal de una página de Bardo.
-- Los fusibles de Electron se cierran al empaquetar (`build/after-pack.cjs`).
+- La sección `electronFuses` de `electron-builder.yml` configura las protecciones del ejecutable durante el empaquetado, antes de la firma.
 
 ## Desarrollo
 

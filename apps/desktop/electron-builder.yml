@@ -14,7 +14,17 @@ files:
   - package.json
   - "!**/*.map"
 asar: true
-afterPack: build/after-pack.cjs
+# En macOS universal, electron-builder aplica estos fuses al binario combinado
+# antes de firmarlo. Así la firma ad hoc cubre ambas arquitecturas.
+electronFuses:
+  resetAdHocDarwinSignature: true
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
 protocols:
   - name: Bardo
     schemes:
