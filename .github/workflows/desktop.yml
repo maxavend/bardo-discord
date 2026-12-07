@@ -46,6 +46,10 @@ jobs:
           npm run check
           npm test
 
+      - name: Check native title bar in Electron
+        timeout-minutes: 2
+        run: node scripts/smoke-title-bar.cjs
+
       - name: Build installers
         shell: bash
         env:
@@ -60,7 +64,11 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: |
-          if [ "$RUNNER_OS" = "macOS" ] && [ -z "$CSC_LINK" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
+          if [ "$RUNNER_OS" = "macOS" ] && [ -z "$CSC_LINK" ]; then
+            # electron-builder interpreta una ruta vacía como el directorio actual.
+            unset CSC_LINK
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
           if [ -n "$APPLE_API_KEY_BASE64" ]; then
             echo "$APPLE_API_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/apple-api-key.p8"
             export APPLE_API_KEY="$RUNNER_TEMP/apple-api-key.p8"

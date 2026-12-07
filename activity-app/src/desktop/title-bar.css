@@ -1,0 +1,68 @@
+/* El preload del cliente instalado añade este atributo tras confirmar el marco
+   principal. Los controles de ventana siguen siendo los del sistema. */
+:root[data-bardo-titlebar]:not([data-bardo-fullscreen]) {
+  --bardo-titlebar-left: 16px;
+  --bardo-titlebar-right: 16px;
+  --bardo-topbar: 46px;
+}
+
+:root[data-bardo-titlebar="darwin"]:not([data-bardo-fullscreen]) {
+  --bardo-titlebar-left: max(84px, calc(env(titlebar-area-x, 0px) + 12px));
+}
+
+:root[data-bardo-titlebar="win32"]:not([data-bardo-fullscreen]) {
+  --bardo-titlebar-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 144px)) + 8px);
+}
+
+:root[data-bardo-titlebar]:not([data-bardo-fullscreen]) {
+  & .web-home {
+    --web-home-header-height: var(--bardo-topbar);
+    padding-inline: 0;
+  }
+  & .web-home-shell { width: 100%; }
+  & .web-home-content { width: min(1080px, calc(100% - 32px)); margin-inline: auto; }
+  & .web-home-header { padding-block: 0; }
+  & :is(.web-home-header, .doc-topbar, .sk-header) {
+    padding-left: var(--bardo-titlebar-left);
+    padding-right: var(--bardo-titlebar-right);
+    -webkit-app-region: drag;
+  }
+  & :is(.web-home-header, .doc-topbar) :is(a, button, input, select, [tabindex], [role="button"], [contenteditable="true"]) {
+    -webkit-app-region: no-drag;
+  }
+  & .has-hub-tabs { column-gap: 8px; }
+  /* El inicio de sesión, las páginas de recuperación y algunos fallbacks no
+     tienen navegación. Deja una zona libre para mover la ventana también ahí. */
+  & :is(.web-gate--center, .boot-screen, .app-root:not(:has(.doc-topbar, .sk-header))) {
+    padding-block-start: 46px;
+  }
+  & :is(.web-gate--center, .boot-screen, .app-root:not(:has(.doc-topbar, .sk-header)))::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    height: 46px;
+    -webkit-app-region: drag;
+  }
+  /* Las regiones de arrastre pertenecen al sistema, por encima del DOM. */
+  &:has(:is([role="dialog"], [role="alertdialog"], [role="menu"])) :is(.web-home-header, .doc-topbar, .sk-header),
+  &:has(:is([role="dialog"], [role="alertdialog"], [role="menu"])) :is(.boot-screen, .web-gate--center, .app-root)::before {
+    -webkit-app-region: no-drag;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1120px) {
+  :root[data-bardo-titlebar]:not([data-bardo-fullscreen]) .has-hub-tabs {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
+
+/* Con zoom alto los botones del sistema pueden ocupar casi media ventana.
+   La primera línea queda para arrastrar y la segunda para las acciones. */
+@media (max-width: 600px) {
+  :root[data-bardo-titlebar]:not([data-bardo-fullscreen]) {
+    --bardo-topbar: 92px;
+    & :is(.web-home-header, .doc-topbar, .sk-header) {
+      padding: 46px 16px 0;
+    }
+  }
+}
