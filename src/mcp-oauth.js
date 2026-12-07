@@ -247,8 +247,44 @@ button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radi
 button[value=allow]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}code{overflow-wrap:anywhere}`;
 
-function htmlPage(title, body, status = 200) {
-  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Bardo</title><style>${PAGE_STYLE}</style></head><body><main>${body}</main></body></html>`;
+// Solo para la ventana que abre la app instalada. La pantalla de clientes MCP
+// presenta permisos individuales y conserva su distribución de formulario.
+const DESKTOP_CONSENT_STYLE = `
+main {
+  max-width: 30rem;
+  min-width: 0;
+  padding: clamp(20px, 5vw, 36px);
+  border-radius: 22px;
+  box-shadow: 0 12px 36px rgb(0 0 0 / .08);
+}
+.device { display: block; width: 48px; height: 48px; margin-bottom: 20px; color: var(--accent); }
+h1 { font-size: clamp(1.5rem, 4vw, 1.875rem); line-height: 1.14; letter-spacing: -.035em; text-wrap: balance; }
+.intro { margin: 10px 0 24px; color: var(--muted); }
+.account {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 4px 12px; padding: 12px 14px; border-radius: 12px; background: var(--bg);
+}
+.identity { min-width: 0; display: grid; }
+.identity small { color: var(--muted); }
+.identity strong { overflow-wrap: anywhere; }
+.switch { border: 0; padding: 4px; color: var(--accent); font-size: .875rem; }
+.switch:hover { text-decoration: underline; text-underline-offset: 3px; }
+.notice { margin: 20px 0 12px; }
+.actions { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+.foot { border-top: 1px solid var(--border); margin: 24px 0 0; padding-top: 16px; font-size: .8125rem; }
+@media (prefers-reduced-motion: no-preference) {
+  button { transition: background-color 140ms ease-out, transform 120ms ease-out; }
+  button:active { transform: translateY(1px); }
+}
+@media (hover: hover) {
+  button[value=deny]:hover { background: var(--bg); }
+  button[value=allow]:hover { background: color-mix(in oklab, var(--accent) 90%, var(--text)); }
+}
+@media (max-width: 22rem) { .actions { grid-template-columns: 1fr 1fr; } .actions button { padding-inline: 6px; } }
+`;
+
+function htmlPage(title, body, status = 200, extraStyle = '') {
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Bardo</title><style>${PAGE_STYLE}${extraStyle}</style></head><body><main>${body}</main></body></html>`;
   return new Response(html, {
     status,
     headers: {
@@ -320,18 +356,28 @@ function consentPage(client, session, consentId, scopes, redirectUri) {
 // confirma con un clic, porque otra app del equipo podría iniciar este flujo.
 function firstPartyConsentPage(client, session, consentId) {
   return htmlPage('Iniciar sesión', `
+    <svg class="device" aria-hidden="true" focusable="false" viewBox="0 0 48 48" fill="none">
+      <rect width="48" height="48" rx="13" fill="currentColor" opacity=".12"/>
+      <g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="10" y="12" width="28" height="20" rx="3.5"/>
+        <path d="M10 18h28M18 18v14M24 32v5m-6 0h12"/>
+      </g>
+    </svg>
     <h1>Continuar en ${escapeHtml(client.clientName)}</h1>
-    <p>Entrarás como <strong>${escapeHtml(session.username || 'tu usuario de Discord')}</strong>. Verás lo mismo que en Discord: solo los canales a los que tienes acceso.</p>
-    <p class="muted">Si no abriste Bardo en este equipo hace un momento, cancela.</p>
+    <p class="intro">Usa tu cuenta de Discord para abrir en la app los canales a los que tienes acceso.</p>
     <form method="post" action="${AUTHORIZE_PATH}">
       <input type="hidden" name="consent" value="${escapeHtml(consentId)}">
+      <div class="account">
+        <div class="identity"><small>Cuenta de Discord</small><strong><bdi>${escapeHtml(session.username || 'Usuario de Discord')}</bdi></strong></div>
+        <button class="switch" type="submit" name="decision" value="switch">Usar otra cuenta</button>
+      </div>
+      <p class="muted notice">Si no abriste la app en este equipo, elige Cancelar.</p>
       <div class="actions">
-        <button type="submit" name="decision" value="switch">Usar otra cuenta</button>
         <button type="submit" name="decision" value="deny">Cancelar</button>
         <button type="submit" name="decision" value="allow">Continuar</button>
       </div>
     </form>
-    <p class="muted">Puedes cerrar la sesión de este equipo desde la app o desde Conexiones en tu menú de usuario.</p>`);
+    <p class="muted foot">Puedes cerrar esta sesión desde la app o desde Conexiones de IA en tu perfil de Bardo.</p>`, 200, DESKTOP_CONSENT_STYLE);
 }
 
 function authorizePath(consent) {
