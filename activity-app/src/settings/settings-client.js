@@ -144,7 +144,7 @@ export function rememberLastModule(hash) {
 export function lastModuleHash() {
   try {
     const hash = localStorage.getItem(scopedDocsKey(LAST_MODULE_KEY));
-    return ['#docs', '#planner', '#kanban'].includes(hash) ? hash : null;
+    return ['#docs', '#planner', '#kanban', '#voice'].includes(hash) ? hash : null;
   } catch {
     return null;
   }

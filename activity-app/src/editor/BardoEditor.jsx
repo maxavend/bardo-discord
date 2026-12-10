@@ -9,7 +9,7 @@ import {
 import { Plate, PlateContainer } from 'platejs/react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { ChevronLeft } from '@gravity-ui/icons';
+import { Check, Clock, ChevronLeft } from 'lucide-react';
 import { toast } from '@/lib/toast';
 
 import { createBardoEditor } from './bardo-editor-kit.js';
@@ -21,6 +21,8 @@ import { BardoBlockDragHandle } from './BardoBlockDragHandle.jsx';
 import { DOCS_KEYS, scopedDocsKey } from '../docs-storage.js';
 import { flattenPastedTitle, htmlToPlainText } from '../docs-text.js';
 import { copyTextToClipboard } from '../docs-clipboard.js';
+import {isVoiceNoteId, voiceNoteIdFromClipboard, voiceNoteName, voiceNoteNode} from '../voice/document-voice-reference.js';
+import {currentVoiceStorage} from '../voice/DocumentVoicePlayer.jsx';
 
 const AUTOSAVE_DELAY_MS = 1500;
 // Copia local de seguridad mientras se escribe: no depende de que el navegador
@@ -118,6 +120,7 @@ export function BardoEditor({
   onAutosave,
   onJournal,
   onOpenLink,
+  voiceNotes,
   themeModeMenu: ThemeModeMenu,
 }) {
   const initialDraft = useMemo(() => {
@@ -420,6 +423,77 @@ export function BardoEditor({
     });
   }, [editor, markDirty, onOpenLink]);
 
+  const insertVoiceNote = useCallback((note, position) => {
+    // A recording can finish after the user has switched to another document.
+    if (readOnly || !shellRef.current?.isConnected || !isVoiceNoteId(note?.id)) return;
+    const node = voiceNoteNode(note.id, note.name);
+    if (position) editor.tf.select(position);
+    const cursor = editor.selection?.focus;
+    const currentIndex = cursor?.path[0];
+    const current = editor.children[currentIndex];
+    let index = current ? currentIndex + 1 : editor.children.length;
+    editor.tf.withoutNormalizing(() => {
+      // Split ordinary paragraphs at the caret. In a table, list or other
+      // structured block, attach below it so its contents remain intact.
+      if (current?.type === 'p' && !current.listStyleType && editor.api.isCollapsed()) {
+        if (editor.api.isStart(cursor, [currentIndex])) index = currentIndex;
+        else if (!editor.api.isEnd(cursor, [currentIndex])) {
+          editor.tf.splitNodes({at: cursor, match: node => node === current});
+        }
+      }
+      const next = editor.children[index];
+      editor.tf.insertNodes(node, {at: [index]});
+      if (!next || editor.api.isVoid(next)) {
+        editor.tf.insertNodes({type: 'p', children: [{text: ''}]}, {at: [index + 1]});
+      }
+      editor.tf.select(editor.api.start([index + 1]));
+    });
+    editor.tf.focus();
+    markDirty();
+  }, [editor, markDirty, readOnly]);
+
+  // Track the command position even while the author writes during a recording.
+  const insertionPoints = useRef({});
+  useEffect(() => {
+    const points = insertionPoints.current;
+    return () => Object.values(points).forEach(point => point?.unref());
+  }, [editor]);
+  function openVoiceCommand(action) {
+    editor.tf.focus();
+    const cursor = editor.selection?.focus || editor.api.end([]);
+    const point = editor.api.pointRef(cursor, {affinity: 'backward'});
+    const started = voiceNotes[action](note => {
+      const position = point.unref();
+      delete insertionPoints.current[action];
+      insertVoiceNote(note, position);
+    });
+    if (started === false) {
+      point.unref();
+      return;
+    }
+    insertionPoints.current[action]?.unref();
+    insertionPoints.current[action] = point;
+  }
+  const voiceActions = {
+    pick: voiceNotes?.pick && (() => openVoiceCommand('pick')),
+    record: voiceNotes?.record && (() => openVoiceCommand('record')),
+  };
+
+  const onBodyPaste = event => {
+    if (readOnly || !voiceNotes?.pick) return;
+    const id = voiceNoteIdFromClipboard(event.clipboardData?.getData('text/plain'));
+    if (!id) return;
+    event.preventDefault();
+    insertVoiceNote({id});
+    void currentVoiceStorage()?.getPersonalMetadata(id).then(meta => {
+      if (!meta || !shellRef.current?.isConnected) return;
+      editor.tf.setNodes({noteName: voiceNoteName(meta.name)}, {
+        at: [], match: node => node.type === 'voice_note' && node.noteId === id && node.noteName === 'Nota de voz',
+      });
+    }).catch(() => {});
+    return true;
+  };
+
   return (
     <section className={`doc-route route-active editing-route ${isExiting ? 'editor-transition-is-exiting' : ''}`}>
       <header className="doc-topbar app-host-header">
@@ -438,19 +512,19 @@ export function BardoEditor({
             <ChevronLeft width={16} height={16} aria-hidden="true" />
             <span className="header-label">{personal ? 'Personal' : 'Documentos'}</span>
           </Button>
-          <Badge
-            key={saveState}
-            variant="secondary"
+
+        </div>
+        <div className="topbar-right flex items-center gap-2">
+          <span
             className="save-state text-xs"
             data-dirty={isDirty ? 'true' : 'false'}
             data-sync-state={localSaveFailed ? 'error' : isDirty ? 'dirty' : syncState?.state || 'saved'}
             title={saveStateTitle}
             aria-live="polite"
           >
-            <span key={saveState} className="save-state-label">{saveState}</span>
-          </Badge>
-        </div>
-        <div className="topbar-right flex items-center gap-2">
+            {!readOnly && !localSaveFailed && (saveState === 'Guardando…' ? <Clock width={14} height={14} aria-hidden="true" /> : saveState === 'Guardado' ? <Check width={14} height={14} aria-hidden="true" /> : null)}
+            <span className="save-state-label">{saveState}</span>
+          </span>
           {/* Un solo botón: el contenido ya se guarda solo; "Listo" vuelve al lector.
               El tema va último, igual que en el resto de las barras. */}
           <Button variant="default" size="sm" onClick={finish} className="save-action-button">
@@ -538,6 +612,7 @@ export function BardoEditor({
               <div className="editor-toolbar-sticky">
                 <BardoToolbar
                   toolbarContainerRef={toolbarContainerRef}
+                  voiceActions={voiceActions}
                   onOpenLink={handleOpenLinkModal}
                   onCopyAll={handleCopyAll}
                   onRemoveFormat={handleRemoveFormat}
@@ -545,9 +620,9 @@ export function BardoEditor({
               </div>
             )}
 
-            <BardoEditorSurface ref={bodyRef} readOnly={readOnly} />
+            <BardoEditorSurface ref={bodyRef} readOnly={readOnly} onPaste={onBodyPaste} />
 
-            {!readOnly && <BardoSlashMenu />}
+            {!readOnly && <BardoSlashMenu voiceActions={voiceActions} />}
           </article>
         </PlateContainer>
       </Plate>

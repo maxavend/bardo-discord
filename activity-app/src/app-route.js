@@ -7,6 +7,7 @@ export function parseRoute(hash = location.hash) {
     const tab = raw.replace(/^planner-?/, '') || 'home';
     return {type: 'planner', tab: tab === 'planner' ? 'home' : tab, key: raw};
   }
+  if (raw === 'voice') return {type: 'voice', key: 'voice'};
   if (raw === 'kanban') return {type: 'kanban', cardId: null, key: 'kanban'};
   if (raw.startsWith('kanban-card:')) return {type: 'kanban', cardId: raw.slice('kanban-card:'.length) || null, key: raw};
   if (raw === 'docs' || raw === 'library') return {type: 'library', space: 'channel', key: 'library'};

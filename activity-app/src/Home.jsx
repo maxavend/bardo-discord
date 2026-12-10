@@ -1,7 +1,7 @@
 import {memo, useEffect, useState} from 'react';
 import {LoadingSkeleton} from './loading/LoadingSkeleton.jsx';
 import {Button, buttonVariants} from '@/components/ui/button';
-import {BookOpen, Calendar, ChevronRight, FileText, LayoutColumns3, Lock, Pencil, Persons, Plus} from '@gravity-ui/icons';
+import {BookOpen, Calendar, ChevronRight, FileText, Columns3 as LayoutColumns3, Lock, Pencil, UsersRound as Persons, Plus} from 'lucide-react';
 import {loadPlannerEvents, loadPlannerState, loadLiveSessionState, isDefaultEmptySession, isDemoPlannerState, shouldLoadDemoFixture} from './planner/planner-store.js';
 import {currentUserId, reloadKanban, useKanbanPolling, useKanbanSnapshot} from './kanban/kanban-runtime.js';
 import {doneColumnId, todayIso} from './kanban/kanban-store.js';

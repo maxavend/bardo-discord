@@ -1,6 +1,6 @@
 // Configurar un cliente MCP y gestionar las autorizaciones de esta cuenta.
 import {useEffect, useId, useMemo, useRef, useState} from 'react';
-import {ArrowRotateRight, ChevronDown, Copy} from '@gravity-ui/icons';
+import {RotateCw as ArrowRotateRight, ChevronDown, Copy} from 'lucide-react';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {Button} from '@/components/ui/button';
 import {Textarea} from '@/components/ui/textarea';

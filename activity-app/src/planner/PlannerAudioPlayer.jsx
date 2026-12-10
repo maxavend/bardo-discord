@@ -20,16 +20,19 @@ import {
   Play,
   Pause,
   MoreVertical,
+  FileAudio,
   Pencil,
   Info,
   Download,
 } from 'lucide-react';
 import { DeleteIcon as TrashIcon } from '@/components/ui/animated-icons';
-import { downloadPointAudio } from './audio-exporter.js';
+import {createRecordingStorage} from './recording-storage.js';
+import { downloadPointAudio, getRecordingBlob } from './audio-exporter.js';
 import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import { formatMsToClock } from './session-assistant-engine.js';
 
-export function PlannerAudioPlayer({ recording, onRename, onDelete }) {
+export function PlannerAudioPlayer({ recording, onRename, onDelete, stacked = false }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const [showTechModal, setShowTechModal] = useState(false);
@@ -37,6 +40,27 @@ export function PlannerAudioPlayer({ recording, onRename, onDelete }) {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [renameValue, setRenameValue] = useState(recording?.name || '');
   const audioRef = useRef(null);
+  const [copying, setCopying] = useState(false);
+  const accountId = window.__BARDO_USER__?.id || (import.meta.env.DEV && !window.__BARDO_PRODUCTION__ && 'local');
+
+  async function saveToLibrary() {
+    if (!accountId || copying) return;
+    setCopying(true);
+    try {
+      const storage = createRecordingStorage(globalThis.indexedDB, `personal:${accountId}`);
+      const id = `meeting-${recording.id}`;
+      if (!await storage.getPersonalMetadata(id)) {
+        const blob = await getRecordingBlob(recording);
+        await storage.savePersonal({...recording, id, name: recording.name || recording.pointTitle || 'Audio de reunión',
+          createdAt: recording.createdAt || Date.now(), mimeType: blob.type || recording.mimeType, blob});
+      }
+      toast('Disponible en Notas de voz.');
+    } catch {
+      toast('No pudimos copiar esta grabación a tus notas de voz.');
+    } finally {
+      setCopying(false);
+    }
+  }
 
   const durationMs = recording?.durationMs || 0;
   const currentFormatted = formatMsToClock(currentTimeMs);
@@ -94,10 +118,10 @@ export function PlannerAudioPlayer({ recording, onRename, onDelete }) {
         />
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className={cn('flex flex-col justify-between gap-3', !stacked && 'sm:flex-row sm:items-center')}>
         <div className="flex flex-col min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-semibold text-foreground truncate">
+            <span className={cn('text-xs font-semibold text-foreground', stacked ? 'wrap-anywhere' : 'truncate')}>
               {recording?.name || recording?.pointTitle || recording?.blockTitle || 'Grabación'}
             </span>
             {recording?.pointTitle && recording?.name !== recording.pointTitle && (
@@ -106,7 +130,7 @@ export function PlannerAudioPlayer({ recording, onRename, onDelete }) {
           </div>
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5 flex-wrap">
             <span>{totalFormatted}</span>
-            <span>·</span>
+            {!stacked && <span>·</span>}
             <span>{recording?.sourcesLabel || 'Micrófono'}</span>
             {segmentsCount > 1 && <><span>·</span><span>{segmentsCount} segmentos</span></>}
             {isPending && <><span>·</span><span>Recuperando audio…</span></>}
@@ -114,7 +138,7 @@ export function PlannerAudioPlayer({ recording, onRename, onDelete }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-auto">
+        <div className={cn('flex items-center gap-2.5 shrink-0 w-full', !stacked && 'sm:w-auto')}>
           <Button
             variant="secondary"
             size="icon-sm"
@@ -126,7 +150,7 @@ export function PlannerAudioPlayer({ recording, onRename, onDelete }) {
             {isPlaying ? <Pause className="size-3.5" /> : <Play className="size-3.5 ml-0.5" />}
           </Button>
 
-          <div className="flex items-center gap-2 flex-1 sm:w-48">
+          <div className={cn('flex min-w-0 items-center gap-2 flex-1', !stacked && 'sm:w-48')}>
             <input
               type="range"
               min="0"
@@ -161,6 +185,9 @@ export function PlannerAudioPlayer({ recording, onRename, onDelete }) {
                   <Download className="size-4" />
                   <span>Descargar audio</span>
                 </DropdownMenuItem>
+                {accountId && <DropdownMenuItem disabled={!canPlay || copying} onClick={() => void saveToLibrary()}>
+                  <FileAudio className="size-4" /><span>Guardar en Notas de voz</span>
+                </DropdownMenuItem>}
                 {onRename && (
                   <DropdownMenuItem onClick={() => setShowRenameModal(true)}>
                     <Pencil className="size-4 text-muted-foreground" />

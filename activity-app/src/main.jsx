@@ -49,7 +49,7 @@ function requestedBootVariant() {
   if (web && !embedded && !(params.get('guild') && params.get('channel')) && !window.__BARDO_CHANNEL_ID__) return 'gate';
 
   const type = requestedRouteType(launchCustomId(window.__BARDO_DISCORD_SDK__));
-  return {library: 'list', doc: 'reader', edit: 'reader', new: 'reader', planner: 'agenda', kanban: 'board'}[type] || 'home';
+  return {voice: 'list', library: 'list', doc: 'reader', edit: 'reader', new: 'reader', planner: 'agenda', kanban: 'board'}[type] || 'home';
 }
 
 function ActivityBootShell({stage, variant = requestedBootVariant()}) {

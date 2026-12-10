@@ -13,6 +13,8 @@
  * `markdownToHtml` es puro (sin DOM). `htmlToMarkdown` usa `DOMParser`.
  */
 
+import {isVoiceNoteId, parseVoiceNoteMarkdown, voiceNoteName, voiceNoteToMarkdown} from '../voice/document-voice-reference.js';
+
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 
@@ -23,6 +25,13 @@ export function escapeHtml(value = '') {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#039;');
+}
+
+export function voiceNoteToHtml(id, name) {
+  const label = escapeHtml(voiceNoteName(name));
+  return isVoiceNoteId(id)
+    ? `<bardo-voice-note data-note-id="${id}">${label}</bardo-voice-note>`
+    : `<p>${label}</p>`;
 }
 
 function decodeBasicEntities(value = '') {
@@ -258,6 +267,7 @@ function isBlockStart(lines, index) {
     || HR_RE.test(trimmed)
     || LIST_ITEM_RE.test(line)
     || DETAILS_OPEN_RE.test(line)
+    || Boolean(parseVoiceNoteMarkdown(trimmed))
     || (hasUnescapedPipe(line) && isTableSeparator(lines[index + 1] || ''));
 }
 
@@ -371,6 +381,13 @@ function parseBlocks(lines, blockDepth = 0) {
     const line = lines[index];
     const trimmed = line.trim();
     if (!trimmed) { index += 1; continue; }
+
+    const voice = parseVoiceNoteMarkdown(trimmed);
+    if (voice) {
+      html.push(voiceNoteToHtml(voice.id, voice.name));
+      index += 1;
+      continue;
+    }
 
     const fence = line.match(FENCE_RE);
     if (fence) {
@@ -506,7 +523,7 @@ export function markdownToHtml(markdown, title) {
 const BLOCK_TAGS = new Set([
   'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'UL', 'OL', 'LI',
   'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'HR', 'DIV', 'DETAILS',
-  'SUMMARY', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'FIGURE',
+  'SUMMARY', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'FIGURE', 'BARDO-VOICE-NOTE',
 ]);
 
 function isBlockElement(node) {
@@ -688,6 +705,11 @@ function blocksToMarkdown(nodes) {
     flushInline();
 
     switch (el.tagName) {
+      case 'BARDO-VOICE-NOTE': {
+        const id = el.getAttribute('data-note-id');
+        blocks.push(isVoiceNoteId(id) ? voiceNoteToMarkdown(id, el.textContent) : escapeInlineText(voiceNoteName(el.textContent)));
+        break;
+      }
       case 'H1': case 'H2': case 'H3': case 'H4': case 'H5': case 'H6': {
         const level = Math.min(3, Number(el.tagName.slice(1)));
         const text = inlineMarkdown(Array.from(el.childNodes), '<br>').trim();

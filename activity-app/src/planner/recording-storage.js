@@ -2,6 +2,8 @@ import {getDocsStorageScope} from '../docs-storage.js';
 
 const DB_NAME = 'bardo-planner-recordings-v1';
 const DB_VERSION = 2;
+const PERSONAL_DB_VERSION = 3;
+const PERSONAL_STORE = 'personal-notes';
 const STORE_NAME = 'audio';
 // Incremental capture: every MediaRecorder timeslice is written as it arrives so
 // closing the Activity mid-recording keeps everything up to the last second.
@@ -17,7 +19,7 @@ export class RecordingStorageError extends Error {
   }
 }
 
-function openDatabase(indexedDBImpl) {
+function openDatabase(indexedDBImpl, scope) {
   if (!indexedDBImpl) {
     return Promise.reject(new RecordingStorageError('Este navegador no permite guardar audio en el dispositivo.'));
   }
@@ -27,8 +29,7 @@ function openDatabase(indexedDBImpl) {
     try {
       // Keep legacy audio intact in its original database. It has no verified
       // owner, so another account must never auto-recover it by meeting id.
-      const scope = getDocsStorageScope();
-      request = indexedDBImpl.open(scope ? `${DB_NAME}@${scope}` : DB_NAME, DB_VERSION);
+      request = indexedDBImpl.open(scope ? `${DB_NAME}@${scope}` : DB_NAME, scope?.startsWith('personal:') ? PERSONAL_DB_VERSION : DB_VERSION);
     } catch (error) {
       reject(new RecordingStorageError('No se pudo abrir el espacio de audio de este dispositivo.', error));
       return;
@@ -38,6 +39,16 @@ function openDatabase(indexedDBImpl) {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, {keyPath: 'id'});
+      }
+      if (scope?.startsWith('personal:') && !db.objectStoreNames.contains(PERSONAL_STORE)) {
+        const metadata = db.createObjectStore(PERSONAL_STORE, {keyPath: 'id'});
+        const cursor = request.transaction.objectStore(STORE_NAME).openCursor();
+        cursor.onsuccess = () => {
+          const row = cursor.result;
+          if (!row) return;
+          if (row.value.metadata) metadata.put(row.value.metadata);
+          row.continue();
+        };
       }
       if (!db.objectStoreNames.contains(CHUNKS_STORE)) {
         db.createObjectStore(CHUNKS_STORE, {keyPath: 'key'});
@@ -51,22 +62,26 @@ function openDatabase(indexedDBImpl) {
   });
 }
 
-function runTransaction(indexedDBImpl, mode, operation, storeNames = STORE_NAME) {
-  return openDatabase(indexedDBImpl).then((db) => new Promise((resolve, reject) => {
+function runTransaction(indexedDBImpl, scope, mode, operation, storeNames = STORE_NAME) {
+  return openDatabase(indexedDBImpl, scope).then((db) => new Promise((resolve, reject) => {
     let transaction;
+    let value;
     try {
       transaction = db.transaction(storeNames, mode);
       const store = Array.isArray(storeNames)
         ? Object.fromEntries(storeNames.map((name) => [name, transaction.objectStore(name)]))
         : transaction.objectStore(storeNames);
-      operation(store, resolve, reject);
+      operation(store, result => { value = result; }, reject);
     } catch (error) {
       db.close();
       reject(new RecordingStorageError('Falló una operación del almacenamiento de audio.', error));
       return;
     }
 
-    transaction.oncomplete = () => db.close();
+    transaction.oncomplete = () => {
+      db.close();
+      resolve(value);
+    };
     transaction.onerror = () => {
       db.close();
       reject(new RecordingStorageError('Falló una transacción del almacenamiento de audio.', transaction.error));
@@ -78,11 +93,15 @@ function runTransaction(indexedDBImpl, mode, operation, storeNames = STORE_NAME)
   }));
 }
 
-export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB) {
+export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB, storageScope) {
+  const transact = (mode, operation, stores) => runTransaction(
+    indexedDBImpl, storageScope ?? getDocsStorageScope(), mode, operation, stores,
+  );
+  const personalStores = [...ALL_STORES, PERSONAL_STORE];
   return {
     async save(recordingId, blob) {
       if (!recordingId || !blob) throw new RecordingStorageError('Recording id y Blob son obligatorios.');
-      return runTransaction(indexedDBImpl, 'readwrite', (store, resolve, reject) => {
+      return transact('readwrite', (store, resolve, reject) => {
         const request = store.put({id: recordingId, blob, savedAt: Date.now()});
         request.onsuccess = () => resolve(recordingId);
         request.onerror = () => reject(new RecordingStorageError('No se pudo guardar el audio.', request.error));
@@ -91,7 +110,7 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB) {
 
     async get(recordingId) {
       if (!recordingId) return null;
-      return runTransaction(indexedDBImpl, 'readonly', (store, resolve, reject) => {
+      return transact('readonly', (store, resolve, reject) => {
         const request = store.get(recordingId);
         request.onsuccess = () => resolve(request.result?.blob || null);
         request.onerror = () => reject(new RecordingStorageError('No se pudo recuperar el audio.', request.error));
@@ -100,18 +119,19 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB) {
 
     async delete(recordingId) {
       if (!recordingId) return;
-      return runTransaction(indexedDBImpl, 'readwrite', (stores, resolve, reject) => {
+      return transact('readwrite', (stores, resolve, reject) => {
         const request = stores[STORE_NAME].delete(recordingId);
+        stores[PERSONAL_STORE]?.delete(recordingId);
         stores[CHUNKS_STORE].delete(chunkRange(recordingId));
         stores[IN_PROGRESS_STORE].delete(recordingId);
         request.onsuccess = () => resolve();
         request.onerror = () => reject(new RecordingStorageError('No se pudo eliminar el audio.', request.error));
-      }, ALL_STORES);
+      }, storageScope?.startsWith('personal:') ? personalStores : ALL_STORES);
     },
 
     async beginInProgress(meta) {
       if (!meta?.id) return;
-      return runTransaction(indexedDBImpl, 'readwrite', (store, resolve, reject) => {
+      return transact('readwrite', (store, resolve, reject) => {
         const request = store.put({...meta, savedAt: Date.now()});
         request.onsuccess = () => resolve();
         request.onerror = () => reject(new RecordingStorageError('No se pudo registrar la grabación en curso.', request.error));
@@ -120,7 +140,7 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB) {
 
     async appendChunk(recordingId, seq, blob) {
       if (!recordingId || !blob) return;
-      return runTransaction(indexedDBImpl, 'readwrite', (store, resolve, reject) => {
+      return transact('readwrite', (store, resolve, reject) => {
         const request = store.put({key: chunkKey(recordingId, seq), recordingId, seq, blob});
         request.onsuccess = () => resolve();
         request.onerror = () => reject(new RecordingStorageError('No se pudo guardar un fragmento de audio.', request.error));
@@ -129,7 +149,7 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB) {
 
     async getChunks(recordingId) {
       if (!recordingId) return [];
-      return runTransaction(indexedDBImpl, 'readonly', (store, resolve, reject) => {
+      return transact('readonly', (store, resolve, reject) => {
         const request = store.getAll(chunkRange(recordingId));
         request.onsuccess = () => resolve((request.result || []).sort((a, b) => a.seq - b.seq).map((row) => row.blob));
         request.onerror = () => reject(new RecordingStorageError('No se pudieron leer los fragmentos de audio.', request.error));
@@ -137,7 +157,7 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB) {
     },
 
     async listInProgress() {
-      return runTransaction(indexedDBImpl, 'readonly', (store, resolve, reject) => {
+      return transact('readonly', (store, resolve, reject) => {
         const request = store.getAll();
         request.onsuccess = () => resolve(request.result || []);
         request.onerror = () => reject(new RecordingStorageError('No se pudieron listar las grabaciones en curso.', request.error));
@@ -146,12 +166,53 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB) {
 
     async clearInProgress(recordingId) {
       if (!recordingId) return;
-      return runTransaction(indexedDBImpl, 'readwrite', (stores, resolve) => {
+      return transact('readwrite', (stores, resolve) => {
         stores[CHUNKS_STORE].delete(chunkRange(recordingId));
         const request = stores[IN_PROGRESS_STORE].delete(recordingId);
         request.onsuccess = () => resolve();
         request.onerror = () => resolve();
       }, [CHUNKS_STORE, IN_PROGRESS_STORE]);
+    },
+
+    // Personal recordings have no meeting document to store their metadata.
+    // Write both parts and remove the recovery chunks in one transaction.
+    async savePersonal({id, blob, name, durationMs, sourcesLabel, createdAt, mimeType, recovered = false, excerptOf = null, cutPoints}) {
+      return transact('readwrite', (stores) => {
+        const metadata = {id, name, durationMs, sourcesLabel, createdAt, mimeType, recovered, excerptOf, fileSize: blob.size, ...(cutPoints?.length ? {cutPoints} : {})};
+        stores[PERSONAL_STORE].put(metadata);
+        stores[STORE_NAME].put({id, blob});
+        stores[CHUNKS_STORE].delete(chunkRange(id));
+        stores[IN_PROGRESS_STORE].delete(id);
+      }, personalStores);
+    },
+
+    async getPersonalMetadata(id) {
+      return transact('readonly', (store, resolve) => {
+        const request = store.get(id);
+        request.onsuccess = () => resolve(request.result || null);
+      }, PERSONAL_STORE);
+    },
+
+    async listPersonal() {
+      return transact('readonly', (store, resolve) => {
+        const request = store.getAll();
+        request.onsuccess = () => resolve(request.result);
+      }, PERSONAL_STORE);
+    },
+
+    async renamePersonal(id, name) {
+      return transact('readwrite', (store, resolve) => {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          const row = request.result;
+          if (row) {
+            store.put({...row, name});
+            resolve(true);
+          } else {
+            resolve(false);
+          }
+        };
+      }, PERSONAL_STORE);
     },
   };
 }
@@ -169,10 +230,19 @@ function chunkRange(recordingId) {
  * to IndexedDB. Failures are reported but never interrupt the capture.
  */
 export function createChunkSink(storage = recordingStorage, onError = () => {}) {
-  const safe = (promise) => Promise.resolve(promise).catch((error) => onError(error));
+  const pending = new Map();
+  function enqueue(id, write) {
+    const operation = (pending.get(id) || Promise.resolve()).then(write).catch(onError);
+    pending.set(id, operation);
+    void operation.finally(() => {
+      if (pending.get(id) === operation) pending.delete(id);
+    }).catch(() => {});
+    return operation;
+  }
   return {
-    begin: (meta) => safe(storage.beginInProgress?.(meta)),
-    append: (recordingId, seq, blob) => safe(storage.appendChunk?.(recordingId, seq, blob)),
+    begin: (meta) => enqueue(meta.id, () => storage.beginInProgress?.(meta)),
+    append: (id, seq, blob) => enqueue(id, () => storage.appendChunk?.(id, seq, blob)),
+    flush: id => pending.get(id),
   };
 }
 
@@ -251,6 +321,17 @@ export async function recoverInProgressRecordings(sessionId, storage = recording
 }
 
 export const recordingStorage = createRecordingStorage();
+
+/** Coordinates recording and recovery between tabs in the same storage scope. */
+export function claimRecordingLock(scope) {
+  if (!globalThis.navigator?.locks) return Promise.resolve(() => {});
+  return new Promise((resolve, reject) => {
+    navigator.locks.request(`bardo:audio:${scope}`, {ifAvailable: true}, lock => {
+      if (!lock) return resolve(null);
+      return new Promise(release => resolve(release));
+    }).catch(reject);
+  });
+}
 
 /**
  * Persists a transient Recording entity returned by RecordingController and

@@ -1,8 +1,8 @@
 // Pantallas previas a un canal en la web: entrar con Discord y elegir dónde
 // trabajar. Usan el mismo lenguaje visual que el arranque de Bardo.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {ArrowLeft, ArrowUpRight, ArrowRotateRight, ChevronRight, Magnifier, Plus, Server} from '@gravity-ui/icons';
-import {Button} from '@/components/ui/button';
+import {ArrowLeft, ArrowUpRight, RotateCw as ArrowRotateRight, ChevronRight, Search as Magnifier, Plus, Server} from 'lucide-react';
+import {Button, buttonVariants} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {UserMenu} from '../UserMenu.jsx';
 import {Empty, EmptyHeader, EmptyDescription, EmptyMedia, EmptyContent} from '@/components/ui/empty';
@@ -13,6 +13,8 @@ import {DiscordMark} from './DiscordMark.jsx';
 import {DesktopWelcome} from '../desktop/DesktopWelcome.jsx';
 import {ChannelRow, ServerChannels} from './ServerChannels.jsx';
 import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
+import {usePersonalRecorder} from '../planner/use-personal-recorder.jsx';
+import {Toaster} from '@/components/ui/toaster';
 
 const INSTALL_URL = 'https://discord.com/oauth2/authorize?client_id=1539704001535156254';
 const selectedServer = () => new URLSearchParams(window.location.search).get('server');
@@ -77,6 +79,17 @@ function Search({query, setQuery, server}) {
 }
 
 function ChannelPicker({user, message}) {
+  const [voiceOpen, setVoiceOpen] = useState(() => location.hash === '#voice');
+  const recorder = usePersonalRecorder(user.id, voiceOpen);
+  useEffect(() => {
+    const update = () => setVoiceOpen(location.hash === '#voice');
+    window.addEventListener('hashchange', update);
+    window.addEventListener('popstate', update);
+    return () => {
+      window.removeEventListener('hashchange', update);
+      window.removeEventListener('popstate', update);
+    };
+  }, []);
   const [state, setState] = useState({status: 'loading', guilds: [], truncated: false, partial: false});
   const [query, setQuery] = useState('');
   const [serverId, setServerId] = useState(selectedServer);
@@ -171,12 +184,12 @@ function ChannelPicker({user, message}) {
     <main className="web-gate web-home">
       <div className="web-home-shell">
         <header className="web-home-header">
-          {serverId ? <nav aria-label="Ubicación"><a href="/" onClick={event => navigate(event, null)} className="web-home-back"><ArrowLeft width={16} height={16} aria-hidden="true" />Mis servidores</a></nav> : <a href="/" onClick={event => navigate(event, null)} className="web-home-brand" aria-label="Bardo, inicio de tu cuenta">
+          {voiceOpen ? <nav aria-label="Ubicación"><a className="web-home-back" href="#home"><ArrowLeft width={16} height={16} aria-hidden="true" />Mis servidores</a></nav> : serverId ? <nav aria-label="Ubicación"><a href="/" onClick={event => navigate(event, null)} className="web-home-back"><ArrowLeft width={16} height={16} aria-hidden="true" />Mis servidores</a></nav> : <a href="/" onClick={event => navigate(event, null)} className="web-home-brand" aria-label="Bardo, inicio de tu cuenta">
             <span className="workspace-mark" aria-hidden="true" /><span>Bardo</span><span className="web-home-beta">Beta</span>
           </a>}
-          <div className="web-home-account"><span>{user.global_name || user.username || 'Tu cuenta'}</span><UserMenu /></div>
+          <div className="web-home-account"><span>{user.global_name || user.username || 'Tu cuenta'}</span>{recorder.trigger}<UserMenu /></div>
         </header>
-        <div className="web-home-content">
+        {!voiceOpen && <div className="web-home-content">
           <div className="web-home-intro">
             <div className="web-home-heading">
               {server && <ServerIcon key={server.id} guild={server} />}
@@ -187,6 +200,7 @@ function ChannelPicker({user, message}) {
               </div>
             </div>
           </div>
+          <div><a href="#voice" className={buttonVariants({variant: 'outline'})}>Notas de voz</a></div>
           {message && <p className="web-gate-alert" role="alert">{message}</p>}
           {(state.message || state.partial) && <div className="web-gate-alert web-home-notice" role="alert"><p>{state.message || 'No pudimos consultar todos tus servidores. Puedes entrar a los disponibles o intentar de nuevo.'}</p>{retry}</div>}
           {state.truncated && <p className="web-home-notice web-gate-note">Mostramos una parte de tus servidores con Bardo. Para llegar a otro, abre Bardo desde ese canal en Discord.</p>}
@@ -221,8 +235,10 @@ function ChannelPicker({user, message}) {
           </>}
           {!serverId && <div className="web-home-install">{install}</div>}
           <footer className="web-home-footer"><Server width={16} height={16} aria-hidden="true" /><p>Solo ves los servidores donde estás tú y Bardo, y los canales a los que tienes acceso en Discord.</p></footer>
-        </div>
+        </div>}
       </div>
+      {recorder.panel}
+      <Toaster />
     </main>
   );
 }

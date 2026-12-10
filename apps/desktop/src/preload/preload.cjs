@@ -55,6 +55,10 @@ function createTitleBar() {
 contextBridge.exposeInMainWorld('bardoDesktop', Object.freeze({
   version: 1,
   titleBar: createTitleBar(),
+  recording: Object.freeze({
+    systemAudio: process.argv.includes('--bardo-system-audio'),
+    openSettings: source => call('bardo:audio-settings', source),
+  }),
   info: () => call('bardo:info'),
   session: () => call('bardo:session'),
   signIn: () => call('bardo:sign-in'),

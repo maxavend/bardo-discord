@@ -30,6 +30,14 @@ async function smoke() {
   const read = js => win.webContents.executeJavaScript(js);
   try {
     await win.loadURL(process.env.BARDO_ORIGIN);
+    assert.equal(typeof await read('window.bardoDesktop.recording.systemAudio'), 'boolean');
+    const videoOnly = await win.webContents.executeJavaScript(`
+      navigator.mediaDevices.getDisplayMedia({video: true, audio: false}).then(stream => {
+        stream.getTracks().forEach(track => track.stop());
+        return 'allowed';
+      }, error => error.name)
+    `, true);
+    assert.ok(['AbortError', 'NotAllowedError'].includes(videoOnly), `Captura de solo pantalla: ${videoOnly}`);
     assert.equal(await read("getComputedStyle(document.documentElement,'::after').getPropertyValue('app-region')"), 'drag');
     assert.equal(await read('window.bardoDesktop.titleBar.version'), 1);
     assert.equal(await read('window.bardoDesktop.titleBar.ready()'), true);

@@ -275,6 +275,152 @@ async function withChannel(page) {
   await page.route('**/api/settings/personal', route => json(route, 200, {personal: {theme: 'dark'}}));
 }
 
+async function mockRecordingSources(page) {
+  await page.addInitScript(() => {
+    window.audioRequests = 0;
+    const tone = async frequency => {
+      const context = new AudioContext();
+      const source = context.createOscillator();
+      source.frequency.value = frequency;
+      const destination = context.createMediaStreamDestination();
+      source.connect(destination);
+      source.start();
+      await context.resume();
+      return destination.stream;
+    };
+    navigator.mediaDevices.getUserMedia = () => {
+      window.audioRequests++;
+      return tone(440);
+    };
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const canvas = document.createElement('canvas');
+      const video = canvas.captureStream().getVideoTracks()[0];
+      const audio = (await tone(880)).getAudioTracks()[0];
+      return new MediaStream([video, audio]);
+    };
+  });
+}
+
+test('graba una nota de voz, la guarda y la recupera al volver a Bardo', async ({page}) => {
+  await withChannel(page);
+  await mockRecordingSources(page);
+  await page.goto('/?guild=200&channel=300#home');
+  const trigger = page.getByRole('button', {name: 'Grabar audio', exact: true});
+  await trigger.click();
+  const dialog = page.getByRole('dialog', {name: 'Grabar audio'});
+  await expect(dialog.getByRole('radio', {name: 'Micrófono', exact: true})).toBeChecked();
+  expect(await page.evaluate(() => window.audioRequests)).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await dialog.getByRole('button', {name: 'Preparar audio'}).click();
+  await expect(dialog.getByRole('region', {name: 'Entradas preparadas'})).toBeVisible();
+  await dialog.getByRole('button', {name: 'Empezar a grabar'}).click();
+  const recording = page.getByRole('region', {name: 'Grabación en curso'});
+  await expect(recording).toContainText('Grabando');
+  await recording.getByRole('button', {name: 'Pausar grabación'}).click();
+  await expect(recording).toContainText('En pausa');
+  await recording.getByRole('button', {name: 'Reanudar grabación'}).click();
+  await expect(recording).toContainText('00:01');
+  await recording.getByRole('button', {name: 'Detener grabación'}).click();
+  const review = page.getByRole('dialog', {name: 'Revisar grabación'});
+  await review.getByRole('textbox', {name: 'Nombre'}).fill('Idea para la reunión');
+  await review.getByRole('button', {name: 'Guardar grabación'}).click();
+  const library = page.getByRole('region', {name: 'Biblioteca de notas de voz'});
+  await expect(library.getByRole('button', {name: /Idea para la reunión/})).toBeVisible();
+  await page.goto('/?pick=1');
+  await trigger.click();
+  await dialog.getByRole('button', {name: 'Mis grabaciones'}).click();
+  await expect(library.getByRole('button', {name: /Idea para la reunión/})).toBeVisible();
+  await library.getByRole('button', {name: /Idea para la reunión/}).click();
+  await expect(library.getByRole('button', {name: 'Reproducir audio'})).toBeEnabled();
+});
+
+test('recupera el micrófono y el audio de una pestaña después de recargar durante la grabación', async ({page}) => {
+  await withAccount(page);
+  await mockRecordingSources(page);
+  await page.goto('/?pick=1');
+  const trigger = page.getByRole('button', {name: 'Grabar audio', exact: true});
+  await trigger.click();
+  const dialog = page.getByRole('dialog', {name: 'Grabar audio'});
+  await dialog.getByRole('radio', {name: /^Ambos/}).check();
+  await dialog.getByRole('button', {name: 'Preparar audio'}).click();
+  const inputs = dialog.getByRole('region', {name: 'Entradas preparadas'});
+  await expect(inputs.getByText('Micrófono', {exact: true})).toBeVisible();
+  await expect(inputs.getByText('Audio de una pestaña', {exact: true})).toBeVisible();
+  await dialog.getByRole('button', {name: 'Empezar a grabar'}).click();
+  await expect(page.getByRole('region', {name: 'Grabación en curso'})).toContainText('00:02');
+  await page.reload();
+  await trigger.click();
+  await dialog.getByRole('button', {name: 'Mis grabaciones'}).click();
+  const library = page.getByRole('region', {name: 'Biblioteca de notas de voz'});
+  await library.getByRole('button', {name: /Grabación \(recuperada\)/}).click();
+  await expect(library.getByText(/Micrófono \+ Audio de una pestaña/)).toBeVisible();
+  const amplitudes = await library.locator('audio').evaluate(async audio => {
+    const context = new AudioContext();
+    const contents = await fetch(audio.src).then(response => response.arrayBuffer());
+    const decoded = await context.decodeAudioData(contents);
+    await context.close();
+    const samples = decoded.getChannelData(0).slice(0, decoded.sampleRate);
+    return [440, 880].map(frequency => {
+      let real = 0;
+      let imaginary = 0;
+      for (let index = 0; index < samples.length; index++) {
+        const phase = index * 2 * Math.PI * frequency / decoded.sampleRate;
+        real += samples[index] * Math.cos(phase);
+        imaginary += samples[index] * Math.sin(phase);
+      }
+      return Math.hypot(real, imaginary) / samples.length;
+    });
+  });
+  expect(amplitudes[0]).toBeGreaterThan(0.1);
+  expect(amplitudes[1]).toBeGreaterThan(0.1);
+});
+
+test('avisa cuando el navegador comparte una pestaña sin audio', async ({page}) => {
+  await withAccount(page);
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getDisplayMedia = async () => document.createElement('canvas').captureStream();
+  });
+  await page.goto('/?pick=1');
+  await page.getByRole('button', {name: 'Grabar audio', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Grabar audio'});
+  await dialog.getByRole('radio', {name: 'Audio de una pestaña', exact: true}).check();
+  await dialog.getByRole('button', {name: 'Preparar audio'}).click();
+  await expect(dialog.getByRole('alert')).toContainText('La pestaña no compartió audio');
+  await expect(dialog.getByRole('button', {name: 'Empezar a grabar'})).toHaveCount(0);
+});
+
+test('guarda en el resumen el audio grabado desde una reunión', async ({page}) => {
+  await page.addInitScript(user => { window.__BARDO_WEB__ = true; window.__BARDO_USER__ = user; }, USER);
+  await mockRecordingSources(page);
+  await page.goto('/#planner');
+  await page.getByRole('button', {name: 'Nueva reunión'}).last().click();
+  await page.getByRole('button', {name: 'Listo', exact: true}).click();
+  await page.getByRole('button', {name: 'Iniciar reunión'}).first().click();
+  await page.getByRole('button', {name: 'Grabar', exact: true}).click();
+  const dialog = page.getByRole('dialog', {name: 'Grabar la reunión'});
+  await dialog.getByRole('button', {name: 'Preparar audio'}).click();
+  await dialog.getByRole('button', {name: 'Empezar a grabar'}).click();
+  const dock = page.getByRole('region', {name: 'Controles de la reunión en curso'});
+  await expect(dock).toContainText(/Grabando\s*00:0[1-9]/);
+  await dock.getByRole('button', {name: 'Detener y guardar grabación'}).click();
+  const review = page.getByRole('dialog', {name: 'Grabación terminada'});
+  await expect(review.locator('audio')).toBeVisible();
+  await review.getByRole('textbox', {name: 'Nombre de la grabación'}).fill('Audio de esta reunión');
+  await review.getByRole('button', {name: 'Guardar grabación'}).click();
+  await expect(page.getByText('Grabación guardada en la reunión', {exact: true})).toBeVisible();
+  await page.goto('/#planner-recap');
+  await expect(page.getByText('Audio de esta reunión', {exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Reproducir audio'})).toBeEnabled();
+  await page.getByRole('button', {name: 'Opciones de la grabación'}).click();
+  await page.getByRole('menuitem', {name: 'Guardar en Notas de voz'}).click();
+  await expect(page.getByText('Disponible en Notas de voz.', {exact: true})).toBeVisible();
+  await page.goto('/#voice');
+  await page.getByRole('button', {name: /Audio de esta reunión/}).click();
+  await expect(page.getByRole('button', {name: 'Editar audio'})).toBeEnabled();
+});
+
 test('abre el espacio del canal, conserva el tema elegido y vuelve a Mis servidores', async ({page}) => {
   await withChannel(page);
   const themes = [];
@@ -996,4 +1142,45 @@ test('Reuniones conserva la edición pendiente de A al abrir B y volver a A desd
   await page.getByRole('button', {name: 'Editar reunión', exact: true}).click();
   await page.getByRole('textbox', {name: 'Objetivo de la reunión'}).fill('Segunda edición');
   await expect.poll(() => edits.some(edit => edit.id === a.id && edit.title === 'Título local pendiente' && edit.description === 'Segunda edición')).toBe(true);
+});
+
+
+test('la biblioteca migra notas anteriores y conserva su audio al cambiar el nombre', async ({page}) => {
+  await withAccount(page);
+  await page.goto('/?pick=1');
+  await expect(page.getByRole('heading', {name: 'Mis servidores'})).toBeVisible();
+  await page.evaluate(async () => {
+    const meta = {id: 'rec-anterior', name: 'Nota de la versión anterior', durationMs: 1000,
+      createdAt: 1600000000000, sourcesLabel: 'Micrófono', mimeType: 'audio/wav'};
+    const blob = new Blob(['audio de prueba'], {type: meta.mimeType});
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open('bardo-planner-recordings-v1@personal:100', 2);
+      request.onupgradeneeded = () => {
+        for (const name of ['audio', 'chunks', 'inprogress']) {
+          request.result.createObjectStore(name, {keyPath: name === 'chunks' ? 'key' : 'id'});
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('audio', 'readwrite');
+        tx.objectStore('audio').put({id: meta.id, blob, metadata: meta});
+        tx.oncomplete = () => {db.close(); resolve();};
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+  });
+  await page.getByRole('link', {name: 'Notas de voz'}).click();
+  await page.getByRole('button', {name: /Nota de la versión anterior/}).click();
+  await page.getByRole('button', {name: 'Opciones de la nota'}).click();
+  await page.getByRole('menuitem', {name: 'Cambiar nombre'}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('Nota migrada');
+  await dialog.getByRole('button', {name: /Guardar/}).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', {name: 'Nota migrada'})).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', {name: /Nota migrada/}).click();
+  const audio = page.getByRole('article', {name: 'Detalle de la nota'}).locator('audio');
+  expect(await audio.evaluate(async item => (await (await fetch(item.src)).blob()).text())).toBe('audio de prueba');
 });

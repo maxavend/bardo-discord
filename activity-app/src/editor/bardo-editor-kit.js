@@ -35,6 +35,7 @@ import {
   BardoH3Element,
   BardoBlockquoteElement,
   BardoHrElement,
+  BardoVoiceNoteElement,
   BardoCodeBlockElement,
   BardoCalloutElement,
   BardoChecklistElement,
@@ -247,6 +248,10 @@ export const bardoPlugins = [
   }),
 
   // Nodos específicos de Bardo
+  createPlatePlugin({
+    key: 'voice_note',
+    node: {isElement: true, isVoid: true, component: BardoVoiceNoteElement},
+  }),
   BardoCodeBlockPlugin,
   BardoCalloutPlugin,
   BardoActionItemPlugin,

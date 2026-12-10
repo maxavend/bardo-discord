@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef, useId } from 'react';
 import { useEditorRef, useEditorSelector } from 'platejs/react';
+import {voiceCommands} from './voice-commands.js';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   BLOCK_LABELS,
@@ -14,16 +15,16 @@ import {
   Heading2,
   Heading3,
   Text,
-  ListUl,
-  ListOl,
+  List as ListUl,
+  ListOrdered as ListOl,
   SquareCheck,
-  QuoteOpen,
-  CircleInfo,
+  Quote as QuoteOpen,
+  Info as CircleInfo,
   Code,
   Minus,
   ChevronRight,
-  LayoutCells,
-} from '@gravity-ui/icons';
+  Table2 as LayoutCells,
+} from 'lucide-react';
 
 // Mismos nombres que la barra de herramientas (BLOCK_LABELS).
 const SLASH_ITEMS = [
@@ -78,7 +79,7 @@ function getEditable(editor) {
   }
 }
 
-export function BardoSlashMenu() {
+export function BardoSlashMenu({voiceActions}) {
   const editor = useEditorRef();
   const [, setFocusVersion] = useState(0);
   const triggerKey = useEditorSelector(ed => {
@@ -87,7 +88,7 @@ export function BardoSlashMenu() {
   }, []);
   const [dismissedKey, setDismissedKey] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [coords, setCoords] = useState({ top: 0, left: 0 });
+  const [coords, setCoords] = useState({ top: 8, left: 8, height: 320 });
   const menuRef = useRef(null);
   const viewportRef = useRef(null);
   const menuId = useId();
@@ -114,14 +115,15 @@ export function BardoSlashMenu() {
 
   const filteredItems = useMemo(() => {
     const q = normalizeSearch(query);
-    if (!q) return SLASH_ITEMS;
-    return SLASH_ITEMS.filter(item =>
+    const items = [...SLASH_ITEMS, ...voiceCommands.filter(item => voiceActions[item.id])];
+    if (!q) return items;
+    return items.filter(item =>
       normalizeSearch(item.label).includes(q)
         || normalizeSearch(item.description).includes(q)
         || normalizeSearch(item.keywords).includes(q)
         || item.id.includes(q)
     );
-  }, [query]);
+  }, [query, voiceActions]);
 
   // Reiniciar la selección cuando cambia la consulta.
   useEffect(() => {
@@ -176,7 +178,9 @@ export function BardoSlashMenu() {
       }
     }
 
-    if (itemId === 'p' || itemId === 'h1' || itemId === 'h2' || itemId === 'h3') {
+    if (voiceActions[itemId]) {
+      voiceActions[itemId]();
+    } else if (itemId === 'p' || itemId === 'h1' || itemId === 'h2' || itemId === 'h3') {
       setBlockType(editor, itemId);
     } else if (itemId === 'ul') {
       toggleBardoList(editor, 'disc');
@@ -202,21 +206,39 @@ export function BardoSlashMenu() {
       });
     }
     setDismissedKey('');
-  }, [editor]);
+  }, [editor, voiceActions]);
 
-  // Posicionar el menú bajo el cursor (position: fixed → coordenadas de viewport).
+  // Keep the menu beside the caret, including when the editor scrolls.
   useLayoutEffect(() => {
-    if (!isOpen) return;
-    const domSelection = window.getSelection();
-    if (!domSelection || domSelection.rangeCount === 0) return;
-    const rect = domSelection.getRangeAt(0).getBoundingClientRect();
-    const top = Math.min(rect.bottom + 8, window.innerHeight - 120);
-    setCoords({ top: Math.max(8, top), left: Math.max(8, rect.left) });
-  }, [isOpen, triggerKey]);
+    if (!visible) return undefined;
+    function placeMenu() {
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || !editable?.contains(selection.anchorNode)) return;
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      const gap = 8;
+      const below = window.innerHeight - rect.bottom - gap * 2;
+      const above = rect.top - gap * 2;
+      const contentHeight = Math.min(320, viewportRef.current?.scrollHeight || 320);
+      const flip = below < contentHeight && above > below;
+      const height = Math.max(0, Math.min(contentHeight, flip ? above : below));
+      const top = Math.max(gap, flip ? rect.top - gap - height : rect.bottom + gap);
+      const width = menuRef.current?.offsetWidth || 288;
+      const left = Math.max(gap, Math.min(rect.left, window.innerWidth - width - gap));
+      setCoords(previous => previous.top === top && previous.left === left && previous.height === height
+        ? previous : {top, left, height});
+    }
+    placeMenu();
+    window.addEventListener('resize', placeMenu);
+    window.addEventListener('scroll', placeMenu, true);
+    return () => {
+      window.removeEventListener('resize', placeMenu);
+      window.removeEventListener('scroll', placeMenu, true);
+    };
+  }, [editable, visible, triggerKey]);
 
   // Teclado: solo mientras el menú está abierto y solo dentro del editable.
   useEffect(() => {
-    if (!isOpen || !editor || !editable) return undefined;
+    if (!visible || !editor || !editable) return undefined;
 
     const handleKeyDown = (e) => {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
@@ -242,7 +264,7 @@ export function BardoSlashMenu() {
 
     editable.addEventListener('keydown', handleKeyDown, true);
     return () => editable.removeEventListener('keydown', handleKeyDown, true);
-  }, [closeMenu, editable, editor, filteredItems, handleSelect, isOpen, selectedIndex]);
+  }, [closeMenu, editable, editor, filteredItems, handleSelect, visible, selectedIndex]);
 
   // Cerrar al hacer clic fuera
   useEffect(() => {
@@ -264,7 +286,7 @@ export function BardoSlashMenu() {
       id={menuId}
       role="listbox"
       aria-label="Insertar bloque"
-      className="bardo-slash-menu fixed z-50 w-72 rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
+      className="bardo-slash-menu fixed z-50 w-72 rounded-3xl border border-border bg-popover text-popover-foreground shadow-lg"
       onMouseDown={e => e.preventDefault()}
       viewportProps={{
         ref: viewportRef,
@@ -275,14 +297,11 @@ export function BardoSlashMenu() {
       style={{
         position: 'fixed',
         top: `${coords.top}px`,
-        left: `${Math.max(8, Math.min(coords.left, window.innerWidth - 300))}px`,
+        left: `${coords.left}px`,
         maxWidth: 'calc(100vw - 16px)',
-        '--slash-menu-height': `${Math.min(320, Math.max(80, window.innerHeight - coords.top - 10))}px`,
+        '--slash-menu-height': `${coords.height}px`,
       }}
     >
-      <div className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/60 mb-1">
-        Bloques básicos
-      </div>
       <div className="flex flex-col gap-0.5">
         {filteredItems.map((item, index) => {
           const Icon = item.icon;
@@ -295,7 +314,7 @@ export function BardoSlashMenu() {
               role="option"
               aria-selected={isSelected}
               tabIndex={-1}
-              className={`flex items-center gap-2.5 w-full px-2.5 py-2 rounded-lg text-left text-sm transition-colors ${
+              className={`flex items-center gap-2.5 w-full px-2.5 py-2 rounded-xl text-left text-sm transition-colors ${
                 isSelected ? 'bg-accent text-accent-foreground font-medium' : 'hover:bg-muted text-foreground'
               }`}
               onMouseDown={e => e.preventDefault()}

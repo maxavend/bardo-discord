@@ -59,28 +59,28 @@ import {useIconAnimation} from '@/components/ui/animated-icons/use-icon-animatio
 import {
   Archive,
   ArrowDownToLine,
-  ArrowUpRightFromSquare,
+  ExternalLink as ArrowUpRightFromSquare,
   ChevronLeft,
   ChevronRight,
   Copy,
   EllipsisVertical,
   Eye,
   File,
-  FileArrowUp,
+  FileUp as FileArrowUp,
   FileText,
-  LinkSlash,
-  Magnifier,
+  Unlink as LinkSlash,
+  Search as Magnifier,
   Pencil,
   Plus,
-  TrashBin,
-  TriangleExclamation,
-  Xmark,
+  Trash2 as TrashBin,
+  TriangleAlert as TriangleExclamation,
+  X as Xmark,
   Link,
-  PaperPlane,
-  FolderArrowRight,
+  Send as PaperPlane,
+  FolderOutput as FolderArrowRight,
   Lock,
-  Persons,
-} from '@gravity-ui/icons';
+  UsersRound as Persons,
+} from 'lucide-react';
 import {convertDocumentFile} from './production-import-normalizer.js';
 import {htmlToMarkdown, markdownToHtml} from './editor/bardo-markdown.js';
 import {DOCS_KEYS, scopedDocsKey} from './docs-storage.js';
@@ -99,6 +99,9 @@ import {WorkspaceName} from './WorkspaceName.jsx';
 import {UserMenu} from './UserMenu.jsx';
 import {SegmentIndicator} from '@/components/ui/segment-indicator';
 import {isPlannerRemoteEnabled} from './planner/planner-sync.js';
+import {isVoiceNoteId} from './voice/document-voice-reference.js';
+import './voice/DocumentVoicePlayer.jsx';
+import {usePersonalRecorder} from './planner/use-personal-recorder.jsx';
 import {getStartModulePreference, lastModuleHash, rememberLastModule, reportDetectedTimeZone} from './settings/settings-client.js';
 
 const BardoEditor = lazy(() => loadEditor().then(module => ({default: module.BardoEditor})));
@@ -159,6 +162,17 @@ function sanitizedDocument(html = '') {
   ]);
   const classes = new Set(['checklist', 'done', 'spoiler', 'doc-callout']);
   [...doc.body.querySelectorAll('*')].forEach(el => {
+    if (el.tagName === 'BARDO-VOICE-NOTE') {
+      const id = el.getAttribute('data-note-id');
+      const name = el.textContent.trim().slice(0, 120) || 'Nota de voz';
+      const replacement = isVoiceNoteId(id) ? doc.createElement('bardo-voice-note') : doc.createTextNode(name);
+      if (replacement.nodeType === 1) {
+        replacement.setAttribute('data-note-id', id);
+        replacement.textContent = name;
+      }
+      el.replaceWith(replacement);
+      return;
+    }
     if (!allowed.has(el.tagName)) {
       el.replaceWith(...el.childNodes);
       return;
@@ -660,12 +674,13 @@ function HeaderButton({Icon, iconSize = 14, children, className, ...props}) {
  * vista a la izquierda, las pestañas del Hub centradas (no se mueven al
  * cambiar de vista) y las acciones con el perfil a la derecha.
  */
-function DocsHeader({children, nav = null, actions, className = '', onOpenSettings}) {
+function DocsHeader({children, nav = null, actions, className = '', onOpenSettings, recorderAction}) {
   return (
     <header className={cn('doc-topbar app-host-header', nav && 'has-hub-tabs', className)}>
       <div className="topbar-left">{children}</div>
       {nav}
       <div className="topbar-right">
+        {recorderAction}
         {actions}
         {/* Perfil: Ajustes por alcance y tema, en un solo lugar. */}
         <UserMenu onOpenSettings={onOpenSettings} />
@@ -702,7 +717,7 @@ function ThemeModeMenu() {
 
 const UPLOAD_ACCEPT = '.md,.markdown,.txt,.pdf,.docx,text/markdown,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-function PersistentHeader({route, doc, onBack, onEdit, onAction, onNew, onUpload, onNavigateModule, onPlannerNew, onKanbanNew, onOpenSettings, docReturn = null, uploading = false}) {
+function PersistentHeader({route, doc, onBack, onEdit, onAction, onNew, onUpload, onNavigateModule, onPlannerNew, onKanbanNew, onOpenSettings, recorderAction, docReturn = null, uploading = false}) {
   const fileInputRef = useRef(null);
   const isLibrary = route.type === 'library';
   const isPlanner = route.type === 'planner';
@@ -713,7 +728,8 @@ function PersistentHeader({route, doc, onBack, onEdit, onAction, onNew, onUpload
   return (
     <DocsHeader
       onOpenSettings={onOpenSettings}
-      className={isHome || isLibrary || isPlanner || isKanban ? 'library-header' : ''}
+      recorderAction={recorderAction}
+      className={isHome || isLibrary || isPlanner || isKanban || route.type === 'voice' ? 'library-header' : ''}
       nav={<ModuleTabs active={moduleForRoute(route)} onNavigate={onNavigateModule} />}
       actions={isKanban ? (
         <div key="kanban-actions" className="header-slot-enter flex items-center gap-2">
@@ -1390,13 +1406,14 @@ function App() {
   const [docReturn, setDocReturn] = useState(null);
   const [kanbanQuickAdd, setKanbanQuickAdd] = useState(0);
   const [settingsTab, setSettingsTab] = useState(null);
+  const recorder = usePersonalRecorder(window.__BARDO_USER__?.id || (import.meta.env.DEV && !window.__BARDO_PRODUCTION__ && 'local'), route.type === 'voice');
   useEffect(() => {
     const name = HUB_MODULES.find(module => module.id === moduleForRoute(route))?.label;
     document.title = settingsTab ? 'Ajustes · Bardo' : `${name} · Bardo`;
   }, [route, settingsTab]);
   // Recuerda el último módulo (para «Al abrir Bardo: lo último que usaste»).
   useEffect(() => {
-    const hash = {library: '#docs', doc: '#docs', planner: '#planner', kanban: '#kanban'}[route.type];
+    const hash = {library: '#docs', doc: '#docs', planner: '#planner', kanban: '#kanban', voice: '#voice'}[route.type];
     if (hash) rememberLastModule(hash);
   }, [route.type]);
   useEffect(() => {
@@ -2398,7 +2415,7 @@ function App() {
 
   return (
     <main className="app-root">
-      {(route.type === 'home' || route.type === 'library' || route.type === 'planner' || route.type === 'kanban' || (route.type === 'doc' && currentDoc)) && (
+      {(route.type === 'home' || route.type === 'library' || route.type === 'planner' || route.type === 'kanban' || route.type === 'voice' || (route.type === 'doc' && currentDoc)) && (
         <PersistentHeader
           route={route}
           doc={currentDoc}
@@ -2420,10 +2437,12 @@ function App() {
           onPlannerNew={() => go('#planner-new')}
           onKanbanNew={() => setKanbanQuickAdd(value => value + 1)}
           onOpenSettings={tab => setSettingsTab(tab || 'personal')}
+          recorderAction={route.type === 'voice' ? null : recorder.trigger}
           docReturn={route.type === 'doc' ? docReturn : null}
           onNavigateModule={href => go(href, {skipTransition: true})}
         />
       )}
+      {recorder.panel}
       {settingsTab && (
         <Suspense fallback={null}>
           <SettingsDialog
@@ -2530,6 +2549,7 @@ function App() {
         <BardoEditor
           key={route.type === 'new' ? `new:${newDocNonce}` : `${editorDocId}:${editorRevision}`}
           doc={route.type === 'new' ? null : currentDoc}
+          voiceNotes={recorder.voiceNotes}
           isNew={route.type === 'new'}
           readOnly={route.type === 'edit' && isImportBlocked(currentDoc)}
           readOnlyMessage={editorReadOnlyMessage}
@@ -2598,7 +2618,7 @@ function App() {
         </Suspense>
       )}
 
-      {route.type !== 'home' && route.type !== 'library' && route.type !== 'planner' && route.type !== 'kanban' && !currentDoc && route.type !== 'new' && (
+      {(route.type === 'doc' || route.type === 'edit') && !currentDoc && (
         <div className={waitingForDocument ? 'document-shell' : 'missing-state flex flex-col items-center justify-center py-20 text-center'}>
           {waitingForDocument ? (
             <LoadingSkeleton variant="reader" label="Cargando documento…" />

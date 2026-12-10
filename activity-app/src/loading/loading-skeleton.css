@@ -44,7 +44,7 @@
 .sk-mobile-bar { display: none; }
 
 .sk-line { display: block; width: 76%; max-width: 100%; height: 10px; border-radius: 3px; background: var(--sk-fill); }
-.sk-title { width: min(73%, 282px); height: 23px; border-radius: 5px; background: var(--sk-ink); }
+.sk-title { width: min(73%, 282px); height: 23px; border-radius: var(--radius-sm); background: var(--sk-ink); }
 .sk-subtitle { width: min(57%, 192px); }
 .sk-section-title { height: 14px; width: min(45%, 135px); background: var(--sk-ink); }
 .sk-detail { height: 7px; width: 39%; }
@@ -55,7 +55,7 @@
 .sk-row:nth-child(3n + 2) .sk-copy > :first-child { width: 48%; }
 .sk-row:nth-child(3n + 2) .sk-detail { width: 32%; }
 .sk-row:nth-child(3n) .sk-copy > :first-child { width: 59%; }
-.sk-symbol { flex: none; width: 28px; height: 32px; border-radius: 6px; background: var(--sk-fill); }
+.sk-symbol { flex: none; width: 28px; height: 32px; border-radius: var(--radius-sm); background: var(--sk-fill); }
 
 .sk-intro { display: grid; gap: 15px; padding-block: 8px; }
 .sk-home-header { display: grid; gap: 18px; }
@@ -76,7 +76,7 @@
 .sk-paragraph > .sk-line:nth-child(2) { width: 93%; }
 .sk-paragraph > .sk-line:last-child { width: 66%; }
 .sk-paragraph + .sk-paragraph { margin-top: 24px; }
-.sk-meeting { display: grid; gap: 14px; padding: 20px; margin-bottom: 24px; border-radius: 16px; border: 1px solid var(--sk-edge); }
+.sk-meeting { display: grid; gap: 14px; padding: 20px; margin-bottom: 24px; border-radius: var(--radius-2xl); border: 1px solid var(--sk-edge); }
 .sk-board { display: flex; gap: 12px; overflow: hidden; margin-top: 20px; }
 .sk-column { display: grid; align-content: start; gap: 10px; flex: 0 0 min(272px, 85%); }
 .sk-task { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--sk-edge); border-radius: var(--radius); }
@@ -107,7 +107,7 @@
     background: var(--background);
     pointer-events: none;
   }
-  .sk-mobile-bar i { width: 17px; height: 17px; border-radius: 5px; background: var(--sk-fill); }
+  .sk-mobile-bar i { width: 17px; height: 17px; border-radius: var(--radius-sm); background: var(--sk-fill); }
 }
 @media (max-width: 479px) {
   .sk-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

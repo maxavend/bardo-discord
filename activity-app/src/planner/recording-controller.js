@@ -6,6 +6,8 @@
  * have separate responsibilities.
  */
 
+import {microphoneConstraints, readSoundSettings} from '../voice/sound-settings.js';
+
 export const RECORDING_STATUS = {
   IDLE: 'idle',
   STARTING: 'starting',
@@ -40,16 +42,23 @@ function createRecordingId(now = Date.now()) {
 
 const TIMESLICE_MS = 1000;
 
+function recordingSourcesLabel(sources, capture) {
+  if (capture) return capture.inputs.map(input => input.label).join(' + ');
+  return sources.includes('system') ? 'Micrófono + sistema' : 'Micrófono';
+}
+
 /**
  * Plain-Spanish explanation of a microphone/recorder error for non-technical
  * users, with how to allow the microphone in Discord. Never shows the raw
  * browser message (e.g. "NotAllowedError: Permission denied").
  */
-export function describeMicrophoneError(error, {isMobile = false} = {}) {
+export function describeMicrophoneError(error, {isMobile = false, desktop = false} = {}) {
   const name = String(error?.name || '');
   const message = String(error?.message || '');
   const onWeb = typeof window !== 'undefined' && Boolean(window.__BARDO_WEB__);
-  const howToAllow = onWeb
+  const howToAllow = desktop
+    ? 'Permite el micrófono a Bardo en los ajustes de privacidad del equipo y vuelve a intentarlo.'
+    : onWeb
     ? 'Permite el micrófono desde el ícono del candado junto a la dirección y vuelve a intentarlo.'
     : isMobile
     ? 'En tu teléfono abre Ajustes → Aplicaciones → Discord → Permisos y activa el Micrófono. Luego vuelve a abrir la actividad.'
@@ -87,6 +96,7 @@ export class RecordingController {
     this.chunkSink = options.chunkSink || null;
     this.mediaRecorder = null;
     this.stream = null;
+    this.capture = null;
     this.audioChunks = [];
     this.chunkSeq = 0;
     this.startTime = null;
@@ -138,7 +148,7 @@ export class RecordingController {
       pointId: this.currentPointId,
       pointTitle: this.currentPointTitle,
       sources: this.currentSources,
-      sourcesLabel: this.currentSources.includes('system') ? 'Micrófono + sistema' : 'Micrófono',
+      sourcesLabel: recordingSourcesLabel(this.currentSources, this.capture),
       recordingName: this.currentPointTitle || this.currentBlockTitle || 'Grabación',
     };
   }
@@ -166,11 +176,18 @@ export class RecordingController {
     }
   }
 
+  finishAfterChunks(entity, done) {
+    const pending = entity && this.chunkSink?.flush?.(entity.id);
+    if (pending) void pending.then(() => done(entity), () => done(entity));
+    else done(entity);
+  }
+
   async startRecording(sessionId, blockId, blockTitle = 'Bloque', pointId = null, pointTitle = null, sources = ['microphone'], context = {}) {
     if (this.isActive() || this.status === RECORDING_STATUS.STARTING || this.status === RECORDING_STATUS.FINALIZING) {
+      context.capture?.close();
       return this.currentRecordingId;
     }
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    if (!context.capture && (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia)) {
       const error = new Error('Este navegador no permite grabar con el micrófono.');
       this.setStatus(RECORDING_STATUS.ERROR);
       this.onError(error);
@@ -193,12 +210,14 @@ export class RecordingController {
     this.lastRecorderError = null;
 
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+      this.capture = context.capture || null;
+      if (this.capture?.inputs.some(({track}) => track.readyState !== 'live')) {
+        throw new Error('Una fuente dejó de estar disponible.');
+      }
+      const preferences = this.capture?.preferences || readSoundSettings();
+      this.audioBitsPerSecond = preferences.audioBitsPerSecond;
+      this.stream = this.capture?.stream || await navigator.mediaDevices.getUserMedia({
+        audio: microphoneConstraints(preferences),
       });
 
       const mimeType = getSupportedMimeType();
@@ -216,8 +235,12 @@ export class RecordingController {
 
   /** Creates a MediaRecorder on the current stream for the current context and starts it. */
   attachNewRecorder() {
-    const mimeType = this.mimeType;
-    const recorder = new MediaRecorder(this.stream, mimeType ? {mimeType} : {});
+    const requestedType = this.mimeType;
+    const recorder = new MediaRecorder(this.stream, {
+      ...(requestedType && {mimeType: requestedType}), audioBitsPerSecond: this.audioBitsPerSecond,
+    });
+    const mimeType = recorder.mimeType || requestedType;
+    this.mimeType = mimeType;
     this.mediaRecorder = recorder;
     const recordingId = this.currentRecordingId;
     recorder.ondataavailable = (event) => {
@@ -253,6 +276,7 @@ export class RecordingController {
       pointId: this.currentPointId,
       pointTitle: this.currentPointTitle,
       sources: this.currentSources,
+      sourcesLabel: recordingSourcesLabel(this.currentSources, this.capture),
       startedAt: now,
       mimeType: mimeType || 'audio/webm',
       timesliceMs: TIMESLICE_MS,
@@ -284,14 +308,14 @@ export class RecordingController {
         done = true;
         clearTimeout(timeout);
         try {
-          resolve(this.buildEntity(meta, {continuedFromRollover: true}, oldChunks));
+          this.finishAfterChunks(this.buildEntity(meta, {continuedFromRollover: true}, oldChunks), resolve);
         } catch (error) {
           this.onError(error);
           resolve(null);
         }
       };
       oldRecorder.ondataavailable = (event) => {
-        if (!event.data || event.data.size <= 0) return;
+        if (done || !event.data || event.data.size <= 0) return;
         oldChunks.push(event.data);
         this.sink('append', oldId, oldSeq, event.data);
         oldSeq += 1;
@@ -358,10 +382,11 @@ export class RecordingController {
 
   watchTracks(recorder) {
     this.unwatchTracks();
-    const tracks = this.stream?.getTracks?.() || [];
-    for (const track of tracks) {
+    const inputs = this.capture?.inputs || (this.stream?.getTracks?.() || []).map(track => ({track, label: 'Micrófono'}));
+    for (const {track, label} of inputs) {
       const onEnded = () => {
         if (this.mediaRecorder !== recorder) return;
+        this.lastRecorderError = new Error(`Se perdió la fuente «${label}».`);
         try {
           if (recorder.state !== 'inactive') recorder.stop();
           else this.handleRecorderStop(recorder);
@@ -434,7 +459,7 @@ export class RecordingController {
       pointId: this.currentPointId,
       pointTitle: this.currentPointTitle,
       sources,
-      sourcesLabel: sources.includes('system') ? 'Micrófono + sistema' : 'Micrófono',
+      sourcesLabel: recordingSourcesLabel(sources, this.capture),
       mimeType: this.mimeType || 'audio/webm',
       segments: [...this.segments],
       startedAt: this.startTime,
@@ -491,7 +516,7 @@ export class RecordingController {
       }
       this.cleanup({clearContext: true});
       this.setStatus(entity ? RECORDING_STATUS.FINALIZED : RECORDING_STATUS.ERROR);
-      request.resolve(entity);
+      this.finishAfterChunks(entity, request.resolve);
       return;
     }
     if (!(this.isActive() || this.status === RECORDING_STATUS.STARTING)) return;
@@ -507,7 +532,7 @@ export class RecordingController {
     }
     this.cleanup({clearContext: true});
     this.setStatus(entity ? RECORDING_STATUS.FINALIZED : RECORDING_STATUS.ERROR);
-    if (entity) this.onAutoFinalized(entity);
+    if (entity) this.finishAfterChunks(entity, this.onAutoFinalized);
   }
 
   async finalizeRecording() {
@@ -530,7 +555,7 @@ export class RecordingController {
       const entity = this.audioChunks.length > 0 ? this.buildEntity(meta) : null;
       this.cleanup({clearContext: true});
       this.setStatus(entity ? RECORDING_STATUS.FINALIZED : RECORDING_STATUS.IDLE);
-      return entity;
+      return new Promise(resolve => this.finishAfterChunks(entity, resolve));
     }
 
     return new Promise((resolve) => {
@@ -559,7 +584,10 @@ export class RecordingController {
 
   cleanup({clearContext = false} = {}) {
     this.unwatchTracks();
-    if (this.stream) {
+    if (this.capture) {
+      this.capture.close();
+      this.capture = null;
+    } else if (this.stream) {
       try {
         this.stream.getTracks().forEach((track) => track.stop());
       } catch {
@@ -568,6 +596,7 @@ export class RecordingController {
     }
     if (this.finalizeRequest) {
       clearTimeout(this.finalizeRequest.timeout);
+      this.finalizeRequest.resolve(null);
       this.finalizeRequest = null;
     }
     this.stream = null;

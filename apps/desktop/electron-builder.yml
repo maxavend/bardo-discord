@@ -37,7 +37,7 @@ publish:
 
 mac:
   category: public.app-category.productivity
-  icon: build/icon-mac.png
+  icon: ../../brand/logo/kit/apple/Bardo.icon
   target:
     - target: dmg
       arch: [universal]
@@ -50,7 +50,9 @@ mac:
   # Se notariza solo si existen APPLE_API_KEY / APPLE_API_KEY_ID / APPLE_API_ISSUER
   # (o APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID) en el entorno.
   extendInfo:
-    NSMicrophoneUsageDescription: Bardo usa el micrófono solo cuando grabas una reunión.
+    NSMicrophoneUsageDescription: Bardo usa el micrófono cuando eliges grabar tu voz.
+    NSAudioCaptureUsageDescription: Bardo captura lo que suena en tu Mac cuando eliges grabar el audio del equipo.
+    NSScreenCaptureUsageDescription: Bardo solicita acceso para obtener el audio del equipo. Las grabaciones guardan solo audio.
     LSApplicationCategoryType: public.app-category.productivity
 dmg:
   title: Bardo Desktop ${version}

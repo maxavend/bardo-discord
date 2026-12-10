@@ -2,7 +2,7 @@
 // nativo, ofrece el selector rápido de canales (⌘P) y el diálogo de atajos, y
 // avisa a la ventana del tema para que la barra de título lo acompañe.
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {FilePlus, Hashtag, Microphone, Server} from '@gravity-ui/icons';
+import {FilePlus, Hash as Hashtag, Mic as Microphone, Server} from 'lucide-react';
 import {
   Command,
   CommandDialog,
@@ -18,7 +18,7 @@ import {channelPickerHref, goToChannel, readRecentChannels} from '../web/web-ses
 import {desktopBridge, gateFetch} from './desktop-bridge.js';
 import {desktopShortcuts, ShortcutKeys} from './shortcuts.jsx';
 
-const ROUTES = {'go-home': '#home', 'go-docs': '#docs', 'go-planner': '#planner', 'go-kanban': '#kanban'};
+const ROUTES = {'go-home': '#home', 'go-docs': '#docs', 'go-planner': '#planner', 'go-kanban': '#kanban', 'go-voice': '#voice'};
 const VOICE_TYPES = new Set([2, 13]);
 const inChannel = () => Boolean(window.__BARDO_CHANNEL_ID__);
 
@@ -127,7 +127,9 @@ export function DesktopShell() {
 
   const run = useCallback(command => {
     if (ROUTES[command]) {
-      if (inChannel()) window.location.hash = ROUTES[command];
+      if (inChannel() || (command === 'go-voice' && window.__BARDO_USER__?.id)) {
+        window.location.hash = ROUTES[command];
+      }
       return;
     }
     if (command === 'new-document') {

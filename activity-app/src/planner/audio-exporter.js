@@ -71,6 +71,15 @@ export class RecordingUnavailableError extends Error {
 const MIME_EXTENSIONS = [
   ['audio/wav', 'wav'],
   ['audio/x-wav', 'wav'],
+  ['audio/wave', 'wav'],
+  ['audio/vnd.wave', 'wav'],
+  ['audio/flac', 'flac'],
+  ['audio/x-flac', 'flac'],
+  ['audio/aiff', 'aiff'],
+  ['audio/x-aiff', 'aiff'],
+  ['audio/opus', 'opus'],
+  ['audio/x-m4a', 'm4a'],
+  ['audio/x-ms-wma', 'wma'],
   ['audio/webm', 'webm'],
   ['audio/mp4', 'm4a'],
   ['audio/aac', 'aac'],
@@ -135,7 +144,7 @@ export async function getRecordingBlob(recording, {allowSynthetic = false, stora
 /**
  * Convert an AudioBuffer to WAV Blob
  */
-function audioBufferToWav(buffer) {
+export function audioBufferToWav(buffer) {
   const numChannels = buffer.numberOfChannels;
   const sampleRate = buffer.sampleRate;
   const format = 1; // PCM

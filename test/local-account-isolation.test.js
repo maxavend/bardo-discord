@@ -91,13 +91,21 @@ test('IndexedDB binaries and in-progress recovery cannot cross accounts or adopt
     if (!databases.has(name)) databases.set(name, new Map());
     const stores = databases.get(name);
     const request = {};
-    const respond = result => {const req = {result}; queueMicrotask(() => req.onsuccess?.()); return req;};
-    request.result = {close() {}, transaction() {return {objectStore(storeName) {
-      if (!stores.has(storeName)) stores.set(storeName, new Map());
-      const data = stores.get(storeName);
-      return {put: value => {data.set(value.id, value); return respond(value.id);},
-        get: key => respond(data.get(key)), getAll: () => respond([...data.values()])};
-    }};}};
+    request.result = {close() {}, transaction() {
+      const respond = result => {
+        const req = {result};
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      };
+      const tx = {objectStore(storeName) {
+        if (!stores.has(storeName)) stores.set(storeName, new Map());
+        const data = stores.get(storeName);
+        return {put: value => {data.set(value.id, value); return respond(value.id);},
+          get: key => respond(data.get(key)), getAll: () => respond([...data.values()])};
+      }};
+      queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.()));
+      return tx;
+    }};
     queueMicrotask(() => request.onsuccess?.());
     return request;
   }};

@@ -1,5 +1,5 @@
 import {useMemo, useState} from 'react';
-import {ChevronDown} from '@gravity-ui/icons';
+import {ChevronDown} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
 import {Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList} from '@/components/ui/command';

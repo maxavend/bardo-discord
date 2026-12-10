@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { PlateElement, PlateLeaf, useReadOnly } from 'platejs/react';
-import { ChevronRight } from '@gravity-ui/icons';
+import { Check, ChevronRight } from 'lucide-react';
 import { openExternalUrl } from '../discord-links.js';
 
 export const BLOCK_PLACEHOLDER = 'Escribe / para insertar…';
@@ -114,6 +114,17 @@ export function BardoHrElement(props) {
   );
 }
 
+export function BardoVoiceNoteElement(props) {
+  return (
+    <PlateElement as="div" {...props}>
+      <div contentEditable={false}>
+        <bardo-voice-note data-note-id={props.element.noteId}>{props.element.noteName}</bardo-voice-note>
+      </div>
+      {props.children}
+    </PlateElement>
+  );
+}
+
 export function BardoCodeBlockElement(props) {
   return (
     <PlateElement as="pre" {...props}>
@@ -170,10 +181,7 @@ export function BardoChecklistElement(props) {
         onClick={handleToggle}
         onMouseDown={(e) => e.preventDefault()}
       >
-        {/* Marca dibujada con SVG (sin texto): el contenido de la tarea es solo lo que se escribe. */}
-        <svg className="check-control-mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-          <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <Check className="check-control-mark" aria-hidden="true" focusable="false" />
       </button>
       <div className="checklist-content">{children}</div>
     </PlateElement>

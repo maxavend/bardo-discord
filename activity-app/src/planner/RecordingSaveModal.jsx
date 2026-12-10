@@ -72,6 +72,9 @@ export function RecordingSaveModal({
         </DialogHeader>
 
         <div className="flex flex-col gap-4 py-1">
+          {recordingEntity.blobUrl && (
+            <audio controls preload="metadata" src={recordingEntity.blobUrl} className="w-full" aria-label="Escuchar grabación" />
+          )}
           <Field>
             <FieldLabel htmlFor="recording-save-name">Nombre de la grabación</FieldLabel>
             <Input

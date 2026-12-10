@@ -8,7 +8,8 @@
  * `<ul class="checklist">`.
  */
 
-import {buildListHtml, escapeHtml, isOrderedListStyle} from './bardo-markdown.js';
+import {buildListHtml, escapeHtml, isOrderedListStyle, voiceNoteToHtml} from './bardo-markdown.js';
+import {isVoiceNoteId, voiceNoteNode} from '../voice/document-voice-reference.js';
 
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
@@ -22,7 +23,7 @@ function normalizeUrl(raw) {
 
 const INLINE_BLOCK_TAGS = new Set([
   'P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'LI',
-  'UL', 'OL', 'TABLE', 'TR', 'TD', 'TH', 'DETAILS', 'SUMMARY', 'SECTION', 'ARTICLE',
+  'UL', 'OL', 'TABLE', 'TR', 'TD', 'TH', 'DETAILS', 'SUMMARY', 'SECTION', 'ARTICLE', 'BARDO-VOICE-NOTE',
 ]);
 
 /**
@@ -206,6 +207,11 @@ function deserializeBlocks(nodes) {
 function deserializeElement(el) {
   const tag = el.tagName;
 
+  if (tag === 'BARDO-VOICE-NOTE') {
+    const id = el.getAttribute('data-note-id');
+    return isVoiceNoteId(id) ? [voiceNoteNode(id, el.textContent)] : [{type: 'p', children: [{text: el.textContent || ''}]}];
+  }
+
   if (tag === 'H1') return [{type: 'h1', children: inlineChildren(el)}];
   if (tag === 'H2') return [{type: 'h2', children: inlineChildren(el)}];
   if (tag === 'H3' || tag === 'H4' || tag === 'H5' || tag === 'H6') return [{type: 'h3', children: inlineChildren(el)}];
@@ -363,6 +369,7 @@ function serializeNodeToHtml(node) {
   const type = node.type || 'p';
 
   switch (type) {
+    case 'voice_note': return voiceNoteToHtml(node.noteId, node.noteName);
     case 'h1': return `<h1>${serializeInlineChildren(node.children)}</h1>`;
     case 'h2': return `<h2>${serializeInlineChildren(node.children)}</h2>`;
     case 'h3': case 'h4': case 'h5': case 'h6': return `<h3>${serializeInlineChildren(node.children)}</h3>`;

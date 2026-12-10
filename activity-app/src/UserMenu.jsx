@@ -2,7 +2,7 @@
 // este servidor, los ajustes por alcance y el tema. Reemplaza los botones
 // sueltos de Ajustes y de tema.
 import {useEffect, useState} from 'react';
-import {ArrowRightArrowLeft, ArrowRightFromSquare, Display, Hashtag, Moon, Person, PlugConnection, Server, Sun} from '@gravity-ui/icons';
+import {ArrowRightLeft as ArrowRightArrowLeft, LogOut as ArrowRightFromSquare, Monitor as Display, Hash as Hashtag, Moon, UserRound as Person, Plug as PlugConnection, Server, Sun} from 'lucide-react';
 import {Avatar, AvatarFallback, AvatarImage} from '@/components/ui/avatar';
 import {Button} from '@/components/ui/button';
 import {AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel} from '@/components/ui/alert-dialog';

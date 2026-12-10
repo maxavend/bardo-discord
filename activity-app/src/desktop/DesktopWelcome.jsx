@@ -1,7 +1,7 @@
 // Bienvenida de la app de escritorio: se muestra una vez, después del primer
 // inicio de sesión. Tres pasos cortos; todo se puede cambiar después.
 import {useEffect, useRef, useState} from 'react';
-import {Display, Moon, Sun} from '@gravity-ui/icons';
+import {Monitor as Display, Moon, Sun} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {useTheme} from '@/lib/theme';
 import {markWelcomeSeen} from '../web/web-session.js';

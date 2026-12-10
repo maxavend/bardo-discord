@@ -1,7 +1,7 @@
 // Ventana principal. Carga la web de Bardo con las protecciones de Electron:
 // contexto aislado, sandbox, sin Node en la página, navegación solo dentro de
-// Bardo y micrófono solo para Bardo (grabación de reuniones).
-import {BrowserWindow, nativeTheme, screen, session, shell} from 'electron';
+// Bardo y solicitudes de audio solo para Bardo.
+import {BrowserWindow, desktopCapturer, nativeTheme, screen, session, shell} from 'electron';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isAppUrl, isExternalWebUrl, ORIGIN} from './config.js';
@@ -15,6 +15,9 @@ const DEFAULT_SIZE = {width: 1280, height: 820};
 // Fondos del arranque de Bardo: sin destello blanco antes de que cargue la web.
 const BACKGROUND = {dark: '#16131c', light: '#fbfafc'};
 const HAS_CAPTION_OVERLAY = process.platform === 'win32' || process.platform === 'darwin';
+const [OS_MAJOR, OS_MINOR] = process.getSystemVersion().split('.').map(Number);
+const HAS_SYSTEM_AUDIO = process.platform === 'win32'
+  || (process.platform === 'darwin' && (OS_MAJOR > 14 || (OS_MAJOR === 14 && OS_MINOR >= 2)));
 
 function windowsCaption() {
   return {
@@ -26,19 +29,40 @@ function windowsCaption() {
 
 let permissionsReady = false;
 
-/** El micrófono (grabar reuniones) y el portapapeles, solo para páginas de Bardo. */
+/** Los permisos de captura se limitan al marco principal de Bardo. */
 function configurePermissions() {
   if (permissionsReady) return;
   permissionsReady = true;
   const allowed = new Set(['media', 'clipboard-sanitized-write', 'clipboard-read', 'fullscreen']);
+  if (HAS_SYSTEM_AUDIO) allowed.add('display-capture');
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    const fromBardo = isAppUrl(details.requestingUrl || contents.getURL());
+    const fromBardo = Boolean(contents) && isAppUrl(details.requestingUrl || contents.getURL());
     const audioOnly = permission !== 'media' || !(details.mediaTypes || []).includes('video');
-    callback(fromBardo && allowed.has(permission) && audioOnly);
+    const capture = permission === 'media' || permission === 'display-capture';
+    callback(fromBardo && allowed.has(permission) && audioOnly && (!capture || details.isMainFrame));
   });
-  session.defaultSession.setPermissionCheckHandler((contents, permission, requestingOrigin) => (
-    requestingOrigin === ORIGIN && allowed.has(permission)
-  ));
+  session.defaultSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
+    const capture = permission === 'media' || permission === 'display-capture';
+    const audioOnly = permission !== 'media' || details.mediaType !== 'video';
+    return requestingOrigin === ORIGIN && allowed.has(permission) && audioOnly && (!capture || details.isMainFrame);
+  });
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    const {frame, securityOrigin, userGesture, audioRequested, videoRequested} = request;
+    if (!HAS_SYSTEM_AUDIO || !frame || frame !== frame.top || !isAppUrl(frame.url)
+      || securityOrigin !== ORIGIN || !userGesture || !audioRequested || !videoRequested) {
+      callback(null);
+      return;
+    }
+    let display = null;
+    try {
+      // Chromium needs a display stream to acquire loopback. The renderer only encodes audio.
+      const sources = await desktopCapturer.getSources({types: ['screen'], thumbnailSize: {width: 0, height: 0}});
+      display = sources.find(source => source.display_id === String(screen.getPrimaryDisplay().id)) || sources[0];
+    } catch {
+      // Missing permission or display.
+    }
+    callback(display && !frame.detached && isAppUrl(frame.url) ? {video: display, audio: 'loopback'} : null);
+  });
 }
 
 function visibleOn(bounds) {
@@ -74,6 +98,7 @@ export async function createMainWindow({onNavigateOutside} = {}) {
       webSecurity: true,
       spellcheck: true,
       navigateOnDragDrop: false,
+      additionalArguments: HAS_SYSTEM_AUDIO ? ['--bardo-system-audio'] : [],
     },
   });
   if (saved?.maximized) window.maximize();

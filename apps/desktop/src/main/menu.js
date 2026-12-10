@@ -60,6 +60,7 @@ export function buildMenu({send, signOut, checkForUpdates}) {
         command('Documentos', 'go-docs', 'CmdOrCtrl+2'),
         command('Reuniones', 'go-planner', 'CmdOrCtrl+3'),
         command('Tareas', 'go-kanban', 'CmdOrCtrl+4'),
+        command('Notas de voz', 'go-voice', 'CmdOrCtrl+5'),
         {type: 'separator'},
         {role: 'reload', label: 'Recargar'},
         ...(app.isPackaged ? [] : [{role: 'toggleDevTools', label: 'Herramientas de desarrollo'}]),

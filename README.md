@@ -9,7 +9,7 @@ Todo ocurre dentro de una **Discord Activity** y se ejecuta sobre una arquitectu
 Bardo abre en **Inicio**, con el contexto del canal, documentos recientes, borradores pendientes y reuniones para continuar. Desde allí se accede a tres espacios principales:
 
 - **Docs** — documentación compartida, editor enriquecido, biblioteca y exportación.
-- **Reuniones** — planificación, agenda en vivo, control de tiempos, acuerdos y recap, con descarga de audios anteriores.
+- **Reuniones** — planificación, agenda en vivo, control de tiempos, acuerdos y recap, con grabaciones de audio en Bardo Web y Desktop.
 - **Tareas** — un tablero Kanban por canal, integrado con los miembros, los hilos y los avisos de Discord.
 
 La [guía de aceptación](UAT.md) describe los seis recorridos de prueba, los requisitos de Discord y la recuperación de datos locales anteriores. `/bardo` abre Inicio; los comandos de cada módulo mantienen sus destinos directos.
@@ -214,9 +214,17 @@ Bardo mantiene el contexto del bloque y del punto que están activos y utiliza e
 
 Cuando un bloque se acerca a su límite, Bardo puede advertir que quedan cinco minutos.
 
-### Audios anteriores
+### Notas de voz y grabaciones
 
-El MVP no permite iniciar nuevas grabaciones ni solicita acceso al micrófono. Los audios de versiones anteriores se conservan en **IndexedDB** del dispositivo original y se pueden reproducir y descargar desde el resumen de la reunión, mediante **Opciones de la grabación → Descargar audio**.
+En **Notas de voz** puedes grabar, importar audio del equipo, buscar por nombre y escuchar a distintas velocidades. Con **Crear extracto** marcas el inicio y el fin sobre la forma de onda, escuchas la selección y la guardas como una nota independiente. El original queda disponible.
+
+Dentro de un documento, **Grabar aquí** permite seguir escribiendo y guardar la grabación en el texto. **Insertar nota** abre la biblioteca. También puedes usar **Copiar para documento** y pegar una nota o un extracto en el editor. El documento conserva su nombre y referencia. El audio se reproduce en la cuenta y el dispositivo que lo guardaron.
+
+En **Ajustes de sonido** puedes elegir el micrófono, ajustar el procesamiento de voz y la calidad de grabación. Para comprobar ambos lados de una llamada, selecciona **Micrófono y audio de llamada** cuando la segunda fuente esté disponible y escucha la muestra.
+
+En la web puedes usar el micrófono y, en Chrome o Edge de escritorio, el audio de una pestaña. Desktop ofrece el audio del equipo en Windows y desde macOS 14.2. Si eliges **Ambos**, Bardo mezcla el micrófono con la segunda fuente y guarda un archivo de audio.
+
+En las reuniones, pulsa **Grabar**. En el resumen puedes reproducir y descargar la grabación o elegir **Guardar en Notas de voz** para recortarla. Bardo guarda los audios en IndexedDB del dispositivo.
 
 También se recuperan fragmentos de grabaciones interrumpidas anteriores y se conservan los audios de temas o bloques eliminados. Para recuperar otro contenido antiguo, consulta `/ayuda` → **Recuperar contenido anterior** antes de borrar datos del navegador o de Discord.
 

@@ -23,7 +23,7 @@
   margin-top: 6px;
   padding: 3px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: var(--muted);
 }
 .mcp-client-options label { position: relative; flex: 1 1 auto; min-width: 0; cursor: pointer; }
@@ -34,7 +34,7 @@
   padding: 6px 5px;
   min-height: 36px;
   text-align: center;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: 13px;
   font-weight: 500;
   color: var(--muted-foreground);
@@ -51,7 +51,7 @@
 .mcp-manual summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .mcp-manual[open] summary svg { transform: rotate(180deg); }
 .mcp-manual-body, .mcp-fallback { display: grid; gap: 8px; }
-.mcp-code-block { min-width: 0; padding: 8px 12px 12px; border-radius: 10px; background: var(--muted); }
+.mcp-code-block { min-width: 0; padding: 8px 12px 12px; border-radius: var(--radius-lg); background: var(--muted); }
 .mcp-code-heading { font-size: 12px; font-weight: 500; }
 .mcp-code-block code, .mcp-code-block pre {
   display: block; min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap;

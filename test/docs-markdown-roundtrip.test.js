@@ -35,6 +35,17 @@ function assertRoundTrip(value, message) {
   return result;
 }
 
+test('documentos sincronizados preservan notas de voz locales y nombres con caracteres de Markdown', () => {
+  const node = {type: 'voice_note', noteId: 'rec-123-a8', noteName: 'Revisión [A] \\ "voz" <prueba>', children: [{text: ''}]};
+  const {markdown} = assertRoundTrip([node], 'nota de voz');
+  assert.match(markdown, /\]\(bardo-voice:rec-123-a8\)$/);
+  const bad = {...node, noteId: '" onmouseover="no'};
+  assert.doesNotMatch(plateValueToHtml([bad]), /<bardo-voice-note|onmouseover/i);
+  assert.doesNotMatch(markdownToHtml('[externo](bardo-voice:../privado)'), /<bardo-voice-note/);
+  assert.doesNotMatch(markdownToHtml('<bardo-voice-note data-note-id="X">contenido</bardo-voice-note>'), /<bardo-voice-note/);
+  assert.deepEqual(htmlToPlateValue('<bardo-voice-note data-note-id="../otro">Nombre</bardo-voice-note>'), [{type: 'p', children: [{text: 'Nombre'}]}]);
+});
+
 const p = (...children) => ({type: 'p', children: children.map(c => (typeof c === 'string' ? {text: c} : c))});
 
 test('párrafos y saltos de línea sobreviven', () => {

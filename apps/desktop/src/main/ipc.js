@@ -88,6 +88,16 @@ export function registerIpc({sessionManager, getWindow}) {
     return true;
   });
 
+  handle('bardo:audio-settings', async (event, source) => {
+    if (source !== 'microphone' && source !== 'system') return;
+    if (process.platform === 'darwin') {
+      const pane = source === 'microphone' ? 'Privacy_Microphone' : 'Privacy_ScreenCapture';
+      await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`);
+    } else if (process.platform === 'win32') {
+      await shell.openExternal(source === 'microphone' ? 'ms-settings:privacy-microphone' : 'ms-settings:sound');
+    }
+  });
+
   // Avisa a la página que el navegador ya confirmó y falta un instante.
   sessionManager.on('authorized', () => getWindow()?.webContents.send('bardo:sign-in-progress', 'authorized'));
 }

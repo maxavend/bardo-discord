@@ -6,6 +6,7 @@ const MODULES = [
   ['Documentos', /#docs$/],
   ['Reuniones', /#planner$/],
   ['Tareas', /#kanban$/],
+  ['Notas de voz', /#voice$/],
 ];
 
 const isNarrow = page => (page.viewportSize()?.width ?? 1280) < 768;
@@ -25,6 +26,7 @@ test('el Hub lleva a cada módulo, marca el actual y ni la marca ni las pestaña
   for (const [label, url] of MODULES) {
     await hub.getByRole('link', {name: label}).click();
     await expect(page).toHaveURL(url);
+    await expect(page.getByText('Este documento ya no existe o no está compartido en este canal.')).toHaveCount(0);
     await expect(hub.getByRole('link', {name: label})).toHaveAttribute('aria-current', 'page');
     await expect(hub.locator('[aria-current="page"]')).toHaveCount(1);
     const box = await brand.boundingBox();

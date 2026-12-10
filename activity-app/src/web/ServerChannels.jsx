@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
-import {ChevronRight, Hashtag, Microphone} from '@gravity-ui/icons';
+import {ChevronRight, Hash as Hashtag, Mic as Microphone} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {gateFetch} from '../desktop/desktop-bridge.js';
 

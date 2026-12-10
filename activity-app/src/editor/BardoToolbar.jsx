@@ -12,6 +12,7 @@ import {
   toggleBlockquote,
   toggleChecklist,
 } from './bardo-editor-commands.js';
+import {voiceCommands} from './voice-commands.js';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -25,13 +26,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Kbd } from '@/components/ui/separator';
 import {
-  ArrowRotateLeft,
-  ArrowUturnCcwLeft,
-  ArrowUturnCwRight,
+  RotateCcw as ArrowRotateLeft,
+  Undo2 as ArrowUturnCcwLeft,
+  Redo2 as ArrowUturnCwRight,
   Bold,
   ChevronDown,
   ChevronRight,
-  CircleInfo,
+  Info as CircleInfo,
   Code,
   Copy,
   EllipsisVertical,
@@ -39,17 +40,17 @@ import {
   Heading2,
   Heading3,
   Italic,
-  LayoutCells,
+  Table2 as LayoutCells,
   Link,
-  ListOl,
-  ListUl,
+  ListOrdered as ListOl,
+  List as ListUl,
   Minus,
-  QuoteOpen,
+  Quote as QuoteOpen,
   SquareCheck,
   Strikethrough,
   Text,
   Underline,
-} from '@gravity-ui/icons';
+} from 'lucide-react';
 
 const BLOCK_TYPES = [
   { id: 'p', label: BLOCK_LABELS.p, icon: Text, shortcut: '' },
@@ -312,7 +313,7 @@ export function TableActionsMenu({ onAction }) {
 // Acciones de "Ver más" que abren un diálogo (el foco va a él, no al editor).
 const DIALOG_ACTIONS = new Set(['createLink']);
 
-export function MoreActionsMenu({ onAction, visibleActions }) {
+export function MoreActionsMenu({ onAction, visibleActions, voiceActions }) {
   const { markSelected, onCloseAutoFocus } = useMenuSelectionFocus();
   const handleAction = key => {
     markSelected(DIALOG_ACTIONS.has(key) ? 'dialog' : 'editor');
@@ -407,6 +408,15 @@ export function MoreActionsMenu({ onAction, visibleActions }) {
         )}
         {(showInline || showLists) && <DropdownMenuSeparator />}
         <DropdownMenuGroup>
+          {voiceCommands.filter(item => voiceActions?.[item.id]).map(({id, label, icon: Icon}) => (
+            <DropdownMenuItem key={id} onClick={() => {
+              markSelected('dialog');
+              voiceActions[id]();
+            }}>
+              <Icon aria-hidden="true" width={16} height={16} />
+              <span>{label}</span>
+            </DropdownMenuItem>
+          ))}
           <DropdownMenuItem onClick={() => handleAction('table')}>
             <LayoutCells width={16} height={16} />
             <span>{BLOCK_LABELS.table}</span>
@@ -446,7 +456,7 @@ export function MoreActionsMenu({ onAction, visibleActions }) {
   );
 }
 
-export function BardoToolbar({ toolbarContainerRef, onOpenLink, onCopyAll, onRemoveFormat }) {
+export function BardoToolbar({ voiceActions, toolbarContainerRef, onOpenLink, onCopyAll, onRemoveFormat }) {
   const editor = useEditorRef();
   // Estado del editor derivado del valor Y de la selección (useEditorSelector se
   // recalcula con cada cambio): p. ej. cambiar a "Título 2" sin mover el cursor
@@ -763,6 +773,7 @@ export function BardoToolbar({ toolbarContainerRef, onOpenLink, onCopyAll, onRem
           )}
           {inTable && <TableActionsMenu onAction={handleTableAction} />}
           <MoreActionsMenu
+            voiceActions={voiceActions}
             onAction={handleMoreAction}
             visibleActions={visibleToolbarActions}
           />

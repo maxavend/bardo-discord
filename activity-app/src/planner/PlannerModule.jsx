@@ -9,7 +9,7 @@ import {
   Play,
   Check,
   FileText,
-} from '@gravity-ui/icons';
+} from 'lucide-react';
 import {PlannerSessionHeader} from './PlannerSessionHeader.jsx';
 import {PlannerAgendaView} from './PlannerAgendaView.jsx';
 import {PlannerHomeView} from './PlannerHomeView.jsx';
@@ -107,18 +107,19 @@ import {
 import {
   RecordingController,
   RECORDING_STATUS,
-  describeMicrophoneError,
-  isMobileUserAgent,
 } from './recording-controller.js';
 import {
   recordingStorage,
   persistRecordingBinary,
   hydrateRecordingBinary,
   createChunkSink,
+  claimRecordingLock,
   recoverInProgressRecordings,
 } from './recording-storage.js';
 
-import {RECORDING_CAPTURE_ENABLED} from './recording-policy.js';
+import {getDocsStorageScope} from '../docs-storage.js';
+import {canRecordAudio} from './audio-sources.js';
+import {AudioSourcesDialog} from './AudioSourcesDialog.jsx';
 import {AGENDA_DOC_ORIGIN} from './minutes-doc.js';
 
 const REMOTE_POLL_MS = 4000;
@@ -140,6 +141,9 @@ function eventIdOf(event) {
 }
 
 export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onSaveDocToLibrary, onShareDocToChannel}) {
+  const recordingEnabled = canRecordAudio();
+  const recordingScope = `meeting:${getDocsStorageScope() || 'local'}`;
+  const [choosingRecordingSources, setChoosingRecordingSources] = useState(false);
   const [plannerState, setPlannerState] = useState(loadPlannerState);
   const [sessionState, setSessionState] = useState(() => loadLiveSessionState(plannerState));
   const [plannerEvents, setPlannerEvents] = useState(loadPlannerEvents);
@@ -179,6 +183,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   const [deleteSessionModal, setDeleteSessionModal] = useState({isOpen: false, session: null});
 
   const recordingControllerRef = useRef(null);
+  const recordingLockRef = useRef(null);
   const warned5MinBlockIdsRef = useRef(new Set());
   const transitionLockRef = useRef(false);
   const sessionStateRef = useRef(sessionState);
@@ -432,17 +437,26 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
 
   // ── Recording ─────────────────────────────────────────────────────────────
 
-  const persistCapturedRecording = useCallback(async (entity) => {
-    if (!entity) return null;
-    const persisted = await persistRecordingBinary(entity);
-    if (persisted.status === 'error') {
-      toast('No se pudo guardar el audio en este dispositivo. Descárgalo desde sus opciones antes de salir o recargar.');
-    } else {
-      // Full audio saved: incremental chunks are no longer needed.
-      recordingStorage.clearInProgress?.(persisted.id)?.catch?.(() => {});
-    }
-    return persisted;
+  const releaseRecordingLock = useCallback(() => {
+    recordingLockRef.current?.();
+    recordingLockRef.current = null;
   }, []);
+
+  const persistCapturedRecording = useCallback(async (entity) => {
+    try {
+      if (!entity) return null;
+      const persisted = await persistRecordingBinary(entity);
+      if (persisted.status === 'error') {
+        toast('No se pudo guardar el audio en este dispositivo. Descárgalo desde sus opciones antes de salir o recargar.');
+      } else {
+        // Full audio saved: incremental chunks are no longer needed.
+        await recordingStorage.clearInProgress(persisted.id).catch(() => {});
+      }
+      return persisted;
+    } finally {
+      if (!recordingControllerRef.current?.isActive()) releaseRecordingLock();
+    }
+  }, [releaseRecordingLock]);
 
   autoFinalizedHandlerRef.current = async (entity) => {
     const persisted = await persistCapturedRecording(entity);
@@ -450,23 +464,27 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     recordingPausedBySessionRef.current = false;
     commitSessionState(saveFinalizedRecording(sessionStateRef.current, persisted));
     toast(persisted.status === 'saved'
-      ? `La grabación se detuvo porque el micrófono dejó de responder. Se guardó lo que alcanzó a grabarse (${formatMsToClock(persisted.durationMs || 0)}).`
-      : 'El micrófono dejó de responder. El audio sigue en esta pestaña: descárgalo antes de salir.');
+      ? `${entity.interruptionReason} Se guardó lo que alcanzó a grabarse (${formatMsToClock(persisted.durationMs || 0)}).`
+      : 'La grabación se interrumpió. El audio sigue en esta pestaña: descárgalo antes de salir.');
   };
 
   useEffect(() => {
-    if (!RECORDING_CAPTURE_ENABLED) return undefined;
+    if (!recordingEnabled) return undefined;
     const controller = new RecordingController({
       onStatusChange: setRecordingStatus,
-      onError: (error) => toast(describeMicrophoneError(error, {isMobile: isMobileUserAgent()})),
+      onError: () => toast('No pudimos continuar la grabación. Revisa las fuentes de audio.'),
       onAutoFinalized: (entity) => {
         void autoFinalizedHandlerRef.current?.(entity);
       },
       chunkSink: createChunkSink(recordingStorage, (error) => console.warn('Bardo Planner: no se pudo guardar un fragmento de audio', error)),
     });
     recordingControllerRef.current = controller;
-    return () => controller.cleanup({clearContext: true});
-  }, []);
+    return () => {
+      recordingControllerRef.current = null;
+      controller.cleanup({clearContext: true});
+      releaseRecordingLock();
+    };
+  }, [recordingEnabled, releaseRecordingLock]);
 
   useEffect(() => {
     const previousGuard = window.__bardoBeforeNavigate;
@@ -560,16 +578,29 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     const key = `${plannerSessionId || ''}|${sessionId || ''}`;
     if ((!sessionId && !plannerSessionId) || recoveredSessionIdsRef.current.has(key)) return undefined;
     if (recordingControllerRef.current?.isActive()) return undefined;
-    recoveredSessionIdsRef.current.add(key);
     let cancelled = false;
-    recoverInProgressRecordings(sessionId, recordingStorage, {
-      plannerSessionId,
-      existingRecordingIds: (sessionStateRef.current.recordings || [])
-        .filter((recording) => recording.status === 'saved' || recording.binaryStorage === 'indexeddb')
-        .map((recording) => recording.id),
-    })
+    async function recover() {
+      await Promise.resolve();
+      if (cancelled) return null;
+      const release = await claimRecordingLock(recordingScope);
+      if (!release) return null;
+      try {
+        if (cancelled) return null;
+        return await recoverInProgressRecordings(sessionId, recordingStorage, {
+          plannerSessionId,
+          existingRecordingIds: (sessionStateRef.current.recordings || [])
+            .filter((recording) => recording.status === 'saved' || recording.binaryStorage === 'indexeddb')
+            .map((recording) => recording.id),
+        });
+      } finally {
+        release();
+      }
+    }
+    recover()
       .then((recovered) => {
-        if (cancelled || recovered.length === 0) return;
+        if (cancelled || !recovered) return;
+        recoveredSessionIdsRef.current.add(key);
+        if (recovered.length === 0) return;
         const current = sessionStateRef.current;
         if (current.sessionId !== sessionId && current.plannerSessionId !== plannerSessionId) return;
         let next = current;
@@ -583,7 +614,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     return () => {
       cancelled = true;
     };
-  }, [sessionState.sessionId, recoveryPlannerId, commitSessionState]);
+  }, [sessionState.sessionId, recoveryPlannerId, recordingScope, commitSessionState]);
 
   // MediaRecorder cannot survive reload. Chunks are already persisted every
   // second; this pagehide flush is a best-effort attempt to finalize cleanly.
@@ -639,7 +670,6 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     if (!controller?.isActive()) return null;
     recordingPausedBySessionRef.current = false;
     const entity = await controller.finalizeRecording();
-    if (!entity) return null;
     return persistCapturedRecording(entity);
   }, [persistCapturedRecording]);
 
@@ -843,38 +873,57 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
 
   // Recording context is always resolved from the runner. The user never has to
   // pick a Point that Bardo already knows is active.
-  const handleStartRecording = useCallback(async () => {
-    if (!RECORDING_CAPTURE_ENABLED || !recordingControllerRef.current) return;
+  const handleStartRecording = useCallback(async (capture) => {
+    setChoosingRecordingSources(false);
+    const controller = recordingControllerRef.current;
     const currentSession = sessionStateRef.current;
     const currentPlanner = plannerStateRef.current;
     const block = getActiveBlock(currentPlanner, currentSession);
     const point = getActivePoint(currentPlanner, currentSession);
-    if (!block) return;
+    if (!block || !controller) {
+      capture.close();
+      toast('Abre una reunión en curso para grabar su audio.');
+      return;
+    }
 
     try {
+      const release = await claimRecordingLock(recordingScope);
+      if (!release) {
+        capture.close();
+        toast('Ya hay otra pestaña grabando o recuperando audio para este canal.');
+        return;
+      }
+      if (controller !== recordingControllerRef.current || currentSession.sessionId !== sessionStateRef.current.sessionId) {
+        release();
+        capture.close();
+        return;
+      }
+      recordingLockRef.current = release;
       recordingPausedBySessionRef.current = false;
-      await recordingControllerRef.current.startRecording(
+      await controller.startRecording(
         currentSession.sessionId || `session-${Date.now()}`,
         block.id,
         block.title,
         point?.id || null,
         point?.title || null,
-        ['microphone'],
-        {plannerSessionId: currentSession.plannerSessionId || currentPlanner.id || null}
+        capture.inputs.map(input => input.id),
+        {plannerSessionId: currentSession.plannerSessionId || currentPlanner.id || null, capture}
       );
       setRecordingElapsedMs(0);
       toast(`Grabación iniciada: ${point?.title || block.title}`);
     } catch {
-      // Permission/runtime error is handled by RecordingController callback.
+      capture.close();
+      releaseRecordingLock();
     }
-  }, []);
+  }, [recordingScope, releaseRecordingLock]);
 
   const handleFinalizeRecording = useCallback(async () => {
-    if (!RECORDING_CAPTURE_ENABLED || !recordingControllerRef.current) return;
+    if (!recordingControllerRef.current) return;
     recordingPausedBySessionRef.current = false;
     const entity = await recordingControllerRef.current.finalizeRecording();
     if (entity) setSaveRecordingModal({isOpen: true, recordingEntity: entity});
-  }, []);
+    else releaseRecordingLock();
+  }, [releaseRecordingLock]);
 
   const handleSaveRecordingConfirmed = useCallback(async (finalizedEntity) => {
     setSaveRecordingModal({isOpen: false, recordingEntity: null});
@@ -888,11 +937,12 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   const handleDiscardRecording = useCallback(() => {
     const entity = saveRecordingModal.recordingEntity;
     if (entity?.blobUrl && typeof URL !== 'undefined') URL.revokeObjectURL(entity.blobUrl);
-    if (entity?.id) recordingStorage.clearInProgress?.(entity.id)?.catch?.(() => {});
+    if (entity?.id) void recordingStorage.clearInProgress(entity.id).catch(() => {}).finally(releaseRecordingLock);
+    else releaseRecordingLock();
     setSaveRecordingModal({isOpen: false, recordingEntity: null});
     recordingControllerRef.current?.discardRecording();
     toast('Grabación descartada');
-  }, [saveRecordingModal.recordingEntity]);
+  }, [saveRecordingModal.recordingEntity, releaseRecordingLock]);
 
   const handlePauseRecording = useCallback(() => {
     recordingPausedBySessionRef.current = false;
@@ -1651,7 +1701,8 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
               onSkipBlock={handleSkipBlock}
               onExtendBlock={handleExtendBlock}
               onSetUnlimited={handleSetUnlimited}
-              onStartRecording={handleStartRecording}
+              recordingEnabled={recordingEnabled}
+              onStartRecording={() => setChoosingRecordingSources(true)}
               onFinalizeRecording={handleFinalizeRecording}
               onPauseRecording={handlePauseRecording}
               onResumeRecording={handleResumeRecording}
@@ -1689,7 +1740,14 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
         blocks={plannerState.blocks}
       />
 
-      {RECORDING_CAPTURE_ENABLED && <RecordingSaveModal
+      {choosingRecordingSources && <AudioSourcesDialog
+        title="Grabar la reunión"
+        description="El audio quedará en el resumen de esta reunión, en este dispositivo."
+        onClose={() => setChoosingRecordingSources(false)}
+        onStart={capture => void handleStartRecording(capture)}
+      />}
+
+      {recordingEnabled && <RecordingSaveModal
         isOpen={saveRecordingModal.isOpen}
         recordingEntity={saveRecordingModal.recordingEntity}
         onClose={handleSaveRecordingConfirmed}

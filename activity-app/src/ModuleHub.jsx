@@ -2,7 +2,7 @@
 // Un solo lugar, siempre el mismo, para moverse entre Inicio, Documentos,
 // Reuniones y Tareas.
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {CalendarDaysIcon, Columns3Icon, FileTextIcon, HomeIcon} from '@/components/ui/animated-icons';
+import {CalendarDaysIcon, Columns3Icon, FileTextIcon, HomeIcon, MicIcon} from '@/components/ui/animated-icons';
 import {useIconAnimation} from '@/components/ui/animated-icons/use-icon-animation.js';
 import {useNarrowScreen} from '@/lib/use-narrow-screen.js';
 import {lensFilter, surfaceFilter} from './hub-lens.js';
@@ -12,9 +12,11 @@ export const HUB_MODULES = [
   {id: 'docs', label: 'Documentos', shortLabel: 'Docs', href: '#docs', Icon: FileTextIcon},
   {id: 'planner', label: 'Reuniones', href: '#planner', Icon: CalendarDaysIcon},
   {id: 'kanban', label: 'Tareas', href: '#kanban', Icon: Columns3Icon},
+  {id: 'voice', label: 'Notas de voz', shortLabel: 'Voz', href: '#voice', Icon: MicIcon},
 ];
 
 export function moduleForRoute(route) {
+  if (route.type === 'voice') return 'voice';
   if (route.type === 'home') return 'home';
   if (route.type === 'planner') return 'planner';
   if (route.type === 'kanban') return 'kanban';
@@ -23,7 +25,7 @@ export function moduleForRoute(route) {
 
 /** La barra móvil solo aparece en la vista principal de cada módulo. */
 export function routeShowsHubBar(route) {
-  if (route.type === 'home' || route.type === 'library') return true;
+  if (route.type === 'home' || route.type === 'library' || route.type === 'voice') return true;
   if (route.type === 'planner') return !route.tab || route.tab === 'home';
   if (route.type === 'kanban') return !route.cardId;
   return false;

@@ -1,7 +1,7 @@
 {
   "name": "bardo-desktop",
   "productName": "Bardo Desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Bardo para macOS y Windows: tus documentos, reuniones y tareas de Discord en una app de escritorio.",
   "author": "Bardo",

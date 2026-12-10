@@ -1,6 +1,6 @@
 import { useRef, useEffect, useCallback } from 'react';
 import { useEditorRef } from 'platejs/react';
-import { Grip } from '@gravity-ui/icons';
+import { Grip } from 'lucide-react';
 
 export function BardoBlockDragHandle({ shellRef, bodyRef }) {
   const editor = useEditorRef();

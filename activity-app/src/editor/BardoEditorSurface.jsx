@@ -9,7 +9,7 @@ export const BardoEditorSurface = forwardRef(function BardoEditorSurface({ onFoc
       role="textbox"
       aria-label="Contenido del documento"
       aria-multiline="true"
-      placeholder="Escribe aquí. Usa / para insertar títulos, listas o tablas…"
+      placeholder="Escribe o usa / para insertar un bloque…"
       onFocus={onFocus}
       onBlur={onBlur}
       {...props}

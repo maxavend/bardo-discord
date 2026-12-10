@@ -13,6 +13,7 @@ export function desktopShortcuts() {
     {keys: [mod, '4'], label: 'Tareas'},
     {keys: [mod, shiftKey(), 'O'], label: 'Mis servidores'},
     {keys: [mod, '/'], label: 'Ver los atajos'},
+    {keys: [mod, '5'], label: 'Notas de voz'},
   ];
 }
 
