@@ -5,7 +5,7 @@ import {mintChannelSession} from './discord-auth.js';
 import {readRequestText, RequestBodyTooLargeError} from './request-body.js';
 import {canUserViewChannel, isDiscordUnavailableError} from './discord-permissions.js';
 import {overRateLimit, webError, webJson} from './web-auth.js';
-import {userGuildForContent} from './web-channels.js';
+import {listUserChannels, userGuildForContent} from './web-channels.js';
 import {summarizeChannelContent} from './web-channel-content.js';
 
 // Ids de Discord (y los de los fixtures de prueba): nunca llegan sin codificar a una URL.
@@ -20,6 +20,21 @@ export function principalUser(principal) {
     global_name: principal.username,
     avatar: principal.avatar,
   };
+}
+
+/** El directorio puede cargar solo membresías o un servidor concreto. */
+export async function handleChannelDirectory(url, env, principal) {
+  const guildId = url.searchParams.get('guild_id');
+  if (guildId !== null) {
+    if (!ID_PATTERN.test(guildId)) return webError(400, 'invalid_guild', 'Ese servidor no es válido. Elige otro.');
+    const guild = await userGuildForContent(env, guildId, principal.userId);
+    return webJson({guilds: guild ? [guild] : [], truncated: false, partial: false});
+  }
+  const directoryOnly = url.searchParams.get('directory') === '1';
+  const recentGuilds = directoryOnly
+    ? [...new Set((url.searchParams.get('recent') || '').split(',').filter(id => ID_PATTERN.test(id)))].slice(0, 5).sort()
+    : [];
+  return webJson(await listUserChannels(env, principal.userId, {directoryOnly, recentGuilds}));
 }
 
 /** Resumen de qué hay en cada canal visible de un servidor. */

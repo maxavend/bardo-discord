@@ -428,7 +428,7 @@ function MobileBar({active, onNavigate}) {
   const minimized = useMinimizeOnScroll(shown);
   const {navRef, lensHandlers} = useHubLens({active, enabled: shown, tabSelector: '.module-hub-bar-item', liftedSize: barLensSize, onNavigate});
   useGlassSurface(navRef, shown);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     if (shown) root.dataset.hubBar = 'visible';
     else delete root.dataset.hubBar;

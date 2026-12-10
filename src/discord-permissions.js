@@ -270,8 +270,7 @@ export function createDiscordPermissionChecker(env, guildId, userId) {
   };
 
   const computeChannelPermissionsUncached = async channelId => {
-    const [guild, member, roles] = await Promise.all([loadGuild(), loadMember(), loadRoles()]);
-    const channel = await loadChannel(channelId);
+    const [guild, member, roles, channel] = await Promise.all([loadGuild(), loadMember(), loadRoles(), loadChannel(channelId)]);
     if (!channel || String(channel.guild_id) !== String(guildId)) return 0n;
 
     const isOwner = String(guild?.owner_id) === String(userId);

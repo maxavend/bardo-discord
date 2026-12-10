@@ -249,7 +249,7 @@ export default function PersonalRecorder({userId, view, onViewChange, finalFocus
     </Dialog>
     {showSource && <AudioSourcesDialog userId={userId} finalFocus={finalFocus} onClose={close} onStart={capture => void start(capture)} onLibrary={openLibrary} />}
     {active && <section aria-label="Grabación en curso"
-      data-open="true" className="t-panel-slide fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+4.5rem)] z-40 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-2xl border border-border bg-popover px-3 py-2 shadow-lg sm:bottom-4">
+      data-open="true" className="t-panel-slide personal-recorder-dock fixed inset-x-3 z-40 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-2xl border border-border bg-popover px-3 py-2 shadow-lg">
       <span className="inline-flex items-center gap-2 text-sm font-medium" role="status">
         <span aria-hidden="true" className={`size-2 rounded-full transition-colors ${paused ? 'bg-muted-foreground' : 'bg-destructive'}`} />
         {paused ? 'En pausa' : busy ? (status === RECORDING_STATUS.STARTING ? 'Preparando…' : 'Finalizando…') : 'Grabando'}
@@ -266,7 +266,7 @@ export default function PersonalRecorder({userId, view, onViewChange, finalFocus
       </div>
     </section>}
     {!showReview && review && !view && <Button
-      className="fixed right-3 bottom-[calc(env(safe-area-inset-bottom,0px)+4.5rem)] z-40 shadow-lg sm:bottom-4"
+      className="personal-recorder-dock fixed right-3 z-40 shadow-lg"
       onClick={() => onViewChange('review')}>Revisar grabación</Button>}
     {showReview && <Dialog open onOpenChange={open => { if (!open && !saving) close(); }}>
       <DialogContent finalFocus={finalFocus} showCloseButton={!saving}>

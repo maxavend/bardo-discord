@@ -106,6 +106,24 @@ test('el selector muestra solo servidores de la persona y canales que puede ver'
   assert.deepEqual(guilds[0].channels, [{id: CHANNEL, name: 'general', type: 0, category: 'General'}]);
 });
 
+test('el directorio ligero solo pide membresías; un servidor directo no recorre los demás', async () => {
+  const {env, calls} = createWebEnv();
+  const browser = createBrowser(worker, env);
+  await browser.login();
+  calls.length = 0;
+  const directory = await (await browser.fetch('/api/web/channels?directory=1')).json();
+  assert.deepEqual(directory.guilds, [{id: GUILD, name: 'Mi servidor', icon: null, channels: null}]);
+  assert.equal(calls.filter(call => /\/roles$|\/channels$/.test(call)).length, 0);
+  calls.length = 0;
+  const selected = await (await browser.fetch(`/api/web/channels?guild_id=${GUILD}`)).json();
+  assert.deepEqual(selected.guilds[0].channels.map(channel => channel.id), [CHANNEL]);
+  assert.equal(calls.some(call => call.includes('/users/@me/guilds') || call.includes('guild-ajeno')), false);
+  const denied = await (await browser.fetch('/api/web/channels?guild_id=guild-ajeno')).json();
+  assert.deepEqual(denied.guilds, []);
+  const recent = await (await browser.fetch(`/api/web/channels?directory=1&recent=${GUILD}`)).json();
+  assert.deepEqual(recent.guilds[0].channels.map(channel => channel.id), [CHANNEL]);
+});
+
 test('un servidor propio sin canales visibles aparece vacío sin exponer los canales privados', async () => {
   const {env} = createWebEnv();
   const baseFetch = env.DISCORD_FETCH;

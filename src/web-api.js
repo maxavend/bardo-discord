@@ -3,7 +3,7 @@
 // el mismo Bearer por canal que usa la Activity.
 import {enforceUserRateLimit} from './request-security.js';
 import {discordUnavailableResponse, isDiscordUnavailableError} from './discord-permissions.js';
-import {handleChannelContent, handleChannelSession, principalUser} from './channel-access.js';
+import {handleChannelContent, handleChannelDirectory, handleChannelSession, principalUser} from './channel-access.js';
 import {
   isSameOriginMutation,
   isWebRequest,
@@ -12,7 +12,6 @@ import {
   webError,
   webJson,
 } from './web-auth.js';
-import {listUserChannels} from './web-channels.js';
 import {listMcpGrantsForUser, revokeMcpGrantForUser} from './web-db.js';
 
 const PREFIX = '/api/web/';
@@ -74,7 +73,7 @@ async function routeWebApi(request, url, env) {
   if (!session) return signInRequired();
   if (path === 'channels') {
     if (request.method !== 'GET') return methodNotAllowed();
-    return webJson(await listUserChannels(env, session.userId));
+    return handleChannelDirectory(url, env, session);
   }
   if (path === 'channel-content') {
     if (request.method !== 'GET') return methodNotAllowed();

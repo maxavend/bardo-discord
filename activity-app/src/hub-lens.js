@@ -19,6 +19,9 @@ let svg = null;
 
 export function lensRefractionSupported() {
   if (typeof navigator === 'undefined' || typeof document === 'undefined') return false;
+  // En teléfonos, generar mapas y refractar cada frame cuesta más que el
+  // vidrio esmerilado. Conserva el efecto óptico completo en escritorio.
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) return false;
   const ua = navigator.userAgent;
   return /\bChrome\//.test(ua) && !/Firefox|FxiOS|CriOS|EdgiOS/.test(ua);
 }

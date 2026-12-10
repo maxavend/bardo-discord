@@ -22,8 +22,8 @@ const normalize = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, ''
 const hasNameAndId = item => typeof item?.id === 'string' && typeof item.name === 'string';
 
 function usableGuild(guild) {
-  return hasNameAndId(guild) && Array.isArray(guild.channels) && guild.channels.every(channel =>
-    hasNameAndId(channel) && (channel.category == null || typeof channel.category === 'string'));
+  return hasNameAndId(guild) && (guild.channels === null || (Array.isArray(guild.channels) && guild.channels.every(channel =>
+    hasNameAndId(channel) && (channel.category == null || typeof channel.category === 'string'))));
 }
 
 function SignIn({message}) {
@@ -90,7 +90,7 @@ function ChannelPicker({user, message}) {
       window.removeEventListener('popstate', update);
     };
   }, []);
-  const [state, setState] = useState({status: 'loading', guilds: [], truncated: false, partial: false});
+  const [state, setState] = useState({status: 'loading', guilds: [], truncated: false, partial: false, scope: selectedServer()});
   const [query, setQuery] = useState('');
   const [serverId, setServerId] = useState(selectedServer);
   const [opening, setOpening] = useState(null);
@@ -106,9 +106,13 @@ function ChannelPicker({user, message}) {
     request.current = controller;
     let timedOut = false;
     const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 15000);
-    setState(previous => ({...previous, status: previous.status === 'ready' ? 'ready' : 'loading', refreshing: true, message: null}));
+    setState(previous => previous.scope === serverId
+      ? {...previous, status: previous.status === 'ready' ? 'ready' : 'loading', refreshing: true, message: null}
+      : {status: 'loading', guilds: [], truncated: false, partial: false, scope: serverId, refreshing: true});
     try {
-      const response = await gateFetch('channels', {signal: controller.signal});
+      const recent = [...new Set(readRecentChannels(user.id).map(item => item.guildId))].join(',');
+      const query = serverId ? {guild_id: serverId} : {directory: '1', recent};
+      const response = await gateFetch('channels', {query, signal: controller.signal});
       if (controller.signal.aborted) return;
       if (response.status === 401) { setExpired(true); return; }
       const payload = await response.json().catch(() => null);
@@ -116,17 +120,17 @@ function ChannelPicker({user, message}) {
         throw new Error(payload?.message || 'No pudimos leer tus servidores de Discord. Inténtalo de nuevo.');
       }
       if (controller.signal.aborted) return;
-      const guilds = payload.guilds.filter(usableGuild);
+      const guilds = payload.guilds.filter(guild => usableGuild(guild) && (!serverId || Array.isArray(guild.channels)));
       const incomplete = guilds.length !== payload.guilds.length;
       if (incomplete && !guilds.length) throw new Error('La lista de canales llegó incompleta. Vuelve a consultarla.');
-      setState({status: 'ready', refreshing: false, guilds, truncated: Boolean(payload.truncated), partial: incomplete || Boolean(payload.partial)});
+      setState({status: 'ready', scope: serverId, refreshing: false, guilds, truncated: Boolean(payload.truncated), partial: incomplete || Boolean(payload.partial)});
     } catch (error) {
-      if (controller.signal.aborted && !timedOut) return;
+      if (request.current !== controller || (controller.signal.aborted && !timedOut)) return;
       const detail = timedOut ? 'Discord está tardando demasiado. Inténtalo de nuevo.'
         : error instanceof TypeError ? 'No pudimos conectar con Bardo. Revisa tu conexión e inténtalo de nuevo.' : error.message;
       setState(previous => ({...previous, status: previous.status === 'ready' ? 'ready' : 'error', refreshing: false, message: detail}));
     } finally { clearTimeout(timeout); }
-  }, []);
+  }, [serverId, user.id]);
 
   useEffect(() => {
     void load();
@@ -145,11 +149,11 @@ function ChannelPicker({user, message}) {
   }, []);
 
   useEffect(() => {
-    if (!pendingFocus.current || state.status !== 'ready') return;
+    if (!pendingFocus.current || state.status !== 'ready' || state.scope !== serverId) return;
     const previousLink = !serverId && document.getElementById(`web-server-${lastServer.current}`);
     (previousLink || heading.current)?.focus();
     pendingFocus.current = false;
-  }, [serverId, state.status]);
+  }, [serverId, state.status, state.scope]);
 
   const navigate = (event, nextServer) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -168,7 +172,7 @@ function ChannelPicker({user, message}) {
   const channels = (server?.channels || []).filter(channel => normalize(`${channel.name} ${channel.category || ''}`).includes(normalized));
   const recents = useMemo(() => readRecentChannels(user.id).flatMap(({guildId, channelId}) => {
     const guild = state.guilds.find(item => item.id === guildId);
-    const channel = guild?.channels.find(item => item.id === channelId);
+    const channel = guild?.channels?.find(item => item.id === channelId);
     return channel ? [{guild, channel}] : [];
   }), [state.guilds, user.id]);
 
@@ -204,8 +208,8 @@ function ChannelPicker({user, message}) {
           {message && <p className="web-gate-alert" role="alert">{message}</p>}
           {(state.message || state.partial) && <div className="web-gate-alert web-home-notice" role="alert"><p>{state.message || 'No pudimos consultar todos tus servidores. Puedes entrar a los disponibles o intentar de nuevo.'}</p>{retry}</div>}
           {state.truncated && <p className="web-home-notice web-gate-note">Mostramos una parte de tus servidores con Bardo. Para llegar a otro, abre Bardo desde ese canal en Discord.</p>}
-          {state.status === 'loading' && <LoadingSkeleton label="Buscando tus servidores…" rows={2} />}
-          {state.status === 'ready' && <>
+          {(state.status === 'loading' || state.scope !== serverId) && <LoadingSkeleton label={serverId ? 'Buscando tus canales…' : 'Buscando tus servidores…'} rows={2} />}
+          {state.status === 'ready' && state.scope === serverId && <>
             <section className="web-home-directory" aria-label={serverId ? 'Canales disponibles' : 'Servidores disponibles'}>
               <div className={`web-home-toolbar${serverId ? ' web-home-toolbar--sticky' : ''}`}>
                 <Search query={query} setQuery={setQuery} server={Boolean(serverId)} />
@@ -216,15 +220,15 @@ function ChannelPicker({user, message}) {
                 <p className="web-home-count">{state.guilds.length === 1 ? '1 servidor con Bardo' : `${state.guilds.length} servidores con Bardo`}</p>
                 <ul className="web-home-servers">{guilds.map(guild => <li key={guild.id}>
                   <a id={`web-server-${guild.id}`} className="web-home-server" href={`/?server=${guild.id}`} onClick={event => navigate(event, guild.id)}>
-                    <ServerIcon guild={guild} /><span className="web-home-server-copy"><span className="web-home-server-name">{guild.name}</span><span className="web-home-server-meta">{guild.channels.length === 1 ? '1 canal disponible' : `${guild.channels.length} canales disponibles`}</span></span><ChevronRight width={18} height={18} aria-hidden="true" />
+                    <ServerIcon guild={guild} /><span className="web-home-server-copy"><span className="web-home-server-name">{guild.name}</span><span className="web-home-server-meta">{guild.channels === null ? 'Ver canales' : guild.channels.length === 1 ? '1 canal disponible' : `${guild.channels.length} canales disponibles`}</span></span><ChevronRight width={18} height={18} aria-hidden="true" />
                   </a>
                 </li>)}</ul>
               </>}
               {!serverId && !state.guilds.length && <EmptyState title="No encontramos servidores con Bardo">Aquí aparecen los servidores donde estás tú y está instalado Bardo. Agrégalo a un servidor que administres o pide a su administrador que lo instale. Después, pulsa Actualizar; puede tardar un minuto en aparecer.</EmptyState>}
               {serverId && !server && <EmptyState title="Este servidor no está disponible" action={retry}>Comprueba que sigues en el servidor y que Bardo está instalado. También puedes volver a Mis servidores y elegir otro.</EmptyState>}
-              {server && !server.channels.length && <EmptyState title="No hay canales disponibles">Bardo está en este servidor, pero no encontramos canales a los que tengas acceso. Pide a su administrador que revise tus permisos y los de Bardo; después, pulsa Actualizar.</EmptyState>}
-              {server?.channels.length > 0 && <ServerChannels key={server.id} server={server} channels={channels} onOpen={open} opening={opening} onExpired={setExpired} />}
-              {normalized && (serverId ? server?.channels.length > 0 && !channels.length : state.guilds.length > 0 && !guilds.length) && <div className="web-home-no-results">
+              {server && !server.channels?.length && <EmptyState title="No hay canales disponibles">Bardo está en este servidor, pero no encontramos canales a los que tengas acceso. Pide a su administrador que revise tus permisos y los de Bardo; después, pulsa Actualizar.</EmptyState>}
+              {server?.channels?.length > 0 && <ServerChannels key={server.id} server={server} channels={channels} onOpen={open} opening={opening} onExpired={setExpired} />}
+              {normalized && (serverId ? server?.channels?.length > 0 && !channels.length : state.guilds.length > 0 && !guilds.length) && <div className="web-home-no-results">
                 <p role="status">{serverId ? 'Ningún canal coincide' : 'Ningún servidor coincide'} con «{query.trim()}».</p><Button variant="outline" onClick={() => setQuery('')}>Limpiar búsqueda</Button>
               </div>}
             </section>

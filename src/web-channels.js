@@ -23,11 +23,12 @@ const BOT_GUILDS_PAGE = 200;
 const BOT_GUILDS_MAX_PAGES = 5;
 const MAX_GUILDS_CHECKED = 50;
 const MAX_GUILDS_LISTED = 25;
-const CONCURRENCY = 5;
+const CONCURRENCY = 8;
 
 // Abrir el selector varias veces seguidas no vuelve a recorrer Discord.
 const RESULT_TTL_MS = 60_000;
 const resultCaches = new WeakMap();
+const botGuildCaches = new WeakMap();
 
 async function discordGet(env, path, {notFound} = {}) {
   const fetchImpl = env.DISCORD_FETCH || fetch;
@@ -54,7 +55,7 @@ async function discordGet(env, path, {notFound} = {}) {
   return response.json();
 }
 
-async function listBotGuilds(env) {
+async function fetchBotGuilds(env) {
   const guilds = [];
   let after = '0';
   for (let page = 0; page < BOT_GUILDS_MAX_PAGES; page += 1) {
@@ -65,6 +66,21 @@ async function listBotGuilds(env) {
     after = String(batch[batch.length - 1]?.id || after);
   }
   return {guilds, complete: false};
+}
+
+// La lista de instalaciones es común a todas las cuentas; nunca contiene
+// permisos de usuario. Cacheamos solo respuestas completas y resueltas.
+async function listBotGuilds(env) {
+  if (Number(env.DISCORD_PERMISSION_CACHE_TTL_MS) === 0) return fetchBotGuilds(env);
+  const fetchImpl = env.DISCORD_FETCH || fetch;
+  const token = String(env.DISCORD_TOKEN).trim();
+  let cache = botGuildCaches.get(fetchImpl);
+  if (!cache) { cache = new Map(); botGuildCaches.set(fetchImpl, cache); }
+  const hit = cache.get(token);
+  if (hit && hit.expiresAt > Date.now()) return hit.result;
+  const result = await fetchBotGuilds(env);
+  if (result.complete) cache.set(token, {result, expiresAt: Date.now() + RESULT_TTL_MS});
+  return result;
 }
 
 /** fetch que responde con datos ya cargados y deja pasar todo lo demás a Discord. */
@@ -103,7 +119,7 @@ function sortChannels(visible, all) {
 }
 
 /** Canales visibles de un servidor, o null si la persona no es miembro. */
-async function visibleGuild(env, guild, userId) {
+async function visibleGuild(env, guild, userId, {directoryOnly = false} = {}) {
   const guildId = String(guild.id);
   const encodedGuild = encodeURIComponent(guildId);
   const memberPath = `/guilds/${encodedGuild}/members/${encodeURIComponent(userId)}`;
@@ -112,6 +128,10 @@ async function visibleGuild(env, guild, userId) {
   if (String(member.user?.id) !== String(userId) || !Array.isArray(member.roles)) {
     throw new DiscordUnavailableError('Unexpected Discord member data');
   }
+
+  // El home necesita solo verificar membresía. Los permisos y canales se
+  // consultan al elegir el servidor (o para un servidor reciente).
+  if (directoryOnly) return {id: guildId, name: guild.name || 'Servidor', icon: guild.icon ?? null, channels: null};
 
   const [guildData, roles, channels] = await Promise.all([
     discordGet(env, `/guilds/${encodedGuild}`),
@@ -164,50 +184,49 @@ export async function userGuildForContent(env, guildId, userId) {
   }
 }
 
-async function loadUserChannels(env, userId) {
+async function loadUserChannels(env, userId, {directoryOnly = false, recentGuilds = []} = {}) {
   const {guilds: botGuilds, complete} = await listBotGuilds(env);
   let truncated = !complete || botGuilds.length > MAX_GUILDS_CHECKED;
   const pending = botGuilds.slice(0, MAX_GUILDS_CHECKED);
   const guilds = [];
   let unavailable = null;
 
-  for (let start = 0; start < pending.length; start += CONCURRENCY) {
-    const settled = await Promise.allSettled(pending.slice(start, start + CONCURRENCY)
-      .map(guild => visibleGuild(env, guild, userId)));
-    for (const result of settled) {
-      if (result.status === 'fulfilled') {
-        if (result.value) guilds.push(result.value);
-        continue;
+  // Pool de trabajo: una respuesta lenta ya no detiene todo un lote.
+  // El límite de concurrencia protege el rate limit compartido de Discord.
+  let cursor = 0;
+  const results = new Array(pending.length);
+  const recent = new Set(recentGuilds);
+  await Promise.all(Array.from({length: Math.min(CONCURRENCY, pending.length)}, async () => {
+    while (cursor < pending.length && guilds.length < MAX_GUILDS_LISTED) {
+      const index = cursor++;
+      const guild = pending[index];
+      try {
+        const value = await visibleGuild(env, guild, userId, {directoryOnly: directoryOnly && !recent.has(String(guild.id))});
+        if (value) { results[index] = value; guilds.push(value); }
+      } catch (error) {
+        if (isDiscordUnavailableError(error)) unavailable = error;
+        else console.warn('Bardo web: servidor omitido', error?.message || error);
       }
-      // Un servidor caído no impide abrir los demás. No devolvemos metadatos
-      // del servidor fallido: su membresía puede no haberse podido comprobar.
-      if (isDiscordUnavailableError(result.reason)) {
-        unavailable = result.reason;
-        continue;
-      }
-      console.warn('Bardo web: servidor omitido', result.reason?.message || result.reason);
     }
-    if (guilds.length >= MAX_GUILDS_LISTED) {
-      truncated = truncated || guilds.length > MAX_GUILDS_LISTED || start + CONCURRENCY < pending.length;
-      break;
-    }
-  }
+  }));
+  truncated ||= cursor < pending.length || guilds.length > MAX_GUILDS_LISTED;
 
   if (unavailable && !guilds.length) throw unavailable;
 
   return {
-    guilds: guilds.slice(0, MAX_GUILDS_LISTED).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    guilds: results.filter(Boolean).slice(0, MAX_GUILDS_LISTED).sort((a, b) => a.name.localeCompare(b.name, 'es')),
     truncated,
     partial: Boolean(unavailable),
   };
 }
 
 /** {guilds: [{id, name, icon, channels: [{id, name, type, category}]}], truncated, partial} */
-export function listUserChannels(env, userId) {
-  const key = String(userId);
+export function listUserChannels(env, userId, options = {}) {
+  const user = String(userId);
+  const key = JSON.stringify([String(env.DISCORD_TOKEN).trim(), user, Boolean(options.directoryOnly), options.recentGuilds || []]);
   const configured = Number(env?.DISCORD_PERMISSION_CACHE_TTL_MS);
   const ttl = Number.isFinite(configured) ? configured : RESULT_TTL_MS;
-  if (ttl <= 0) return loadUserChannels(env, key);
+  if (ttl <= 0) return loadUserChannels(env, user, options);
 
   const fetchImpl = env.DISCORD_FETCH || fetch;
   let cache = resultCaches.get(fetchImpl);
@@ -217,7 +236,7 @@ export function listUserChannels(env, userId) {
   }
   const hit = cache.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.promise;
-  const promise = loadUserChannels(env, key);
+  const promise = loadUserChannels(env, user, options);
   cache.set(key, {promise, expiresAt: Date.now() + ttl});
   const removeIncomplete = () => {
     if (cache.get(key)?.promise === promise) cache.delete(key);

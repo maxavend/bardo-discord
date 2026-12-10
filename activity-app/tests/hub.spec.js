@@ -39,6 +39,30 @@ test('el Hub lleva a cada módulo, marca el actual y ni la marca ni las pestaña
   if (!isNarrow(page)) expect([...hubPositions]).toHaveLength(1);
 });
 
+test('la barra móvil conserva cinco áreas iguales y textos de 12px regular', async ({page}) => {
+  test.skip(!isNarrow(page), 'barra inferior solo en móvil');
+  const bar = page.locator('.module-hub-bar');
+  await expect(bar).toBeVisible();
+  const geometry = await bar.locator('.module-hub-bar-item').evaluateAll(items => items.map(item => {
+    const bounds = item.getBoundingClientRect();
+    const label = item.querySelector('.module-hub-bar-label');
+    const text = label.getBoundingClientRect();
+    const style = getComputedStyle(label);
+    return {width: bounds.width, height: bounds.height, textWidth: text.width, textHeight: text.height,
+      fontSize: style.fontSize, fontWeight: style.fontWeight, fits: label.scrollWidth <= label.clientWidth + 1};
+  }));
+  expect(geometry).toHaveLength(5);
+  for (const item of geometry) {
+    expect(Math.abs(item.width - geometry[0].width)).toBeLessThan(1);
+    expect(Math.abs(item.height - geometry[0].height)).toBeLessThan(1);
+    expect(Math.abs(item.textWidth - geometry[0].textWidth)).toBeLessThan(1);
+    expect(item.textHeight).toBe(14);
+    expect(item.fontSize).toBe('12px');
+    expect(item.fontWeight).toBe('400');
+    expect(item.fits).toBe(true);
+  }
+});
+
 test('la barra móvil solo aparece en la vista principal de cada módulo', async ({page}) => {
   test.skip(!isNarrow(page), 'barra inferior solo en móvil');
   const bar = page.getByRole('navigation', {name: 'Módulos de Bardo'});

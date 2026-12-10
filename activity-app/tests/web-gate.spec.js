@@ -17,7 +17,7 @@ const LONG_SERVER = 'Comunidad de diseño y desarrollo con un nombre muy largo p
 async function withAccount(page, guilds = [STUDIO]) {
   await asWebApp(page);
   await page.route('**/api/web/session', route => json(route, 200, {user: USER}));
-  await page.route('**/api/web/channels', route => json(route, 200, {guilds, truncated: false}));
+  await page.route(url => url.pathname === '/api/web/channels', route => json(route, 200, {guilds, truncated: false}));
   await page.route('**/api/web/channel-content?*', route => {
     const guild = guilds.find(item => item.id === new URL(route.request().url()).searchParams.get('guild_id'));
     return guild ? json(route, 200, contentFor(guild)) : json(route, 403, {});
@@ -112,6 +112,27 @@ test('sin sesión pide entrar con Discord y explica el error del login', async (
   await expect(signIn).toHaveAttribute('href', /^\/auth\/discord\?return_to=/);
   await expectNoHorizontalOverflow(page);
   expect(workspaceRequests).toEqual([]);
+});
+
+test('carga el directorio ligero y pide canales solo al elegir un servidor', async ({page}) => {
+  await withAccount(page);
+  const requested = [];
+  await page.route(url => url.pathname === '/api/web/channels', route => {
+    const params = new URL(route.request().url()).searchParams;
+    requested.push(params.get('guild_id') || 'directory');
+    return json(route, 200, {guilds: params.has('guild_id')
+      ? [STUDIO] : [{...STUDIO, channels: null}], truncated: false});
+  });
+  await page.goto('/');
+  const server = page.getByRole('link', {name: /Estudio Bardo/});
+  await expect(server).toContainText('Ver canales');
+  expect(requested).toEqual(['directory']);
+  await server.click();
+  await expect(page.getByRole('button', {name: /canal-0/})).toBeVisible();
+  expect(requested).toEqual(['directory', '200']);
+  await page.getByRole('link', {name: 'Mis servidores', exact: true}).click();
+  await expect(server).toBeVisible();
+  expect(requested).toEqual(['directory', '200', 'directory']);
 });
 
 test('la raíz mantiene el home aunque haya un canal reciente y permite retomarlo', async ({page}) => {
@@ -304,7 +325,9 @@ async function mockRecordingSources(page) {
 test('graba una nota de voz, la guarda y la recupera al volver a Bardo', async ({page}) => {
   await withChannel(page);
   await mockRecordingSources(page);
-  await page.goto('/?guild=200&channel=300#home');
+  await page.goto('/?guild=200&channel=300#docs');
+  await expect(page.locator('.doc-topbar').getByRole('button', {name: 'Grabar audio', exact: true})).toHaveCount(0);
+  await page.getByRole('navigation', {name: 'Módulos de Bardo'}).getByRole('link', {name: 'Inicio'}).click();
   const trigger = page.getByRole('button', {name: 'Grabar audio', exact: true});
   await trigger.click();
   const dialog = page.getByRole('dialog', {name: 'Grabar audio'});
@@ -318,6 +341,13 @@ test('graba una nota de voz, la guarda y la recupera al volver a Bardo', async (
   await dialog.getByRole('button', {name: 'Empezar a grabar'}).click();
   const recording = page.getByRole('region', {name: 'Grabación en curso'});
   await expect(recording).toContainText('Grabando');
+  if (page.viewportSize().width < 768) {
+    await expect.poll(async () => {
+      const dock = await recording.boundingBox();
+      const bar = await page.locator('.module-hub-bar').boundingBox();
+      return bar.y - (dock.y + dock.height);
+    }).toBeGreaterThanOrEqual(11);
+  }
   await recording.getByRole('button', {name: 'Pausar grabación'}).click();
   await expect(recording).toContainText('En pausa');
   await recording.getByRole('button', {name: 'Reanudar grabación'}).click();
@@ -472,7 +502,7 @@ test('sin servidores explica por qué y permite reintentar', async ({page}) => {
   await asWebApp(page);
   await page.route('**/api/web/session', route => json(route, 200, {user: USER}));
   let calls = 0;
-  await page.route('**/api/web/channels', route => {
+  await page.route(url => url.pathname === '/api/web/channels', route => {
     calls += 1;
     return calls === 1
       ? json(route, 503, {error: 'discord_unavailable', message: 'Discord está ocupado.'})
@@ -501,7 +531,7 @@ test('una respuesta parcial mantiene los servidores disponibles y permite volver
   await asWebApp(page);
   await page.route('**/api/web/session', route => json(route, 200, {user: USER}));
   let calls = 0;
-  await page.route('**/api/web/channels', route => {
+  await page.route(url => url.pathname === '/api/web/channels', route => {
     calls += 1;
     return json(route, 200, {guilds: [STUDIO], truncated: false, partial: calls === 1});
   });
@@ -520,7 +550,7 @@ test('informa la carga de servidores antes de mostrar los resultados', async ({p
   await page.route('**/api/web/session', route => json(route, 200, {user: USER}));
   let release;
   const pending = new Promise(resolve => { release = resolve; });
-  await page.route('**/api/web/channels', async route => {
+  await page.route(url => url.pathname === '/api/web/channels', async route => {
     await pending;
     return json(route, 200, {guilds: [STUDIO], truncated: false});
   });
@@ -535,7 +565,7 @@ test('un fallo al actualizar conserva los servidores que ya estaban disponibles'
   await asWebApp(page);
   await page.route('**/api/web/session', route => json(route, 200, {user: USER}));
   let calls = 0;
-  await page.route('**/api/web/channels', route => {
+  await page.route(url => url.pathname === '/api/web/channels', route => {
     calls += 1;
     return calls === 2
       ? json(route, 503, {message: 'Discord está ocupado.'})
@@ -559,7 +589,7 @@ test('si caduca la sesión al consultar servidores permite volver a entrar', asy
     sessions += 1;
     return json(route, 200, {user: sessions === 1 ? USER : null});
   });
-  await page.route('**/api/web/channels', route => json(route, 401, {error: 'unauthorized'}));
+  await page.route(url => url.pathname === '/api/web/channels', route => json(route, 401, {error: 'unauthorized'}));
   await page.goto('/');
 
   await expect(page.getByRole('heading', {name: 'Entra a Bardo'})).toBeVisible();
@@ -574,7 +604,7 @@ test('un fallo de sesión al iniciar permite recuperarse sin perder el destino d
     calls += 1;
     return calls === 1 ? json(route, 503, {}) : json(route, 200, {user: USER});
   });
-  await page.route('**/api/web/channels', route => json(route, 200, {guilds: [STUDIO], truncated: false}));
+  await page.route(url => url.pathname === '/api/web/channels', route => json(route, 200, {guilds: [STUDIO], truncated: false}));
   await page.goto('/?server=200');
 
   await expect(page.getByRole('heading', {name: 'No pudimos abrir Bardo'})).toBeVisible();
@@ -683,7 +713,7 @@ test('un fallo al cerrar sesión informa que sigue abierta y permite reintentar'
   let signedOut = false;
   let calls = 0;
   await page.route('**/api/web/session', route => json(route, 200, {user: signedOut ? null : USER}));
-  await page.route('**/api/web/channels', route => json(route, 200, {guilds: [STUDIO], truncated: false}));
+  await page.route(url => url.pathname === '/api/web/channels', route => json(route, 200, {guilds: [STUDIO], truncated: false}));
   await page.route('**/api/web/logout', route => {
     calls += 1;
     if (calls === 1) return json(route, 503, {});
@@ -913,7 +943,7 @@ test('si la lista llega incompleta permite recuperarla dentro del selector', asy
   await withAccount(page);
   const incomplete = {id: '201', name: 'Estudio sin canales en la respuesta'};
   let calls = 0;
-  await page.route('**/api/web/channels', route => json(route, 200, {
+  await page.route(url => url.pathname === '/api/web/channels', route => json(route, 200, {
     guilds: ++calls === 1 ? [incomplete] : [STUDIO, incomplete],
   }));
   await page.goto('/');

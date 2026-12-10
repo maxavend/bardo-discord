@@ -201,7 +201,7 @@
 .voice-timeline-dock { position: sticky; bottom: 0; z-index: 3; padding-block: 4px 8px; background: var(--background); }
 .voice-detail:has(.voice-excerpt) .voice-panel-size { overflow: visible; }
 @media (max-width: 767px) {
-  :root[data-hub-bar="visible"] .voice-timeline-dock { bottom: calc(78px + var(--bardo-safe-bottom, 0px)); }
+  :root[data-hub-bar="visible"] .voice-timeline-dock { bottom: calc(var(--bardo-safe-bottom, 0px) + var(--hub-bar-bottom-gap) + var(--hub-bar-full-height) + var(--hub-dock-gap)); }
 }
 
 .voice-timeline-tools > .voice-edit-more { display: none; margin-inline-start: auto; }

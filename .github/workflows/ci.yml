@@ -67,14 +67,19 @@ jobs:
 
       # E2E de la Activity con Playwright (solo Chromium, 3 vistas representativas).
       # `npm test` ya construyó la Activity en ./activity, que `vite preview` sirve.
-      - name: Install Playwright Chromium
+      - name: Install Playwright Chromium and WebKit
         working-directory: activity-app
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
 
       - name: E2E (laptop, mobile-narrow, mobile-standard)
         working-directory: activity-app
         timeout-minutes: 8
         run: npm run test:e2e:ci
+
+      - name: iPhone viewport (WebKit navigation and geometry)
+        working-directory: activity-app
+        timeout-minutes: 3
+        run: npx playwright test --project=iphone-webkit --grep 'cinco áreas|el Hub lleva|gesto de cambiar' --forbid-only
 
       - name: Upload Playwright traces
         if: failure()

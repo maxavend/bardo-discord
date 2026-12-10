@@ -2437,7 +2437,7 @@ function App() {
           onPlannerNew={() => go('#planner-new')}
           onKanbanNew={() => setKanbanQuickAdd(value => value + 1)}
           onOpenSettings={tab => setSettingsTab(tab || 'personal')}
-          recorderAction={route.type === 'voice' ? null : recorder.trigger}
+          recorderAction={moduleForRoute(route) === 'docs' || route.type === 'voice' ? null : recorder.trigger}
           docReturn={route.type === 'doc' ? docReturn : null}
           onNavigateModule={href => go(href, {skipTransition: true})}
         />

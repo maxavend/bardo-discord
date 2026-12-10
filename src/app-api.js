@@ -4,9 +4,8 @@
 import {authenticateMcpRequest, SCOPE_APP} from './mcp-oauth.js';
 import {enforceUserRateLimit} from './request-security.js';
 import {discordUnavailableResponse, isDiscordUnavailableError} from './discord-permissions.js';
-import {handleChannelContent, handleChannelSession, principalUser} from './channel-access.js';
+import {handleChannelContent, handleChannelDirectory, handleChannelSession, principalUser} from './channel-access.js';
 import {isWebRequest, webError, webJson} from './web-auth.js';
-import {listUserChannels} from './web-channels.js';
 
 const PREFIX = '/api/app/';
 // La app pide uno nuevo al abrir el canal y cuando caduca; vive solo en memoria.
@@ -64,7 +63,7 @@ async function routeAppApi(request, url, env) {
   }
   if (path === 'channels') {
     if (request.method !== 'GET') return methodNotAllowed();
-    return webJson(await listUserChannels(env, principal.userId));
+    return handleChannelDirectory(url, env, principal);
   }
   if (path === 'channel-content') {
     if (request.method !== 'GET') return methodNotAllowed();

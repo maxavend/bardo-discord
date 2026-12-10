@@ -17,6 +17,7 @@ export default defineConfig({
   projects: [
     {name: 'mobile-narrow', use: {...touch, viewport: {width: 320, height: 700}}},
     {name: 'mobile-standard', use: {...touch, viewport: {width: 390, height: 844}}},
+    {name: 'iphone-webkit', testMatch: 'hub.spec.js', use: {...touch, browserName: 'webkit', viewport: {width: 390, height: 844}}},
     {name: 'mobile-wide', use: {...touch, viewport: {width: 430, height: 932}}},
     {name: 'tablet', use: {...touch, viewport: {width: 768, height: 1024}}},
     {name: 'desktop-compact', use: {...desktop, viewport: {width: 1024, height: 768}}},
