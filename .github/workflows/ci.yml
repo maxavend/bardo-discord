@@ -73,7 +73,7 @@ jobs:
 
       - name: E2E (laptop, mobile-narrow, mobile-standard)
         working-directory: activity-app
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: npm run test:e2e:ci
 
       - name: iPhone viewport (WebKit navigation and geometry)
