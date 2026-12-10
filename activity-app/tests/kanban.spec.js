@@ -235,11 +235,12 @@ test('un nombre largo de etiqueta o proyecto no desborda su fila', async ({page}
   if (isNarrow(page)) {
     // El círculo es pequeño, pero el área táctil sigue siendo de al menos 24 px.
     const swatch = tags.getByRole('radiogroup', {name: /^Color de la etiqueta/}).getByRole('radio').first();
-    const hit = await swatch.boundingBox();
     const dot = await swatch.locator('span').boundingBox();
     expect(dot.width).toBeLessThanOrEqual(18);
-    expect(hit.width).toBeGreaterThanOrEqual(24);
-    expect(hit.height).toBeGreaterThanOrEqual(24);
+    await expect.poll(async () => {
+      const hit = await swatch.boundingBox();
+      return Math.min(hit?.width ?? 0, hit?.height ?? 0);
+    }).toBeGreaterThanOrEqual(24);
   }
   await page.keyboard.press('Escape');
 

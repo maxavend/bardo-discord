@@ -76,7 +76,7 @@ test('una recarga iniciada mientras llega el CSS del canal se completa una sola 
   const release = Promise.withResolvers();
   let navigations = 0;
   page.on('request', request => { if (request.isNavigationRequest()) navigations++; });
-  await page.route(/\/assets\/UserMenu[.-][^/]+\.css$/, async route => {
+  await page.route(/\/assets\/index[.-][^/]+\.css$/, async route => {
     requested.resolve();
     await release.promise;
     await route.abort().catch(() => {});
