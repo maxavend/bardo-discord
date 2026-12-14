@@ -6,12 +6,16 @@ import {enforceUserRateLimit} from './request-security.js';
 import {discordUnavailableResponse, isDiscordUnavailableError} from './discord-permissions.js';
 import {handleChannelContent, handleChannelDirectory, handleChannelSession, principalUser} from './channel-access.js';
 import {isWebRequest, webError, webJson} from './web-auth.js';
+import {listMcpGrantsForUser, revokeMcpGrantForUser} from './web-db.js';
 
 const PREFIX = '/api/app/';
 // La app pide uno nuevo al abrir el canal y cuando caduca; vive solo en memoria.
 const CHANNEL_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 // Versión mínima de la app que entiende esta API. Se sube si cambia el contrato.
 const DEFAULT_MIN_DESKTOP_VERSION = '0.1.0';
+// Bardo para iPhone se publica aparte y tiene su propia versión mínima.
+const DEFAULT_MIN_IOS_VERSION = '0.1.0';
+const CONNECTIONS_PATH = /^connections\/([\w-]{1,64})$/;
 
 const methodNotAllowed = () => webError(405, 'method_not_allowed', 'Esta acción no está disponible.');
 
@@ -20,7 +24,39 @@ function versionInfo(env) {
     api: 1,
     minDesktopVersion: String(env.DESKTOP_MIN_VERSION || DEFAULT_MIN_DESKTOP_VERSION),
     latestDesktopVersion: env.DESKTOP_LATEST_VERSION ? String(env.DESKTOP_LATEST_VERSION) : null,
+    minIosVersion: String(env.IOS_MIN_VERSION || DEFAULT_MIN_IOS_VERSION),
+    latestIosVersion: env.IOS_LATEST_VERSION ? String(env.IOS_LATEST_VERSION) : null,
   };
+}
+
+/**
+ * Conexiones de IA de la cuenta, con el token de la app (sin cookie ni CSRF:
+ * es un Bearer). Las mismas autorizaciones que /api/web/connections; `current`
+ * marca la de esta app, porque revocarla cierra su sesión.
+ */
+async function handleAppConnections(request, env, principal, grantId) {
+  const now = new Date().toISOString();
+  if (!grantId) {
+    if (request.method !== 'GET') return methodNotAllowed();
+    const grants = await listMcpGrantsForUser(env.DB, principal.userId, now);
+    return webJson({
+      connections: grants.map(grant => ({
+        id: grant.id,
+        clientId: grant.clientId,
+        clientName: grant.clientName,
+        firstParty: grant.firstParty,
+        scopes: grant.scope.split(' ').filter(Boolean),
+        createdAt: grant.createdAt,
+        lastUsedAt: grant.lastUsedAt,
+        current: grant.id === principal.grantId,
+      })),
+    });
+  }
+  if (request.method !== 'DELETE') return methodNotAllowed();
+  if (!(await revokeMcpGrantForUser(env.DB, grantId, principal.userId, now))) {
+    return webError(404, 'not_found', 'Esta conexión ya no existe.');
+  }
+  return webJson({ok: true, current: grantId === principal.grantId});
 }
 
 /** Persona detrás del token, solo si es de una app de Bardo con bardo:app. */
@@ -59,7 +95,12 @@ async function routeAppApi(request, url, env) {
 
   if (path === 'me') {
     if (request.method !== 'GET') return methodNotAllowed();
-    return webJson({user: principalUser(principal), expiresAt: principal.expiresAt, scopes: principal.scopes});
+    return webJson({
+      user: principalUser(principal),
+      expiresAt: principal.expiresAt,
+      scopes: principal.scopes,
+      grantId: principal.grantId,
+    });
   }
   if (path === 'channels') {
     if (request.method !== 'GET') return methodNotAllowed();
@@ -77,6 +118,9 @@ async function routeAppApi(request, url, env) {
       link: {appGrantId: principal.grantId},
     });
   }
+  if (path === 'connections') return handleAppConnections(request, env, principal, null);
+  const connection = path.match(CONNECTIONS_PATH);
+  if (connection) return handleAppConnections(request, env, principal, connection[1]);
   return webError(404, 'not_found', 'Esta dirección no existe.');
 }
 

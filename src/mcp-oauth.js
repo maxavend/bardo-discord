@@ -352,15 +352,24 @@ function consentPage(client, session, consentId, scopes, redirectUri) {
     </form>`);
 }
 
+// Dibujo del equipo donde se abrirá la sesión: la app de iPhone muestra un teléfono.
+const PHONE_CLIENT_IDS = new Set(['bardo_ios']);
+const DEVICE_STROKES = {
+  desktop: `<rect x="10" y="12" width="28" height="20" rx="3.5"/>
+        <path d="M10 18h28M18 18v14M24 32v5m-6 0h12"/>`,
+  phone: `<rect x="16" y="9" width="16" height="30" rx="4"/>
+        <path d="M21.5 13h5M22 35h4"/>`,
+};
+
 // Las apps de Bardo no piden permisos sueltos: son Bardo. Aun así la persona
 // confirma con un clic, porque otra app del equipo podría iniciar este flujo.
 function firstPartyConsentPage(client, session, consentId) {
+  const device = PHONE_CLIENT_IDS.has(client.clientId) ? 'phone' : 'desktop';
   return htmlPage('Iniciar sesión', `
-    <svg class="device" aria-hidden="true" focusable="false" viewBox="0 0 48 48" fill="none">
+    <svg class="device" data-device="${device}" aria-hidden="true" focusable="false" viewBox="0 0 48 48" fill="none">
       <rect width="48" height="48" rx="13" fill="currentColor" opacity=".12"/>
       <g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="10" y="12" width="28" height="20" rx="3.5"/>
-        <path d="M10 18h28M18 18v14M24 32v5m-6 0h12"/>
+        ${DEVICE_STROKES[device]}
       </g>
     </svg>
     <h1>Continuar en ${escapeHtml(client.clientName)}</h1>

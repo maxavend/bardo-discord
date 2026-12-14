@@ -202,6 +202,147 @@ test('la versión mínima es pública y la limpieza diaria conserva el cliente d
   assert.ok(context.db.row("SELECT client_id FROM mcp_clients WHERE client_id = 'bardo_desktop'"));
 });
 
+test('la app de iPhone inicia sesión con su esquema propio y usa la misma API', async () => {
+  const context = createWebEnv();
+  const browser = createBrowser(worker, context.env);
+  const verifier = randomToken(48);
+  const redirectUri = 'bardo-ios://oauth/callback';
+  const path = `/oauth/authorize?${new URLSearchParams({
+    client_id: 'bardo_ios',
+    response_type: 'code',
+    redirect_uri: redirectUri,
+    code_challenge: await pkceChallenge(verifier),
+    code_challenge_method: 'S256',
+    scope: APP_SCOPES,
+    state: 'estado-ios',
+  })}`;
+  await browser.login(path);
+  const html = await (await browser.fetch(path)).text();
+  assert.match(html, /Continuar en Bardo para iPhone/);
+  assert.match(html, /data-device="phone"/);
+  const consent = html.match(/name="consent" value="([^"]+)"/)[1];
+  const answer = await browser.fetch('/oauth/authorize', form({consent, decision: 'allow'}));
+  assert.equal(answer.status, 303);
+  const location = new URL(answer.headers.get('location'));
+  assert.equal(`${location.protocol}//${location.host}${location.pathname}`, redirectUri);
+  assert.equal(location.searchParams.get('state'), 'estado-ios');
+  assert.equal(location.searchParams.get('iss'), WEB_ORIGIN);
+
+  const fetchApp = appFetch(context.env);
+  const tokens = await (await fetchApp('/oauth/token', form({
+    grant_type: 'authorization_code',
+    code: location.searchParams.get('code'),
+    client_id: 'bardo_ios',
+    redirect_uri: redirectUri,
+    code_verifier: verifier,
+  }))).json();
+  assert.equal(tokens.scope, APP_SCOPES);
+  assert.equal((await fetchApp('/api/app/me', bearer(tokens.access_token))).status, 200);
+
+  // Otra dirección de retorno, aunque sea parecida, no se acepta.
+  const other = `/oauth/authorize?${new URLSearchParams({
+    client_id: 'bardo_ios',
+    response_type: 'code',
+    redirect_uri: 'bardo-ios://oauth/otra',
+    code_challenge: await pkceChallenge(randomToken(48)),
+    code_challenge_method: 'S256',
+  })}`;
+  assert.match(await (await browser.fetch(other)).text(), /Dirección de retorno no válida/);
+
+  await cleanupWebAndMcp(context.db, new Date(Date.now() + 365 * 24 * 60 * 60 * 1000));
+  assert.ok(context.db.row("SELECT client_id FROM mcp_clients WHERE client_id = 'bardo_ios'"));
+});
+
+test('el escritorio sigue mostrando su pantalla de computador', async () => {
+  const context = createWebEnv();
+  const {html} = await signIn(context);
+  assert.match(html, /data-device="desktop"/);
+});
+
+test('la versión mínima de iPhone es aparte de la de escritorio', async () => {
+  const fallback = await (await appFetch(createWebEnv().env)('/api/app/version')).json();
+  assert.equal(fallback.api, 1);
+  assert.equal(fallback.minIosVersion, '0.1.0');
+  assert.equal(fallback.latestIosVersion, null);
+
+  const context = createWebEnv({}, {IOS_MIN_VERSION: '1.2.0', IOS_LATEST_VERSION: '1.3.1', DESKTOP_MIN_VERSION: '0.4.0'});
+  const version = await (await appFetch(context.env)('/api/app/version')).json();
+  assert.equal(version.minIosVersion, '1.2.0');
+  assert.equal(version.latestIosVersion, '1.3.1');
+  assert.equal(version.minDesktopVersion, '0.4.0');
+  const post = await appFetch(context.env)('/api/app/version', {method: 'POST'});
+  assert.equal(post.status, 405);
+});
+
+test('la app lista y revoca sus conexiones de IA con su token', async () => {
+  const context = createWebEnv();
+  const first = await signIn(context);
+  const second = await signIn(context);
+  // Un agente de terceros de la misma persona.
+  const fetchApp = first.fetchApp;
+  const registered = await (await fetchApp('/oauth/register', {
+    method: 'POST',
+    body: JSON.stringify({client_name: 'Agente de prueba', redirect_uris: [REDIRECT_URI]}),
+  })).json();
+  await signIn(context, {clientId: registered.client_id});
+
+  const me = await (await fetchApp('/api/app/me', bearer(first.tokens.access_token))).json();
+  assert.ok(me.grantId, '/me dice qué autorización es la de esta app');
+
+  const listed = await fetchApp('/api/app/connections', bearer(first.tokens.access_token));
+  assert.equal(listed.status, 200);
+  const {connections} = await listed.json();
+  assert.equal(connections.length, 3);
+  const current = connections.filter(item => item.current);
+  assert.equal(current.length, 1);
+  assert.equal(current[0].id, me.grantId);
+  assert.equal(current[0].clientId, CLIENT_ID);
+  assert.equal(current[0].clientName, 'Bardo Desktop');
+  assert.equal(current[0].firstParty, true);
+  assert.deepEqual(current[0].scopes, APP_SCOPES.split(' '));
+  assert.ok(current[0].createdAt);
+  const agent = connections.find(item => item.clientId === registered.client_id);
+  assert.equal(agent.firstParty, false);
+  assert.ok(!agent.scopes.includes('bardo:app'));
+
+  // Revocar otra autorización no cierra esta sesión.
+  const revoked = await fetchApp(`/api/app/connections/${agent.id}`, {method: 'DELETE', ...bearer(first.tokens.access_token)});
+  assert.equal(revoked.status, 200);
+  assert.deepEqual(await revoked.json(), {ok: true, current: false});
+  const again = await fetchApp(`/api/app/connections/${agent.id}`, {method: 'DELETE', ...bearer(first.tokens.access_token)});
+  assert.equal(again.status, 404);
+  assert.equal((await again.json()).error, 'not_found');
+  assert.equal((await fetchApp('/api/app/connections/x', {method: 'PATCH', ...bearer(first.tokens.access_token)})).status, 405);
+  assert.equal((await fetchApp('/api/app/connections', {method: 'POST', ...bearer(first.tokens.access_token)})).status, 405);
+
+  // Revocar la propia autorización cierra la sesión de esta app y no la de la otra.
+  const self = await fetchApp(`/api/app/connections/${me.grantId}`, {method: 'DELETE', ...bearer(first.tokens.access_token)});
+  assert.deepEqual(await self.json(), {ok: true, current: true});
+  assert.equal((await fetchApp('/api/app/me', bearer(first.tokens.access_token))).status, 401);
+  assert.equal((await fetchApp('/api/app/me', bearer(second.tokens.access_token))).status, 200);
+  const remaining = await (await fetchApp('/api/app/connections', bearer(second.tokens.access_token))).json();
+  assert.deepEqual(remaining.connections.map(item => item.current), [true]);
+});
+
+test('las conexiones de la app no aceptan tokens de terceros ni de otra persona', async () => {
+  const context = createWebEnv();
+  const fetchApp = appFetch(context.env);
+  assert.equal((await fetchApp('/api/app/connections')).status, 401);
+  const registered = await (await fetchApp('/oauth/register', {
+    method: 'POST',
+    body: JSON.stringify({client_name: 'Otro agente', redirect_uris: [REDIRECT_URI]}),
+  })).json();
+  const thirdParty = await signIn(context, {clientId: registered.client_id});
+  assert.equal((await fetchApp('/api/app/connections', bearer(thirdParty.tokens.access_token))).status, 403);
+
+  const {tokens} = await signIn(context);
+  context.db.run("UPDATE mcp_grants SET user_id = 'otra-persona' WHERE client_id = ?", registered.client_id);
+  const foreign = context.db.row('SELECT id FROM mcp_grants WHERE client_id = ?', registered.client_id);
+  const denied = await fetchApp(`/api/app/connections/${foreign.id}`, {method: 'DELETE', ...bearer(tokens.access_token)});
+  assert.equal(denied.status, 404);
+  assert.ok(!context.db.row('SELECT revoked_at FROM mcp_grants WHERE id = ?', foreign.id).revoked_at);
+});
+
 test('sin WEB_ORIGIN la API de la app no existe', async () => {
   const context = createWebEnv({}, {WEB_ORIGIN: ''});
   const response = await appFetch(context.env)('/api/app/version');

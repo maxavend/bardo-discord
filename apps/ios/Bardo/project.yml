@@ -1,0 +1,202 @@
+# Bardo para iPhone y iPad, 100% SwiftUI. Genera el .xcodeproj con:
+#   cd apps/ios/Bardo && xcodegen generate
+# El backend es el mismo Worker de Bardo: la app es un cliente OAuth de primera
+# parte (bardo_ios, migrations/0024_ios_app.sql) y usa /api/app/*.
+name: Bardo
+options:
+  bundleIdPrefix: app.bardo
+  developmentLanguage: es
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_PREVIEWS: YES
+    GENERATE_INFOPLIST_FILE: YES
+    DEVELOPMENT_TEAM: ""
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+targets:
+  Bardo:
+    type: application
+    supportedDestinations: [iOS]
+    sources:
+      - path: Sources
+        # La extensión de widgets tiene su propio @main: no va en la app. Las
+        # notas internas (ENGINE.md, RECORDER.md) no se empaquetan.
+        excludes:
+          - "Widgets/**"
+          - "**/*.md"
+    # Se combina con las claves INFOPLIST_KEY_* (GENERATE_INFOPLIST_FILE).
+    info:
+      path: Config/Bardo-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMicrophoneUsageDescription: Bardo usa el micrófono para grabar notas de voz y reuniones.
+        NSSpeechRecognitionUsageDescription: Bardo transcribe tus grabaciones para que puedas leerlas y buscarlas.
+        # fetch: BGAppRefreshTask (BardoConfig.backgroundRefreshIdentifier) renueva la sesión.
+        UIBackgroundModes: [audio, fetch]
+        NSSupportsLiveActivities: true
+        BGTaskSchedulerPermittedIdentifiers: [app.bardo.ios.refresh]
+        # Handoff y sugerencias de Siri de lo que se está viendo (BardoConfig.viewActivityType).
+        NSUserActivityTypes: [app.bardo.view]
+        # «Abrir en Bardo» y Compartir desde Archivos, Notas de voz o WhatsApp:
+        # el audio se importa a las notas de voz (VoiceLibrary.importOpenedFile).
+        # Sin abrir en el lugar: la copia de Inbox se borra tras importarla.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audio, public.movie]
+        LSSupportsOpeningDocumentsInPlace: false
+        # Vuelta del inicio de sesión (BardoConfig.callbackScheme) y enlaces
+        # bardo-ios://open?guild&channel&document (Features/System/DeepLink.swift).
+        # Universal Links: falta el Team ID; pasos en DeepLink.swift (UniversalLinks).
+        CFBundleURLTypes:
+          - CFBundleURLName: app.bardo.ios
+            CFBundleURLSchemes: [bardo-ios]
+    dependencies:
+      - target: BardoWidgets
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.bardo.ios
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: Bardo
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_CFBundleDisplayName: Bardo
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsMultipleScenes: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        CODE_SIGN_STYLE: Automatic
+  # Versión de prueba: los mismos fuentes, solo con datos de ejemplo (sin
+  # Discord ni red). Se instala junto a la app real como «Bardo Demo».
+  BardoDemo:
+    type: application
+    supportedDestinations: [iOS]
+    sources:
+      - path: Sources
+        excludes:
+          - "Widgets/**"
+          - "**/*.md"
+    info:
+      path: Config/BardoDemo-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMicrophoneUsageDescription: Bardo usa el micrófono para grabar notas de voz y reuniones.
+        NSSpeechRecognitionUsageDescription: Bardo transcribe tus grabaciones para que puedas leerlas y buscarlas.
+        # fetch: BGAppRefreshTask (BardoConfig.backgroundRefreshIdentifier) renueva la sesión.
+        UIBackgroundModes: [audio, fetch]
+        NSSupportsLiveActivities: true
+        BGTaskSchedulerPermittedIdentifiers: [app.bardo.ios.demo.refresh]
+        NSUserActivityTypes: [app.bardo.view]
+        # «Abrir en Bardo» y Compartir desde Archivos, Notas de voz o WhatsApp:
+        # el audio se importa a las notas de voz (VoiceLibrary.importOpenedFile).
+        # Sin abrir en el lugar: la copia de Inbox se borra tras importarla.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audio, public.movie]
+        LSSupportsOpeningDocumentsInPlace: false
+        # Esquema propio: así un enlace bardo-ios:// siempre abre la app real.
+        CFBundleURLTypes:
+          - CFBundleURLName: app.bardo.ios.demo
+            CFBundleURLSchemes: [bardo-ios-demo]
+    dependencies:
+      - target: BardoDemoWidgets
+        embed: true
+    settings:
+      base:
+        PRODUCT_NAME: BardoDemo
+        PRODUCT_BUNDLE_IDENTIFIER: app.bardo.ios.demo
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) BARDO_DEMO"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: Bardo
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_CFBundleDisplayName: Bardo Demo
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsMultipleScenes: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        CODE_SIGN_STYLE: Automatic
+  # Actividades en vivo (reuniones y grabaciones). Una extensión por app: el id
+  # de la extensión debe empezar con el de la app que la contiene.
+  BardoWidgets:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources: &widgetSources
+      - path: Sources/Widgets
+      - path: Sources/Shared/LiveActivities
+      - path: Sources/Resources/Assets.xcassets
+    info:
+      path: Config/BardoWidgets-Info.plist
+      properties: &widgetInfo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.bardo.ios.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_CFBundleDisplayName: Bardo
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SKIP_INSTALL: YES
+        CODE_SIGN_STYLE: Automatic
+  BardoDemoWidgets:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources: *widgetSources
+    info:
+      path: Config/BardoDemoWidgets-Info.plist
+      properties: *widgetInfo
+    settings:
+      base:
+        PRODUCT_NAME: BardoDemoWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: app.bardo.ios.demo.widgets
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) BARDO_DEMO"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_CFBundleDisplayName: Bardo Demo
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SKIP_INSTALL: YES
+        CODE_SIGN_STYLE: Automatic
+  BardoTests:
+    type: bundle.unit-test
+    supportedDestinations: [iOS]
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Bardo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.bardo.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Bardo:
+    build:
+      targets:
+        Bardo: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - BardoTests
+  BardoDemo:
+    build:
+      targets:
+        BardoDemo: all
+    run:
+      config: Debug
+    archive:
+      config: Release

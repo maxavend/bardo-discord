@@ -1,0 +1,4 @@
+# Generados por `xcodegen generate` desde project.yml: no se editan a mano
+# y así los equipos no chocan en project.pbxproj al sumar archivos.
+Bardo.xcodeproj/
+Config/*-Info.plist
