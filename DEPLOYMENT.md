@@ -2,6 +2,22 @@
 
 Los registros describen el estado en su fecha. La versión vigente y las verificaciones más recientes aparecen primero.
 
+## Producción del 14 de diciembre de 2026 · RC3
+
+Se publicó desde la copia local sobre `6430261`, incluidos cambios aún sin confirmar en Git. El cliente coincide byte por byte con la [RC3 probada](./INFORME-RC3.md). Antes del próximo despliegue automático, comprobar que la revisión de GitHub incluya estos cambios para evitar que una compilación anterior sustituya esta versión.
+
+| Servicio | Versión activa al 100 % | Versión anterior |
+| --- | --- | --- |
+| [Bardo Web, Activity y API](https://bardo-discord.bardo-discord.workers.dev/) | `9975e82d-1d70-4a5d-892f-6efd943779b2` | `c8975a7d-67b9-490e-8c22-ec558d7882e1` |
+| [Sitio público](https://bardo.maxavend.com/) | `07f7cb4d-0721-4b6d-8556-c1a554c66f24` | `93b80a1c-19ba-46ec-9b02-803afca2f101` |
+
+- **D1.** Se guardó un punto de recuperación antes de aplicar `0024_private_spaces.sql`. Se verificaron las cuatro tablas y no quedan migraciones pendientes. Si hace falta revertir el código, volver a la versión anterior del Worker correspondiente y conservar las tablas aditivas. Restaurar D1 perdería las escrituras posteriores.
+- **Publicación.** Se conservaron las variables de ambos Workers con `--keep-vars`. El sitio se desplegó desde `site/` con el perfil `maxavend-domain`. Las 16 capturas se generaron en una carpeta aislada sobre el árbol de producción `07bb8e9c1fd9c8692df2d8c96b3d9f114d7ea16a`. Los archivos publicados, el punto de recuperación y los registros están en `.wrangler/checkpoints/production-2026-12-14-rc3/`, fuera de Git.
+- **En vivo.** Coincidieron los 85 archivos de `/assets/` de Bardo y los 52 archivos públicos del sitio. Se verificaron la redirección permanente a HTTPS, las páginas legales, la API retirada (410), la redirección a Discord y el rechazo de peticiones anónimas a espacios privados y MCP (401). Discord apuntaba al Worker correcto y se encontraron los 10 comandos en el servidor configurado.
+- **Navegadores.** Se abrió el sitio y se comprobó el botón de acceso en Chromium a 1366 y 360 px, Firefox a 1280 px con perfil aislado y WebKit a 390 px. Sin errores de página ni desbordamiento horizontal. No se completó una sesión real de Discord ni se probaron dispositivos físicos.
+- **Escritorio.** Las cinco pruebas pasaron. Se verificaron los SHA-512 de los cinco paquetes de prueba de macOS universal y Windows x64 y ARM64 en `apps/desktop/dist/0.1.2/rc3-local/`. Sigue pendiente la distribución por GitHub Releases por falta de certificados de firma y credenciales de notarización.
+- **Sitio.** Pasaron TypeScript y las nueve pruebas de seguridad. La auditoría de dependencias sigue mostrando tres alertas altas y cuatro moderadas en herramientas de desarrollo y compilación. El Worker publicado sirve archivos estáticos y no incluye esas herramientas.
+
 ## Bardo Desktop — pendiente de desplegar
 
 - Rama `feat/desktop-electron`. Agrega la migración `0021_desktop_app.sql` (aditiva: columna `mcp_clients.first_party`, cliente `bardo_desktop` y columna `docs_sessions.app_grant_id`).
