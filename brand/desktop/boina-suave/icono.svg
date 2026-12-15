@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="titulo">
+  <title id="titulo">Bardo Desktop · Boina suave</title>
+  <defs>
+    <radialGradient id="lavanda" cx="34%" cy="27%" r="83%">
+      <stop stop-color="#F1E7FF"/><stop offset=".48" stop-color="#E2D2F9"/><stop offset=".8" stop-color="#D1B8EE"/><stop offset="1" stop-color="#B79AD7"/>
+    </radialGradient>
+    <linearGradient id="violeta" x1="28%" y1="0%" x2="65%" y2="100%">
+      <stop stop-color="#B586DF"/><stop offset=".54" stop-color="#A16ECD"/><stop offset="1" stop-color="#8A58B5"/>
+    </linearGradient>
+  </defs>
+  <g id="mascota">
+    <path id="cara" fill="url(#lavanda)" d="M51 147 C50 103 83 70 131 69 C179 67 215 99 218 145 C222 192 190 227 142 231 C95 234 54 203 51 157 C51 154 51 150 51 147Z"/>
+    <g id="boina" transform="rotate(-16 125 89)">
+      <path fill="#8156A4" d="M49 94 C70 85 177 85 201 92 L196 105 C194 110 189 112 183 111 C140 105 96 105 60 111 C54 112 51 109 49 104Z"/>
+      <path fill="url(#violeta)" d="M27 86 C26 69 43 52 69 43 C85 37 105 37 124 35 C147 32 164 30 184 37 C203 43 219 57 219 72 C219 86 208 96 192 99 C150 95 111 94 70 101 C47 105 29 101 27 86Z"/>
+      <path id="pluma" fill="#E9D8FA" d="M43 47 C58 45 73 55 80 69 Q83 74 85 76 Q80 74 77 71 C66 70 59 65 54 59 L58 60 C52 56 47 50 43 47Z"/>
+    </g>
+    <g id="ojos" fill="#211929" transform="rotate(-4 143 146)">
+      <ellipse cx="125" cy="146" rx="8.2" ry="13.7"/><ellipse cx="162" cy="146" rx="7.9" ry="13.5"/>
+    </g>
+  </g>
+</svg>

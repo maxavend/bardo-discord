@@ -47,12 +47,12 @@ const SCENES = [
     flow: '00-carga',
     async run({page, url, shot, context}) {
       // El chunk principal llega tarde: se ve la pantalla de carga real.
-      await context.route(/\/assets\/App-[^/]+\.js$/, async route => {
+      await context.route(/\/assets\/App[.-][^/]+\.js$/, async route => {
         await new Promise(done => setTimeout(done, 4000));
         await route.continue();
       });
       await page.goto(`${url}/#home`, {waitUntil: 'commit'});
-      await page.locator('.boot-screen').waitFor();
+      await page.locator('.boot-skeleton').waitFor();
       await page.waitForTimeout(1200);
       await shot('01-pantalla-de-carga', {settle: false});
     },

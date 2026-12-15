@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Bardo Desktop · Conceptos de identidad</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --papel: #fbfaf7;
+      --tinta: #1c1921;
+      --suave: #625c67;
+      --linea: #d8d4d9;
+      --violeta: #7100bd;
+      font-family: Inter, "Helvetica Neue", Arial, sans-serif;
+      color: var(--tinta);
+      background: var(--papel);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 64px, 1248px); margin: 0 auto; padding: clamp(34px, 5vw, 84px) 0 56px; }
+    a { color: var(--violeta); text-underline-offset: .22em; text-decoration-thickness: 1px; }
+    a:hover { text-decoration-thickness: 2px; }
+    :focus-visible { outline: 3px solid #6e11b0; outline-offset: 4px; }
+    .skip { position: absolute; left: 16px; top: -100px; padding: 10px; background: #fff; }
+    .skip:focus { top: 10px; }
+    header { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: baseline; justify-content: space-between; padding-bottom: 23px; border-bottom: 2px solid var(--tinta); }
+    h1, h2, h3, p, figure { margin: 0; }
+    h1 { font-size: clamp(38px, 6.6vw, 86px); letter-spacing: -.065em; line-height: .99; font-weight: 550; }
+    header p { color: var(--suave); font-size: 16px; }
+    .conceptos { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: clamp(16px, 2.5vw, 36px); margin-block: 28px 52px; }
+    .placa { background: #ede9f1; aspect-ratio: 1.48; display: grid; place-items: center; }
+    .placa img { display: block; width: 57%; height: auto; max-width: 192px; }
+    .retrato .placa { background: #e9e7ef; }
+    .sello .placa { background: #eeeae6; }
+    .nombre { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-top: 18px; }
+    h3 { font-size: clamp(26px, 2.8vw, 37px); font-weight: 500; line-height: 1.1; letter-spacing: -.05em; }
+    .recomendada { color: var(--violeta); font-size: 12px; font-weight: 650; }
+    .descripcion { margin: 8px 0 15px; min-height: 2.7em; max-width: 39ch; line-height: 1.4; color: var(--suave); font-size: 15px; }
+    .firma { display: flex; align-items: center; min-height: 74px; border-block: 1px solid var(--linea); }
+    .firma img { display: block; width: min(235px, 95%); height: 46px; object-fit: contain; object-position: left center; }
+    .archivos { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; }
+    .archivos a, .png { padding-block: 12px; display: inline-block; }
+    .pruebas { border-top: 2px solid var(--tinta); padding-top: 20px; }
+    .cabecera { display: flex; gap: 12px 32px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+    h2 { font-size: clamp(25px, 3.2vw, 40px); font-weight: 500; letter-spacing: -.05em; }
+    .png { font-size: 14px; }
+    fieldset { border: 0; padding: 0; margin: 10px 0 0; min-inline-size: 0; }
+    legend { float: left; margin: 8px 12px 9px 0; font-size: 14px; color: var(--suave); }
+    fieldset > input { margin: 0 3px 0 0; vertical-align: middle; accent-color: var(--violeta); }
+    label { display: inline-block; padding: 8px 12px 8px 0; font-size: 14px; cursor: pointer; }
+    .muestras { clear: both; margin-top: 12px; padding: 8px clamp(14px, 2.8vw, 36px) 12px; color: var(--tinta); background: #f1efec; }
+    #oscuro:checked ~ .muestras { background: #24212a; color: #f6f4f8; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; }
+    th { font-weight: 500; font-size: 14px; }
+    th:first-child { text-align: left; width: 28%; }
+    th, td { padding: 10px 2px; vertical-align: middle; }
+    tr + tr > *, thead + tbody > tr:first-child > * { border-top: 1px solid #a59da756; }
+    tbody th span { display: block; margin-top: 3px; font-size: 12px; opacity: .83; font-variant-numeric: tabular-nums; }
+    td img { display: block; margin: 0 auto; max-width: none; }
+    .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    .control-reticula { display: flex; gap: .45em; align-items: center; justify-content: flex-end; margin: 0 0 -18px; font-size: 14px; }
+    .control-reticula input { accent-color: var(--violeta); }
+    .control-reticula label { padding-right: 0; }
+    .construccion { position: relative; display: grid; width: 57%; max-width: 192px; }
+    .placa .construccion img { width: 100%; height: auto; }
+    .construccion::after { content: ""; position: absolute; inset: 6.25%; pointer-events: none; opacity: 0;
+      background-image: repeating-linear-gradient(90deg, #49315e60, #49315e60 1px, transparent 1px, transparent 100%),repeating-linear-gradient(0deg,#49315e60,#49315e60 1px,transparent 1px,transparent 100%);
+      background-size: 6.25% 6.25%; border: 1px solid #49315e60; }
+    main:has(#reticula:checked) .construccion::after { opacity: 1; }
+    @media (max-width: 740px) {
+      main { width: calc(100% - 36px); max-width: 540px; }
+      header p { font-size: 14px; }
+      .conceptos { grid-template-columns: 1fr; gap: 32px; margin-top: 20px; margin-bottom: 36px; }
+      .placa { aspect-ratio: auto; height: 195px; }
+      .placa .construccion { width: 146px; }
+      .nombre { margin-top: 12px; }
+      .descripcion { min-height: 0; margin-bottom: 14px; }
+      .firma { min-height: 60px; }
+      .muestras { padding-inline: 5px; }
+      th, td { font-size: 13px; }
+    }
+    @media print {
+      main { width: 100%; padding: 0; }
+      .conceptos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+      .placa { aspect-ratio: auto; height: 140px; }
+      .placa img { width: 104px; }
+      .archivos, .png, legend, label, input { display: none; }
+      .pruebas, article { break-inside: avoid; }
+      .muestras, .placa { print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <a href="#escala" class="skip">Ir a la comparación a tamaño real</a>
+  <main>
+    <header>
+      <h1>Bardo Desktop</h1>
+      <p>Conceptos de identidad para macOS y Windows</p>
+    </header>
+
+    <div class="control-reticula"><input type="checkbox" id="reticula"><label for="reticula">Ver retícula de 16 × 16</label></div>
+    <section class="conceptos" aria-labelledby="variantes">
+      <h2 id="variantes" class="sr">Tres variantes de la mascota</h2>
+      <article class="boina" aria-labelledby="boina">
+        <div class="placa"><div class="construccion"><img src="boina/icono.svg" alt="Icono Boina" width="192" height="192"></div></div>
+        <div class="nombre"><h3 id="boina">Boina</h3><span class="recomendada">Recomendado</span></div>
+        <p class="descripcion">La boina y la cara comparten el contorno del icono.</p>
+        <div class="firma"><img src="boina/logo.svg" alt="Firma de Bardo Desktop con el símbolo Boina"></div>
+        <p class="archivos"><a href="boina/icono.svg" aria-label="Ver icono Boina en SVG">Icono SVG</a><a href="boina/logo.svg" aria-label="Ver logo Boina en SVG">Logo SVG</a><a href="boina/simbolo.svg">Una tinta</a></p>
+      </article>
+      <article class="retrato" aria-labelledby="retrato">
+        <div class="placa"><div class="construccion"><img src="retrato/icono.svg" alt="Icono Retrato" width="192" height="192"></div></div>
+        <div class="nombre"><h3 id="retrato">Retrato</h3></div>
+        <p class="descripcion">La mascota completa sobre una placa clara.</p>
+        <div class="firma"><img src="retrato/logo.svg" alt="Firma de Bardo Desktop con el símbolo Retrato"></div>
+        <p class="archivos"><a href="retrato/icono.svg" aria-label="Ver icono Retrato en SVG">Icono SVG</a><a href="retrato/logo.svg" aria-label="Ver logo Retrato en SVG">Logo SVG</a><a href="../retrato/index.html">Ver Retrato con volumen</a></p>
+      </article>
+      <article class="sello" aria-labelledby="sello">
+        <div class="placa"><div class="construccion"><img src="sello/icono.svg" alt="Icono Sello" width="192" height="192"></div></div>
+        <div class="nombre"><h3 id="sello">Sello</h3></div>
+        <p class="descripcion">Boina, pluma y mirada en una tinta.</p>
+        <div class="firma"><img src="sello/logo.svg" alt="Firma de Bardo Desktop con el símbolo Sello"></div>
+        <p class="archivos"><a href="sello/icono.svg" aria-label="Ver icono Sello en SVG">Icono SVG</a><a href="sello/logo.svg" aria-label="Ver logo Sello en SVG">Logo SVG</a><a href="sello/simbolo.svg">Una tinta</a></p>
+      </article>
+    </section>
+
+    <section class="pruebas" aria-labelledby="escala">
+      <div class="cabecera">
+        <h2 id="escala" tabindex="-1">A tamaño real</h2>
+        <a class="png" href="tamanos-reales.png">Abrir comparación en PNG</a>
+      </div>
+      <fieldset>
+        <legend>Fondo de prueba</legend>
+        <input id="claro" name="fondo" type="radio" checked> <label for="claro">Claro</label>
+        <input id="oscuro" name="fondo" type="radio"> <label for="oscuro">Oscuro</label>
+        <div class="muestras">
+          <table>
+            <caption class="sr">Iconos de las tres variantes a 64, 24 y 16 píxeles CSS</caption>
+            <thead><tr><th scope="col">Uso</th><th scope="col">Boina</th><th scope="col">Retrato</th><th scope="col">Sello</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Dock de macOS <span>64 px</span></th>
+                <td><img src="boina/icono.svg" width="64" height="64" alt="Boina a 64 px"></td>
+                <td><img src="retrato/icono.svg" width="64" height="64" alt="Retrato a 64 px"></td>
+                <td><img src="sello/icono.svg" width="64" height="64" alt="Sello a 64 px"></td>
+              </tr>
+              <tr><th scope="row">Barra de tareas de Windows <span>24 px</span></th>
+                <td><img src="boina/icono-16.svg" width="24" height="24" alt="Boina a 24 px"></td>
+                <td><img src="retrato/icono-16.svg" width="24" height="24" alt="Retrato a 24 px"></td>
+                <td><img src="sello/icono-16.svg" width="24" height="24" alt="Sello a 24 px"></td>
+              </tr>
+              <tr><th scope="row">Tamaño mínimo <span>16 px</span></th>
+                <td><img src="boina/icono-16.svg" width="16" height="16" alt="Boina a 16 px"></td>
+                <td><img src="retrato/icono-16.svg" width="16" height="16" alt="Retrato a 16 px"></td>
+                <td><img src="sello/icono-16.svg" width="16" height="16" alt="Sello a 16 px"></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </fieldset>
+    </section>
+  </main>
+</body>
+</html>

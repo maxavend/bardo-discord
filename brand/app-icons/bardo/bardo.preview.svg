@@ -1,0 +1,6 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs><clipPath id="bardo-clip"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+<g clip-path="url(#bardo-clip)"><rect width="1024" height="1024" fill="#8200DB"/>
+<path fill="#FAF5FF" d="M310 247H722C768 247 806 285 806 331V588C806 634 768 672 722 672H407Q390 672 378 684L294 760C281 772 260 763 260 746V657C234 641 218 613 218 580V339C218 288 259 247 310 247Z"/>
+<path fill="#8200DB" d="M350 400H442Q460 400 473 413L530 470L751 249A44 44 0 0 1 813 311L561 564Q530 595 499 564L424 488H350A44 44 0 0 1 350 400Z"/></g>
+</svg>

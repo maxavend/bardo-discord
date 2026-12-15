@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="titulo">
+  <title id="titulo">Bardo Desktop · Retrato</title>
+  <defs>
+    <path id="forma-placa" d="M77 14H179C201 14 216 16 228 28S242 55 242 77V179C242 201 240 216 228 228S201 242 179 242H77C55 242 40 240 28 228S14 201 14 179V77C14 55 16 40 28 28S55 14 77 14Z"/>
+    <linearGradient id="canto-placa" x2=".28" y2="1">
+      <stop stop-color="#fffaff"/><stop offset=".45" stop-color="#e7ddf2"/><stop offset="1" stop-color="#b9a9cc"/>
+    </linearGradient>
+    <linearGradient id="esmalte" x1=".2" x2=".83" y2="1">
+      <stop stop-color="#fffaff"/><stop offset=".4" stop-color="#f5effa"/><stop offset=".84" stop-color="#e9dff1"/><stop offset="1" stop-color="#dfd0e9"/>
+    </linearGradient>
+    <radialGradient id="sombra-base">
+      <stop stop-color="#4b2e63" stop-opacity=".42"/><stop offset=".38" stop-color="#593a6b" stop-opacity=".29"/>
+      <stop offset=".76" stop-color="#6c4c81" stop-opacity=".10"/><stop offset="1" stop-color="#6c4c81" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sombra-contacto">
+      <stop stop-color="#50384f" stop-opacity=".48"/><stop offset=".46" stop-color="#594257" stop-opacity=".25"/><stop offset="1" stop-color="#594257" stop-opacity="0"/>
+    </radialGradient>
+    <path id="forma-cara" d="M170 306C177 241 222 177 300 154C355 137 411 155 445 193C472 223 488 267 491 308C495 356 483 385 453 412C419 443 368 462 313 465C265 468 223 456 200 429C175 400 164 354 170 306Z"/>
+    <radialGradient id="marfil" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(383 243) rotate(57) scale(248 248)" fx=".14" fy="-.19">
+      <stop stop-color="#fffcf1"/><stop offset=".44" stop-color="#fff4df"/><stop offset=".71" stop-color="#f2dfcb"/><stop offset=".88" stop-color="#d6beaf"/><stop offset="1" stop-color="#bb9e9b"/>
+    </radialGradient>
+    <linearGradient id="luz-menton" gradientUnits="userSpaceOnUse" x1="335" y1="393" x2="346" y2="470">
+      <stop stop-color="#f8e9de" stop-opacity="0"/><stop offset=".8" stop-color="#ede3d7" stop-opacity=".1"/><stop offset="1" stop-color="#efe3d5" stop-opacity=".6"/>
+    </linearGradient>
+    <clipPath id="recorte-cara"><use href="#forma-cara"/></clipPath>
+    <path id="forma-copa" d="M84 290C89 241 126 195 162 156C182 134 197 124 215 110C247 85 278 74 309 78C334 81 345 85 363 77C386 65 406 73 421 89C431 101 426 122 412 134C378 149 349 157 322 184C286 216 251 274 206 319C194 331 181 343 169 353C161 361 160 370 155 371C133 374 109 361 96 347C86 337 78 315 84 290Z"/>
+    <linearGradient id="copa-fieltro" gradientUnits="userSpaceOnUse" x1="172" y1="99" x2="273" y2="250">
+      <stop stop-color="#dda8fc"/><stop offset=".11" stop-color="#ad64df"/><stop offset=".28" stop-color="#8c3cc4"/><stop offset=".52" stop-color="#6923a1"/><stop offset=".8" stop-color="#49156c"/><stop offset="1" stop-color="#311344"/>
+    </linearGradient>
+    <radialGradient id="pliegue" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(243 150) rotate(-30) scale(98 13)">
+      <stop stop-color="#3e125f" stop-opacity=".7"/><stop offset=".64" stop-color="#491568" stop-opacity=".31"/><stop offset="1" stop-color="#491568" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lomo-copa" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(248 126) rotate(-28) scale(93 19)">
+      <stop stop-color="#e6b2ff" stop-opacity=".26"/><stop offset="1" stop-color="#d393fb" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="recorte-copa"><use href="#forma-copa"/></clipPath>
+    <path id="forma-ala" d="M82 303C88 263 116 231 147 205C193 166 241 128 282 86C311 57 339 44 367 45C398 45 424 59 438 84C455 115 452 152 432 190C414 172 397 163 377 165C352 168 331 189 303 219C270 255 247 292 212 328C184 357 157 369 130 365C98 361 76 342 82 303Z"/>
+    <clipPath id="recorte-ala"><use href="#forma-ala"/></clipPath>
+    <linearGradient id="ala-fieltro" gradientUnits="userSpaceOnUse" x1="222" y1="120" x2="305" y2="235">
+      <stop stop-color="#c27af2"/><stop offset=".12" stop-color="#a856d7"/><stop offset=".37" stop-color="#8f3abd"/><stop offset=".62" stop-color="#7927ac"/><stop offset=".82" stop-color="#64208f"/><stop offset="1" stop-color="#42135f"/>
+    </linearGradient>
+    <radialGradient id="panza-ala" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(335 102) rotate(-28) scale(123 48)">
+      <stop stop-color="#b86be7" stop-opacity=".68"/><stop offset=".62" stop-color="#ac58df" stop-opacity=".36"/><stop offset="1" stop-color="#a74fda" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="extremo-ala" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(391 177) rotate(21) scale(71 59)">
+      <stop stop-color="#291232"/><stop offset=".3" stop-color="#391344" stop-opacity=".93"/><stop offset=".7" stop-color="#461552" stop-opacity=".52"/><stop offset="1" stop-color="#4e175a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="terciopelo" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(264 153) rotate(-42) scale(174 34)">
+      <stop stop-color="#c270ec" stop-opacity=".54"/><stop offset=".50" stop-color="#b75bdf" stop-opacity=".34"/><stop offset="1" stop-color="#ab51d7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="luz-ala" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(116 296) rotate(-54) scale(85 31)">
+      <stop stop-color="#b857e6" stop-opacity=".36"/><stop offset="1" stop-color="#ad4fe0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ribete-ala" gradientUnits="userSpaceOnUse" x1="215" y1="223" x2="380" y2="73">
+      <stop stop-color="#c789ee" stop-opacity=".06"/><stop offset=".5" stop-color="#dfadf9" stop-opacity=".5"/><stop offset=".84" stop-color="#e0b2fa" stop-opacity=".75"/><stop offset="1" stop-color="#dab0f8" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="ojo-onix" x1="0" y1=".8" x2="1" y2=".18">
+      <stop stop-color="#100f18"/><stop offset=".25" stop-color="#25212a"/><stop offset=".47" stop-color="#443c43"/><stop offset=".7" stop-color="#29242b"/><stop offset="1" stop-color="#100e15"/>
+    </linearGradient>
+    <radialGradient id="reflejo-ojo" cx=".44" cy=".27" r=".62">
+      <stop stop-color="#fff6e9" stop-opacity=".85"/><stop offset=".38" stop-color="#f0dfd5" stop-opacity=".38"/><stop offset="1" stop-color="#e0d7ce" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="metal" x1=".13" x2=".87" y2=".92">
+      <stop stop-color="#ffe5e6"/><stop offset=".18" stop-color="#ffacbd"/><stop offset=".43" stop-color="#de527e"/><stop offset=".72" stop-color="#b32d62"/><stop offset="1" stop-color="#681c4b"/>
+    </linearGradient>
+    <radialGradient id="rubelita" cx=".34" cy=".25" r=".78">
+      <stop stop-color="#ffb3c5"/><stop offset=".36" stop-color="#ea688e"/><stop offset=".72" stop-color="#b73265"/><stop offset="1" stop-color="#8e204f"/>
+    </radialGradient>
+    <path id="forma-pluma" d="M21 192C42 168 72 158 101 159C125 158 146 163 159 172L156 166C167 171 177 181 185 190L183 183C198 197 208 218 215 235C217 240 217 243 214 245C208 248 201 247 196 249C186 256 178 259 166 262C171 257 173 254 176 248C164 260 147 264 131 261C136 258 141 253 144 249C132 258 119 260 109 255C113 248 122 240 124 231C111 244 92 243 77 236C85 233 91 226 95 220C81 229 65 224 53 217C61 214 65 209 69 205C56 210 46 205 39 200C33 194 29 193 21 192Z"/>
+    <clipPath id="recorte-pluma"><use href="#forma-pluma"/></clipPath>
+    <linearGradient id="plumon" gradientUnits="userSpaceOnUse" x1="124" y1="160" x2="95" y2="249">
+      <stop stop-color="#fff1ff"/><stop offset=".22" stop-color="#e6cefa"/><stop offset=".49" stop-color="#c9a6e1"/><stop offset=".53" stop-color="#b292cc"/><stop offset=".76" stop-color="#d1b4e8"/><stop offset="1" stop-color="#e4d3f6"/>
+    </linearGradient>
+    <linearGradient id="luz-barbas" gradientUnits="userSpaceOnUse" x1="83" y1="154" x2="134" y2="260">
+      <stop stop-color="#fff9ff"/><stop offset=".52" stop-color="#f9eaff"/><stop offset="1" stop-color="#d6bdec"/>
+    </linearGradient>
+    <linearGradient id="raquis" gradientUnits="userSpaceOnUse" x1="116" y1="185" x2="114" y2="198">
+      <stop stop-color="#fffaff"/><stop offset=".35" stop-color="#fff0ff"/><stop offset=".73" stop-color="#e4cfef"/><stop offset="1" stop-color="#b69aca"/>
+    </linearGradient>
+    <filter id="desenfoque-ala" x="-.2" y="-.2" width="1.4" height="1.5"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="desenfoque-pluma" x="-.2" y="-.4" width="1.5" height="1.9"><feGaussianBlur stdDeviation="4"/></filter>
+  </defs>
+  <g id="placa">
+    <use href="#forma-placa" transform="translate(0 1.3)" fill="#6a537e" opacity=".24"/>
+    <use href="#forma-placa" fill="url(#canto-placa)" stroke="#bcaecd" stroke-opacity=".64" stroke-width=".65"/>
+    <use href="#forma-placa" transform="translate(1.08 1.02) scale(.9915 .985)" fill="url(#esmalte)"/>
+    <path d="M22 47C31 24 47 15.6 76 15.6H182C201 15.6 213 17.7 222 23" fill="none" stroke="#fff" stroke-opacity=".78" stroke-width="1.1" stroke-linecap="round"/>
+    <ellipse cx="143" cy="212" rx="83" ry="15" fill="url(#sombra-base)"/>
+    <ellipse cx="152" cy="214.8" rx="44" ry="5.3" fill="url(#sombra-contacto)"/>
+  </g>
+  <g id="mascota" transform="translate(17 17) scale(.426)">
+    <g id="rostro">
+      <use href="#forma-cara" fill="url(#marfil)"/>
+      <use href="#forma-cara" fill="url(#luz-menton)"/>
+      <g clip-path="url(#recorte-cara)">
+        <use href="#forma-ala" transform="translate(2 9)" fill="#5a3548" opacity=".40" filter="url(#desenfoque-ala)"/>
+        <use href="#forma-ala" transform="translate(.4 2.6)" fill="#6b444e" opacity=".27"/>
+      </g>
+    </g>
+    <g id="ojos" fill="url(#ojo-onix)">
+      <g transform="translate(341 308) rotate(-26)">
+        <rect x="-18.3" y="-40.4" width="36.6" height="82" rx="18.3" fill="#af9484" opacity=".54" transform="translate(0 2)"/>
+        <rect x="-18" y="-40" width="36" height="80" rx="18"/>
+        <ellipse cx="-3.7" cy="-22.7" rx="8.2" ry="10.8" fill="url(#reflejo-ojo)"/>
+      </g>
+      <g transform="translate(440 258) rotate(-26)">
+        <rect x="-14.9" y="-37.7" width="29.8" height="77" rx="14.9" fill="#af9484" opacity=".54" transform="translate(0 1.8)"/>
+        <rect x="-14.6" y="-37.4" width="29.2" height="75" rx="14.6"/>
+        <ellipse cx="-2.7" cy="-21.8" rx="6.2" ry="8.3" fill="url(#reflejo-ojo)"/>
+      </g>
+    </g>
+    <g id="boina">
+      <use href="#forma-copa" fill="url(#copa-fieltro)"/>
+      <g clip-path="url(#recorte-copa)">
+        <use href="#forma-copa" fill="url(#lomo-copa)"/>
+        <use href="#forma-copa" fill="url(#pliegue)"/>
+        <use href="#forma-ala" transform="translate(-4 2)" fill="#3b124c" opacity=".51" filter="url(#desenfoque-ala)"/>
+      </g>
+      <use href="#forma-ala" fill="url(#ala-fieltro)"/>
+      <g clip-path="url(#recorte-ala)">
+        <use href="#forma-ala" fill="url(#panza-ala)"/>
+        <use href="#forma-ala" fill="url(#terciopelo)"/>
+        <use href="#forma-ala" fill="url(#extremo-ala)"/>
+        <use href="#forma-ala" fill="url(#luz-ala)"/>
+        <path d="M81 309C89 263 115 231 147 205C193 166 241 128 282 86C311 57 339 44 367 45C398 45 424 59 438 84" fill="none" stroke="url(#ribete-ala)" stroke-width="4"/>
+        <use href="#forma-pluma" transform="translate(3 7)" filter="url(#desenfoque-pluma)" fill="#391342" opacity=".61"/>
+      </g>
+    </g>
+    <g id="broche" transform="translate(213 242) rotate(24)">
+      <ellipse cx="1.8" cy="2.7" rx="17.2" ry="22" fill="#3d1942" opacity=".58"/>
+      <ellipse rx="17" ry="21.5" fill="url(#metal)"/>
+      <ellipse rx="12.9" ry="17.2" fill="#932554"/>
+      <ellipse cx="-.7" cy="-.7" rx="11.3" ry="15.7" fill="url(#rubelita)"/>
+      <path d="M-12-11C-9-18-4-20 1-20" fill="none" stroke="#ffe6ee" stroke-width="1.5" stroke-linecap="round"/>
+    </g>
+    <g id="pluma">
+      <use href="#forma-pluma" fill="url(#plumon)"/>
+      <g clip-path="url(#recorte-pluma)">
+        <path fill="url(#luz-barbas)" opacity=".76" d="M46 177Q71 174 99 182Q74 171 46 177ZM68 165Q102 167 121 188Q103 166 68 165ZM96 157Q127 165 140 197Q129 163 96 157ZM120 156Q149 172 158 208Q151 171 120 156ZM144 161Q167 181 177 217Q171 182 144 161ZM163 169Q185 196 193 228Q189 197 163 169ZM187 185Q199 209 207 236Q205 211 187 185Z"/>
+        <path fill="#906aaf" opacity=".35" d="M98 182Q69 185 52 205Q68 190 98 182ZM119 190Q92 198 73 222Q92 203 119 190ZM141 198Q117 209 98 240Q118 214 141 198ZM159 209Q142 218 122 253Q140 226 159 209ZM178 218Q160 235 151 258Q166 234 178 218ZM195 229Q187 244 177 256Q191 243 195 229Z"/>
+        <path d="M28 188C47 182 56 178 72 178M53 204C66 191 79 188 89 187M63 214C74 203 85 195 100 191M84 227C98 210 111 201 126 196M112 247C124 229 133 216 150 208M138 258C151 246 162 227 171 219M175 256C184 248 190 236 195 231M83 162C101 166 112 174 120 182M112 159C130 166 139 178 145 192M137 163C156 174 161 188 167 204M163 174C178 190 183 205 186 214" fill="none" stroke="#f2dffd" stroke-width="1.25" stroke-linecap="round" opacity=".53"/>
+        <path d="M21 191C68 166 130 176 177 208C192 218 205 230 215 237C219 240 218 245 213 246C205 245 192 229 174 217C124 181 68 173 21 192Z" fill="#9f7fb4" opacity=".65" transform="translate(0 2)"/>
+        <path d="M21 191C70 167 129 177 177 209C193 220 205 230 215 237C218 239 218 242 215 244C212 246 207 242 203 239C190 227 182 221 173 215C124 181 68 174 21 192Z" fill="url(#raquis)"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Bardo Desktop · Retrato">
+  <title>Bardo Desktop · Retrato</title>
+<g transform="translate(16 16) scale(.875)"><defs>
+<clipPath id="recorte"><path d="M70 0 H186 C212 0 225 3 237 15 C251 28 256 44 256 70 V186 C256 212 253 225 241 237 C228 251 212 256 186 256 H70 C44 256 31 253 19 241 C5 228 0 212 0 186 V70 C0 44 3 31 15 19 C28 5 44 0 70 0 Z"/></clipPath>
+</defs>
+<g clip-path="url(#recorte)">
+<path id="placa" d="M70 0 H186 C212 0 225 3 237 15 C251 28 256 44 256 70 V186 C256 212 253 225 241 237 C228 251 212 256 186 256 H70 C44 256 31 253 19 241 C5 228 0 212 0 186 V70 C0 44 3 31 15 19 C28 5 44 0 70 0 Z" fill="#F6EEFC"/>
+<path aria-label="Contorno cálido" fill="#DEC8B4" fill-rule="evenodd" d="M74 144 C80 110 104 81 137 74 C169 65 196 82 213 110 C225 131 230 156 222 179 C214 204 194 217 169 223 C138 231 112 221 92 202 C79 188 72 166 74 144 Z"/>
+<path aria-label="Rostro de marfil" fill="#FFF0DD" fill-rule="evenodd" d="M76 142 C83 108 105 84 137 75 C169 66 195 82 212 110 C225 131 227 155 218 177 C208 201 188 214 166 219 C135 226 110 217 93 199 C80 184 74 163 76 142 Z"/>
+<path aria-label="Copa de la boina" fill="#5C178F" fill-rule="evenodd" d="M47 152 C42 137 50 119 67 101 C74 93 77 84 88 72 C103 55 124 43 143 43 C155 43 164 46 177 40 C187 36 196 42 199 52 C204 72 183 91 159 108 L82 164 C69 174 52 170 47 152 Z"/>
+<path aria-label="Ala de la boina" fill="#8426C8" fill-rule="evenodd" d="M46 162 C38 148 47 132 68 116 C98 94 118 75 137 54 C151 39 165 29 181 29 C196 28 208 37 211 50 C216 66 207 82 198 96 C188 84 177 79 165 85 C143 96 129 116 110 136 C93 156 78 170 62 171 C54 172 49 169 46 162 Z"/>
+<path aria-label="Ojo izquierdo" fill="#251F23" fill-rule="evenodd" d="M145 141 C143 137 145 132 149 130 C153 128 157 130 160 134 L171 155 C174 160 173 164 169 167 C164 169 160 168 157 164 Z"/>
+<path aria-label="Ojo derecho" fill="#251F23" fill-rule="evenodd" d="M186 116 C184 112 185 108 189 106 C193 104 197 106 199 110 L209 128 C212 133 211 137 207 139 C203 141 199 139 197 135 Z"/>
+<path aria-label="Broche" fill="#AC365F" fill-rule="evenodd" d="M94 108 C99 105 104 107 106 112 C108 117 106 123 102 125 C97 128 92 126 90 121 C88 116 90 111 94 108 Z"/>
+<path aria-label="Pluma" fill="#CBABEF" fill-rule="evenodd" d="M97 118 C89 117 80 122 70 118 C65 116 62 113 61 111 C65 112 68 112 71 111 C62 111 54 108 49 102 C45 98 41 94 37 92 L43 92 C38 90 32 88 28 89 C35 78 47 74 60 76 C77 78 93 94 98 109 C100 113 101 117 97 118 Z"/>
+<path aria-label="Raquis" fill="#E9D6FE" fill-rule="evenodd" d="M29 88 C48 78 65 81 81 92 C88 97 94 104 99 111 C101 114 101 116 99 117 C97 118 96 117 95 115 C84 99 74 90 60 87 C49 83 39 85 29 89 Z"/>
+</g></g>
+</svg>

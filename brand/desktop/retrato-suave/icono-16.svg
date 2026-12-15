@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-labelledby="titulo">
+  <title id="titulo">Bardo Desktop · Retrato suave a 16 px</title>
+  <defs><linearGradient id="luz" x1=".2" y1="0" x2=".75" y2="1"><stop stop-color="#DEC8F7"/><stop offset="1" stop-color="#BBA2D9"/></linearGradient></defs>
+  <path fill="url(#luz)" d="M2.5 6.35 Q2.32 5.51 1.08 4.42 Q.79 4.06 1.37 3.98 Q2.65 3.73 3.85 4.6 Q4.72 2.96 6.55 2.92 Q7.71 2.96 8.68 2.11 C10.67 .6 13.74 1.66 13.55 4.63 Q13.35 5.39 13.96 6.12 Q15.8 8.61 13.53 10.78 Q13.04 13.93 9.35 13.76 Q6.44 15.57 4.18 12.62 Q1.48 12.08 1.29 9.58 Q1.12 8.05 2.07 7.01Z"/>
+  <ellipse cx="7.9" cy="7.65" rx=".76" ry="1.2" fill="#211929"/><ellipse cx="10.52" cy="7.5" rx=".74" ry="1.17" fill="#211929"/>
+</svg>

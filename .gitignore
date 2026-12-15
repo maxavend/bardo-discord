@@ -33,3 +33,6 @@ portfolio/vista-general-slides.png
 # Landing (site/): build de Vite.
 site/dist/
 site/.astro/
+
+# Informes y archivos temporales de generación de iconos
+/brand/app-icons/*/tmp/

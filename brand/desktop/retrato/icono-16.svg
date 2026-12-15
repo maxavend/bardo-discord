@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Bardo Desktop · Retrato con volumen a 16 px">
+  <title>Bardo Desktop · Retrato con volumen a 16 px</title>
+<defs>
+<linearGradient id="luz-placa" x1="18%" y1="0%" x2="72%" y2="100%"><stop offset="0" stop-color="#FFFDFE"/><stop offset=".54" stop-color="#EEE8F1"/><stop offset="1" stop-color="#C8BBD2"/></linearGradient>
+<linearGradient id="luz-marfil" x1="18%" y1="0%" x2="72%" y2="100%"><stop offset="0" stop-color="#FFF9E9"/><stop offset=".54" stop-color="#F7E8D1"/><stop offset="1" stop-color="#C4A99C"/></linearGradient>
+<linearGradient id="luz-copa" x1="18%" y1="0%" x2="72%" y2="100%"><stop offset="0" stop-color="#A14BC8"/><stop offset=".54" stop-color="#692091"/><stop offset="1" stop-color="#451460"/></linearGradient>
+<linearGradient id="luz-ala" x1="18%" y1="0%" x2="72%" y2="100%"><stop offset="0" stop-color="#B35ADB"/><stop offset=".54" stop-color="#8F36C2"/><stop offset="1" stop-color="#501674"/></linearGradient>
+<linearGradient id="luz-pluma" x1="18%" y1="0%" x2="72%" y2="100%"><stop offset="0" stop-color="#F5EAFE"/><stop offset=".54" stop-color="#DEBFF4"/><stop offset="1" stop-color="#BE95D8"/></linearGradient>
+<clipPath id="recorte-pequeno"><path d="M4.3 0H11.7C13.3 0 14.1 .2 14.9 1C15.7 1.8 16 2.7 16 4.3V11.7C16 13.3 15.8 14.1 15 14.9C14.2 15.7 13.3 16 11.7 16H4.3C2.7 16 1.9 15.8 1.1 15C.3 14.2 0 13.3 0 11.7V4.3C0 2.7 .2 1.9 1 1.1C1.8 .3 2.7 0 4.3 0Z"/></clipPath>
+</defs>
+<g clip-path="url(#recorte-pequeno)">
+<path id="placa" d="M4.3 0H11.7C13.3 0 14.1 .2 14.9 1C15.7 1.8 16 2.7 16 4.3V11.7C16 13.3 15.8 14.1 15 14.9C14.2 15.7 13.3 16 11.7 16H4.3C2.7 16 1.9 15.8 1.1 15C.3 14.2 0 13.3 0 11.7V4.3C0 2.7 .2 1.9 1 1.1C1.8 .3 2.7 0 4.3 0Z" fill="url(#luz-placa)"/>
+<path aria-label="Rostro de marfil" fill="url(#luz-marfil)" fill-rule="evenodd" d="M4.6 8.8 C5 6.4 6.7 4.5 8.9 4.34 C11.5 4.05 13.3 5.8 14.22 8.25 C15.3 11.35 13.75 13.76 11.05 14.48 C8.5 15.08 6.23 13.95 5.15 12.15 C4.53 11.05 4.45 9.98 4.6 8.8 Z"/>
+<path aria-label="Copa" fill="url(#luz-copa)" fill-rule="evenodd" d="M2.8 9.85 C2.38 8.36 3.65 6.77 4.6 5.58 C5.7 3.76 7.21 2.48 9 2.48 C9.8 2.48 10.5 2.54 11.14 2.1 C12.4 1.62 13.04 2.82 12.9 3.65 L11.68 6.04 L4.55 10.65 Z"/>
+<path aria-label="Ala de la boina" fill="url(#luz-ala)" fill-rule="evenodd" d="M2.8 10.55 C2.16 9.31 3.4 8.08 4.89 6.98 C6.83 5.57 7.84 4.19 9.35 2.66 C10.42 1.52 11.58 1 12.73 1.38 C14.14 1.86 14.1 3.44 13.8 4.33 C13.59 5 13.22 5.62 12.89 6.12 C12.1 5.34 11.25 5.17 10.4 5.81 C8.29 7.26 6.73 10.08 4.48 10.93 C3.75 11.2 3.06 11.05 2.8 10.55 Z"/>
+<path aria-label="Ojo izquierdo" fill="#251F23" fill-rule="evenodd" d="M8.92 8.88 Q8.63 8.29 9.17 7.97 Q9.7 7.71 10.05 8.32 L10.89 9.85 Q11.24 10.55 10.62 10.82 Q10.03 11.08 9.71 10.45 Z"/>
+<path aria-label="Ojo derecho" fill="#251F23" fill-rule="evenodd" d="M11.8 7.16 Q11.48 6.61 12.02 6.3 Q12.57 6.04 12.88 6.62 L13.61 7.95 Q13.92 8.57 13.38 8.85 Q12.82 9.11 12.5 8.52 Z"/>
+<circle cx="6.34" cy="7.53" r=".73" fill="#A93161"/>
+<path aria-label="Pluma" fill="url(#luz-pluma)" fill-rule="evenodd" d="M6.42 7.65 C5.18 7.94 4.53 7.77 3.82 7.07 L4.24 7.07 C3.15 6.78 2.72 5.97 1.32 5.5 C2.76 4.32 4.17 4.54 5.26 5.56 C5.83 6.1 6.15 6.78 6.42 7.65 Z"/>
+</g>
+</svg>

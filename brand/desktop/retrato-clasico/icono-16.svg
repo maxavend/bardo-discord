@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-labelledby="titulo">
+  <title id="titulo">Bardo Desktop · Retrato clásico a 16 px</title>
+  <defs>
+    <linearGradient id="lavanda" x1="18%" y1="10%" x2="77%" y2="100%">
+      <stop stop-color="#EFE3FF"/>
+      <stop offset="1" stop-color="#CAAEE4"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#lavanda)" d="M5 9.4 C4.91 7.48 6.4 5.6 8.96 5.1 C11.23 4.64 12.75 5.62 13.85 7.28 C15.26 9.44 15.55 11.72 13.92 13.15 C12.41 14.54 9.36 15.45 7.4 14.34 C5.69 13.41 5.02 11.29 5 9.4Z"/>
+  <path fill="#8052A5" d="M2.65 9.2 C3.11 7.11 5 4.8 7 3.53 C8.58 2.55 9.75 2.55 10.92 2.8 L9.62 6.5 L6.8 10.13 Q3.32 12.68 2.65 9.2Z"/>
+  <path fill="#A574CA" d="M2.48 9.45 C2.8 7.71 4.36 6.67 5.69 5.61 C7.19 4.45 8.64 2.91 10.05 1.9 C11.44 .93 12.98 .99 13.9 1.78 C15.12 2.86 14.84 4.61 13.88 5.82 C13.18 4.98 12.42 4.93 11.55 5.34 C9.73 6.22 8.6 8.16 6.94 9.7 C5.17 11.46 2.18 11.95 2.48 9.45Z"/>
+  <path fill="#F5E7FF" d="M.8 5.46 C2 4.37 4.17 4.57 5.44 5.49 Q6.28 6.11 7.1 7.09 Q7.25 7.43 6.68 7.51 L5.95 7.25 Q4.74 8.08 3.75 7.55 L4.08 7.3 Q2.77 7.29 2.15 6.39Z"/>
+  <g fill="#24192C">
+    <ellipse cx="10.31" cy="9.56" rx=".69" ry="1.12" transform="rotate(-25 10.31 9.56)"/>
+    <ellipse cx="12.89" cy="8.17" rx=".66" ry="1.09" transform="rotate(-25 12.89 8.17)"/>
+  </g>
+</svg>

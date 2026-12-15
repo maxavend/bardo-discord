@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retrato · Bardo Desktop</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#251e2b;background:#faf8f7}
+*{box-sizing:border-box}
+body{max-width:940px;margin:auto;padding:clamp(20px,5vw,58px)}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(38px,7vw,74px);letter-spacing:-.06em;line-height:1.1;font-weight:600}
+h2{font-size:20px;font-weight:600;letter-spacing:-.03em}
+header p,figcaption{color:#625768}header{padding-bottom:24px}
+.escena{background:radial-gradient(ellipse at 45% 25%,#f9f4fa,#e4dce7);display:grid;place-items:center;min-height:300px;padding:24px;position:relative}
+.escena img{display:block;width:min(78%,350px);aspect-ratio:1}
+input{accent-color:#741e9f}
+fieldset{border:0;padding:0;margin:0}legend{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.controles{display:flex;flex-wrap:wrap;gap:6px 20px;margin:0 0 12px}
+label{cursor:pointer;padding:6px 0;display:inline-flex;align-items:center;gap:5px}
+a{color:#642087;text-underline-offset:4px}a:focus-visible,input:focus-visible{outline:3px solid #8735ad;outline-offset:3px}
+.plana{display:none!important}
+fieldset:has(#anterior:checked) .actual{display:none}
+fieldset:has(#anterior:checked) .plana{display:block!important}
+.uso{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;margin-top:32px}
+.uso section{border-top:1px solid #d3cbd5;padding-top:15px}
+.firma{display:block;width:min(220px,95%);margin:16px 0}
+.muestras{display:flex;align-items:end;gap:24px;margin:12px 0}
+figure{text-align:center}figure img{display:block;margin:0 auto 7px}figcaption{font-size:13px}
+footer{display:flex;flex-wrap:wrap;gap:12px 23px;border-top:1px solid #d3cbd5;margin-top:22px;padding-top:17px;font-size:14px}
+@media(max-width:570px){.uso{grid-template-columns:1fr;row-gap:18px}.escena{min-height:236px;padding:12px}.controles{font-size:14px}}
+</style>
+</head><body>
+<header><p>Bardo Desktop</p><h1>Retrato</h1></header>
+<main>
+<fieldset><legend>Comparar versiones del icono</legend>
+<div class="controles"><label><input type="radio" id="actual" name="version" checked>Con volumen</label><label><input type="radio" id="anterior" name="version">Boceto original</label></div>
+<div class="escena"><img class="actual" src="icono.svg" alt="Bardo con boina violeta y pluma sobre una placa clara, con luz y sombra"><img class="plana" src="../conceptos/retrato/icono.svg" alt="Boceto de Retrato en colores planos"></div>
+</fieldset>
+<div class="uso">
+<section><h2>En el escritorio</h2><div class="muestras">
+<figure><img src="icono.svg" width="64" height="64" alt=""><figcaption>Dock · 64 px</figcaption></figure>
+<figure><img src="icono-16.svg" width="24" height="24" alt=""><figcaption>Barra · 24 px</figcaption></figure>
+<figure><img src="icono-16.svg" width="16" height="16" alt=""><figcaption>16 px</figcaption></figure></div></section>
+<section><h2>Con el nombre</h2><img class="firma" src="logo.svg" alt="Logo de Bardo Desktop con la mascota"></section>
+</div></main>
+<footer><a href="../retrato-suave/index.html">Ver Retrato suave</a><a href="icono.svg">Icono SVG</a><a href="icono-16.svg">Icono pequeño SVG</a><a href="logo.svg">Logo SVG</a><a href="../conceptos/index.html">Exploración inicial</a></footer>
+</body></html>

@@ -1,0 +1,7 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs><clipPath id="bardocomando-clip"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+<g clip-path="url(#bardocomando-clip)"><rect width="1024" height="1024" fill="#FAF5FF"/>
+<path fill="#C27AFF" d="M425 256Q425 220 461 220H681Q695 220 706 231L799 324Q811 336 811 353V763Q811 803 771 803H464Q425 803 425 764V674Q425 652 446 641L634 537Q657 524 657 512Q657 500 634 487L446 383Q425 372 425 350Z"/><path fill="#A54BE8" d="M681 220Q695 220 706 231L799 324Q811 336 811 353H725Q681 353 681 310Z"/>
+<g fill="#FAF5FF"><rect x="571" y="394" width="155" height="46" rx="13"/><rect x="686" y="489" width="75" height="46" rx="13"/><rect x="563" y="584" width="146" height="46" rx="13"/></g>
+<path fill="#6E11B0" d="M222 293L593 487Q617 499 617 512Q617 525 593 537L222 731Q201 742 190 722L165 678Q153 657 174 645L405 512L174 379Q153 367 165 346L190 302Q201 282 222 293Z"/><path fill="#8200DB" d="M222 293L593 487Q617 499 617 512H405L174 379Q153 367 165 346L190 302Q201 282 222 293Z"/></g>
+</svg>

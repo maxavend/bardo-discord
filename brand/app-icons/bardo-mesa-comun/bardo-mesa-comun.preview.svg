@@ -1,0 +1,7 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs><clipPath id="bardomesacomun-clip"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+<g clip-path="url(#bardomesacomun-clip)"><rect width="1024" height="1024" fill="#FAF5FF"/>
+<path transform="translate(-12 -14)" fill="#6E11B0" d="M565 477Q560 462 578 448L732 342Q759 323 789 342L834 372Q856 387 856 414V468Q856 493 835 508L651 631Q626 648 602 630L568 605Q548 590 555 565L571 511Q576 491 565 477Z"/>
+<path transform="translate(-12 -14) rotate(120 512 512)" fill="#A641F2" d="M565 477Q560 462 578 448L732 342Q759 323 789 342L834 372Q856 387 856 414V468Q856 493 835 508L651 631Q626 648 602 630L568 605Q548 590 555 565L571 511Q576 491 565 477Z"/>
+<path transform="translate(-12 -14) rotate(240 512 512)" fill="#8200DB" d="M565 477Q560 462 578 448L732 342Q759 323 789 342L834 372Q856 387 856 414V468Q856 493 835 508L651 631Q626 648 602 630L568 605Q548 590 555 565L571 511Q576 491 565 477Z"/></g>
+</svg>

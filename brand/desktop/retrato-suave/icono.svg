@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="titulo">
+  <title id="titulo">Bardo Desktop · Retrato suave</title>
+  <defs>
+    <path id="contorno" d="M41 105 C40 100 37 95 32 90 Q30 88 33 88 L37 89 C32 84 26 80 20 77 Q16 75 20 73 C36 66 53 70 65 78 C72 60 86 51 105 50 C121 50 127 47 140 38 C156 27 177 27 191 36 C208 46 214 64 211 81 C210 89 211 93 217 101 C232 120 233 143 223 160 C219 167 214 171 208 175 C205 193 191 210 172 216 C160 219 153 217 144 216 C132 224 119 228 101 224 C82 221 70 209 64 196 C48 194 34 181 29 166 C23 150 25 133 32 122 C36 115 40 111 41 105 Z"/>
+    <radialGradient id="lavanda" gradientUnits="userSpaceOnUse" cx="96" cy="76" r="171" fx="82" fy="66">
+      <stop stop-color="#F1E7FF"/><stop offset=".42" stop-color="#E2D2F9"/><stop offset=".76" stop-color="#D1B8EE"/><stop offset="1" stop-color="#B79AD7"/>
+    </radialGradient>
+    <radialGradient id="luz"><stop stop-color="#FFFAFF" stop-opacity=".67"/><stop offset="1" stop-color="#FFFAFF" stop-opacity="0"/></radialGradient>
+    <linearGradient id="pliegue" x1="0" y1="0" x2="1" y2=".7">
+      <stop stop-color="#AA88C9" stop-opacity=".08"/><stop offset=".4" stop-color="#AA88C9" stop-opacity=".66"/><stop offset="1" stop-color="#AA88C9" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="interior"><use href="#contorno"/></clipPath>
+  </defs>
+  <g id="mascota">
+    <use href="#contorno" fill="url(#lavanda)"/>
+    <g clip-path="url(#interior)">
+      <ellipse cx="54" cy="77" rx="46" ry="17" transform="rotate(24 54 77)" fill="url(#luz)"/>
+      <ellipse cx="154" cy="43" rx="60" ry="17" transform="rotate(-22 154 43)" fill="url(#luz)"/>
+      <path d="M23 75 C46 71 63 81 73 92 C76 96 80 100 84 101 C80 102 76 101 73 99 C59 86 46 76 23 75Z" fill="url(#pliegue)"/>
+    </g>
+    <g fill="#211929" transform="rotate(-5 146 126)">
+      <ellipse cx="126" cy="126" rx="8.4" ry="14.2"/><ellipse cx="164" cy="126" rx="8" ry="13.8"/>
+    </g>
+  </g>
+</svg>

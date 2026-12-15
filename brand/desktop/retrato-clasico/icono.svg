@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="titulo">
+  <title id="titulo">Bardo Desktop · Retrato clásico</title>
+  <defs>
+    <radialGradient id="lavanda" cx="65%" cy="37%" r="77%">
+      <stop stop-color="#F3E9FF"/>
+      <stop offset=".49" stop-color="#E8D9FA"/>
+      <stop offset="1" stop-color="#C2A4DA"/>
+    </radialGradient>
+    <linearGradient id="copa-violeta" x1="40%" y1="20%" x2="55%" y2="100%">
+      <stop stop-color="#A56ACB"/>
+      <stop offset="1" stop-color="#77449F"/>
+    </linearGradient>
+    <linearGradient id="ala-violeta" gradientUnits="userSpaceOnUse" x1="116" y1="79" x2="165" y2="151">
+      <stop stop-color="#B581D7"/>
+      <stop offset=".52" stop-color="#9A65C0"/>
+      <stop offset="1" stop-color="#78439E"/>
+    </linearGradient>
+    <linearGradient id="luz-pluma" x1="0%" y1="13%" x2="85%" y2="100%">
+      <stop stop-color="#F7EAFF"/>
+      <stop offset="1" stop-color="#DABFF1"/>
+    </linearGradient>
+  </defs>
+  <g id="mascota">
+    <path id="cara" fill="url(#lavanda)" d="M85 157 C83 123 104 94 144 83 C167 76 187 80 202 94 C222 110 237 135 240 161 C246 199 216 222 179 232 C144 242 114 235 98 213 C87 198 83 175 85 157Z"/>
+    <path id="copa" fill="url(#copa-violeta)" d="M42 148 C49 119 73 84 105 60 C126 44 146 38 169 43 C183 46 194 43 205 39 C221 35 229 54 219 69 C202 87 178 91 157 112 C130 138 102 182 72 185 C53 187 36 173 42 148Z"/>
+    <path id="ala" fill="url(#ala-violeta)" d="M40 151 C45 127 64 111 86 93 C113 72 137 47 158 33 C177 19 197 18 212 26 C235 38 237 65 222 92 C214 83 205 79 193 81 C171 84 153 107 133 132 C108 160 83 185 61 182 C46 180 37 167 40 151Z"/>
+    <circle id="broche" cx="110" cy="117" r="8.2" fill="#BD699C"/>
+    <path id="pluma" fill="url(#luz-pluma)" d="M14 89 C28 74 59 76 78 86 C91 92 100 101 109 113 Q117 120 109 121 C104 120 100 118 96 117 C87 126 72 126 64 122 L70 117 C58 121 46 116 41 109 L48 108 C35 107 28 97 14 89Z"/>
+    <path id="nervio" fill="#C7A7E0" fill-opacity=".65" d="M23 86 C54 80 82 96 108 115 Q113 120 108 119 C81 102 58 85 23 86Z"/>
+    <g id="ojos" fill="#24192C">
+      <ellipse cx="167" cy="152" rx="9" ry="17.5" transform="rotate(-25 167 152)"/>
+      <ellipse cx="207" cy="130" rx="8.1" ry="16.3" transform="rotate(-25 207 130)"/>
+    </g>
+  </g>
+</svg>
