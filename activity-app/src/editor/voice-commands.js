@@ -1,4 +1,4 @@
-import {Mic as Microphone, Volume} from 'lucide-react';
+import {Mic as Microphone, Volume} from '@keyline-icons/react';
 
 export const voiceCommands = [
   {id: 'pick', label: 'Insertar nota de voz', icon: Volume, keywords: 'voice audio biblioteca extracto'},

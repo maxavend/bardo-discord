@@ -2,7 +2,7 @@
 // enlace (nadie, leer o editar) y desde aquí lo envía con «Compartir enlace».
 // Llevarlo a un canal es otra decisión, con su propia confirmación.
 import {useEffect, useId, useState} from 'react';
-import {Link} from 'lucide-react';
+import {Link} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {
   Dialog,

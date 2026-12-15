@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
-import {Pencil, RotateCcw, Trash2} from 'lucide-react';
+import { RotateCcw } from '@keyline-icons/react';
+import { Pencil, Trash2 } from '@keyline-icons/react/shadcn';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';

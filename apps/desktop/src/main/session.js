@@ -10,6 +10,7 @@ const SESSION_FILE = 'session.bin';
 // Renueva el acceso un poco antes de que caduque.
 const ACCESS_MARGIN_MS = 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20 * 1000;
+const PRIVATE_SPACES_PATH = /^private-spaces(?:\/[\w-]{1,80}(?:\/(?:members|invites|documents)(?:\/[\w-]{1,80})?)?)?$/;
 const APP_API_PATHS = new Set(['me', 'channels', 'channel-content', 'channel-session']);
 
 export class OfflineError extends Error {
@@ -147,7 +148,7 @@ export class SessionManager extends EventEmitter {
 
   /** Llama a /api/app/<ruta> como la persona. Devuelve {status, body}. */
   async api(path, {method = 'GET', query = null, body = undefined} = {}) {
-    if (!APP_API_PATHS.has(path)) return {status: 404, body: {error: 'not_found', message: 'Esta dirección no existe.'}};
+    if (!APP_API_PATHS.has(path) && !PRIVATE_SPACES_PATH.test(path)) return {status: 404, body: {error: 'not_found', message: 'Esta dirección no existe.'}};
     const url = new URL(`/api/app/${path}`, ORIGIN);
     if (query?.guild_id) url.searchParams.set('guild_id', String(query.guild_id));
     for (let attempt = 0; attempt < 2; attempt += 1) {

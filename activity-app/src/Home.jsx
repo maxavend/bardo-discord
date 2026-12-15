@@ -1,7 +1,10 @@
 import {memo, useEffect, useState} from 'react';
 import {LoadingSkeleton} from './loading/LoadingSkeleton.jsx';
-import {Button, buttonVariants} from '@/components/ui/button';
-import {BookOpen, Calendar, ChevronRight, FileText, Columns3 as LayoutColumns3, Lock, Pencil, UsersRound as Persons, Plus} from 'lucide-react';
+import {Button} from '@/components/ui/button';
+import {ListItem, ListItemDate} from '@/components/list-item.jsx';
+import {DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
+import {Calendar, ChevronDown, ChevronRight, FileText, Columns3 as LayoutColumns3, Lock, Users as Persons, Plus} from '@keyline-icons/react';
+import {BookOpen, Calendar as CalendarDuotone, Columns3 as ColumnsDuotone, FileText as FileTextDuotone, Mic, Pen} from '@keyline-icons/react/duotone';
 import {loadPlannerEvents, loadPlannerState, loadLiveSessionState, isDefaultEmptySession, isDemoPlannerState, shouldLoadDemoFixture} from './planner/planner-store.js';
 import {currentUserId, reloadKanban, useKanbanPolling, useKanbanSnapshot} from './kanban/kanban-runtime.js';
 import {doneColumnId, todayIso} from './kanban/kanban-store.js';
@@ -39,8 +42,6 @@ function useNow(intervalMs = 30_000) {
   return now;
 }
 
-const shortDateFormat = new Intl.DateTimeFormat('es-CL', {day: 'numeric', month: 'short'});
-
 const meetingId = meeting => meeting.id || meeting.eventId;
 
 function readMeetings() {
@@ -71,53 +72,49 @@ function SectionHeading({id, Icon, title, count = 0, action}) {
   );
 }
 
-/** Lo que conviene retomar ya: la reunión de ahora, el borrador y la última lectura. */
-function HomeNow({meeting, now, draft, continueDoc, onOpenDoc}) {
-  const rows = [];
-  if (meeting) {
-    const live = meeting.eventStatus === 'in_progress' || meeting.eventStatus === 'live';
-    rows.push(
-      <a key="meeting" className="continue-row home-now-row" data-live={live || undefined} href={`#planner-session:${encodeURIComponent(meetingId(meeting))}`}>
-        <Calendar className="home-resume-icon" width={20} height={20} aria-hidden="true" />
-        <span className="continue-copy">
-          <strong>{meeting.title || 'Reunión sin título'}</strong>
-          <span>{live ? 'Reunión' : 'Próxima reunión'} · {meetingWhen(meeting, now)}</span>
-        </span>
-        <span className="home-now-action">{live ? 'Entrar' : 'Abrir'}<ChevronRight width={16} height={16} aria-hidden="true" /></span>
-      </a>,
-    );
-  }
-  if (draft) {
-    rows.push(
-      <a key="draft" className="continue-row" href="#new">
-        <Pencil className="home-resume-icon" width={20} height={20} aria-hidden="true" />
-        <span className="continue-copy">
-          <strong>{draft.title || 'Documento sin título'}</strong>
-          <span>Borrador sin terminar{isPersonalDoc(draft) ? ' · Personal' : ''} · solo en este dispositivo</span>
-        </span>
-        <ChevronRight width={18} height={18} aria-hidden="true" />
-      </a>,
-    );
-  }
-  if (continueDoc) {
-    rows.push(
-      <a key="continue" className="continue-row" href={`#doc-${encodeURIComponent(continueDoc.id)}`} onClick={event => {
-        if (plainClick(event)) { event.preventDefault(); onOpenDoc(continueDoc.id, true); }
-      }}>
-        <BookOpen className="home-resume-icon" width={20} height={20} aria-hidden="true" />
-        <span className="continue-copy">
-          <strong>{continueDoc.title || 'Sin título'}</strong>
-          <span>Seguir leyendo{isPersonalDoc(continueDoc) ? ` · ${docSpaceNote(continueDoc)}` : ''}</span>
-        </span>
-        <ChevronRight width={18} height={18} aria-hidden="true" />
-      </a>,
-    );
-  }
-  if (!rows.length) return null;
+function HomeLink({href, label, children}) {
   return (
-    <section className="library-section home-now" aria-labelledby="home-now">
-      <h2 id="home-now" className="section-title">Para retomar</h2>
-      <div className="home-now-list">{rows}</div>
+    <a className="home-section-link" href={href} aria-label={label}>
+      {children} <ChevronRight aria-hidden="true" />
+    </a>
+  );
+}
+
+function HomeFeature({href, onClick, title, detail, action}) {
+  return (
+    <a className="home-item home-feature" href={href} onClick={onClick} aria-label={`${action} · ${title}`}>
+      <div className="home-feature-copy">
+        <h3>{title}</h3>
+        {detail && <p className="home-context">{detail}</p>}
+      </div>
+      <span className="home-feature-action">{action} <ChevronRight width={16} height={16} aria-hidden="true" /></span>
+    </a>
+  );
+}
+
+function HomeResume({draft, continueDoc, onOpenDoc, featured}) {
+  const document = draft || continueDoc;
+  const title = document?.title || (draft ? 'Documento sin título' : 'Sin título');
+  const action = 'Retomar';
+  const readingUrl = continueDoc ? `#doc-${encodeURIComponent(continueDoc.id)}` : undefined;
+  const draftMeta = isPersonalDoc(document) ? 'Borrador personal · solo en este dispositivo' : 'Borrador · solo en este dispositivo';
+  function openReading(event) {
+    if (plainClick(event)) {
+      event.preventDefault();
+      onOpenDoc(continueDoc.id, true);
+    }
+  }
+  return (
+    <section className="home-tile" data-featured={featured && document ? '' : undefined} aria-labelledby="home-resume">
+      <SectionHeading id="home-resume" Icon={draft ? Pen : BookOpen} title="Para retomar" />
+      {document ? <HomeFeature href={draft ? '#new' : readingUrl} onClick={draft ? undefined : openReading}
+        title={title} detail={draft ? draftMeta : docSpaceNote(document) || 'Continuar lectura'} action={action} /> : <p className="home-empty">No hay borradores ni lecturas pendientes.</p>}
+      {draft && continueDoc && (
+        <ListItem as="div" className="home-group" contentClassName="home-item" href={readingUrl} onClick={openReading}
+          title={continueDoc.title || 'Sin título'}
+          detail={`Continuar lectura${isPersonalDoc(continueDoc) ? ` · ${docSpaceNote(continueDoc)}` : ''}`}
+          end={<ChevronRight size={18} aria-hidden="true" />} />
+      )}
     </section>
   );
 }
@@ -132,9 +129,8 @@ const HomeTasks = memo(function HomeTasks({today}) {
   const open = cards.filter(card => card.columnId !== doneId);
   // Con sesión, solo lo tuyo; sin sesión (modo local), lo abierto del canal.
   const candidates = userId ? open.filter(card => card.assignee?.id === userId) : open;
-  const {groups, total, overdue, dueToday} = groupTasksByUrgency(candidates, today);
+  const {groups, total} = groupTasksByUrgency(candidates, today);
   const columnName = id => view.board?.columns.find(column => column.id === id)?.name || '';
-  const summary = [overdue && `${overdue} ${overdue === 1 ? 'vencida' : 'vencidas'}`, dueToday && `${dueToday} para hoy`].filter(Boolean).join(' · ');
   async function retry() {
     setRetrying(true);
     try { await reloadKanban(); }
@@ -142,13 +138,13 @@ const HomeTasks = memo(function HomeTasks({today}) {
   }
 
   return (
-    <section className="library-section" aria-labelledby="home-tasks">
+    <section className="home-tile" aria-labelledby="home-tasks">
       <SectionHeading
         id="home-tasks"
-        Icon={LayoutColumns3}
+        Icon={ColumnsDuotone}
         title={userId ? 'Tus tareas' : 'Tareas abiertas'}
         count={total}
-        action={summary ? <p className="home-section-summary" data-urgent={overdue > 0 || undefined}>{summary}</p> : null}
+        action={<HomeLink href="#kanban">Abrir tablero</HomeLink>}
       />
       {loadError && <div className="home-notice">
         <p role="status">{loadError.status === 401 ? 'Tu sesión venció. Vuelve a entrar para ver tus tareas.'
@@ -161,31 +157,26 @@ const HomeTasks = memo(function HomeTasks({today}) {
       </div>}
       {groups.length ? groups.map(group => (
         <div key={group.id} className="home-group" data-group={group.id}>
-          <h3 className="home-group-title" id={`home-tasks-${group.id}`}>{group.label}</h3>
+          <h3 className="home-group-title" id={`home-tasks-${group.id}`}>
+            <span>{group.label}</span> <span className="home-task-group-count">{group.total}</span>
+          </h3>
           <ul className="home-list" aria-labelledby={`home-tasks-${group.id}`}>
-            {group.cards.map(card => <li key={card.id}>
-              <a className="home-item" href={`#kanban-card:${encodeURIComponent(card.id)}`}>
-                <span className="continue-copy">
-                  <strong>{card.title}</strong>
-                  <span>#{card.number} · {columnName(card.columnId)}</span>
-                </span>
-                <span className="home-item-end">
-                  <DueChip card={card} today={today} doneId={doneId} />
-                  <ChevronRight width={18} height={18} aria-hidden="true" />
-                </span>
-              </a>
-            </li>)}
+            {group.cards.map(card => (
+              <ListItem key={card.id} contentClassName="home-item" href={`#kanban-card:${encodeURIComponent(card.id)}`}
+                title={card.title} detail={`#${card.number} · ${columnName(card.columnId)}`}
+                end={<>
+                  <DueChip card={card} today={today} doneId={doneId} className={group.id === 'overdue' ? 'text-foreground' : undefined} />
+                  <ChevronRight size={18} aria-hidden="true" />
+                </>} />
+            ))}
           </ul>
         </div>
       )) : !loaded && !loadError ? (
-        <LoadingSkeleton variant="list" rows={2} label="Cargando tareas…" />
+        <LoadingSkeleton variant="home-tasks" rows={2} label="Cargando tareas…" />
       ) : !loadError && <p className="home-empty">{userId && open.length
           ? `No tienes tareas asignadas. Hay ${open.length === 1 ? '1 tarea abierta' : `${open.length} tareas abiertas`} en el canal.`
-          : cards.length ? 'Todas las tareas están hechas.'
-          : 'Todavía no hay tareas. Crea la primera aquí o con /tarea en Discord.'}</p>}
-      <a className={buttonVariants({variant: 'ghost', size: 'sm'})} href="#kanban">
-        {total > groups.reduce((sum, group) => sum + group.cards.length, 0) ? `Ver las ${total} en Tareas` : 'Abrir Tareas'} <ChevronRight aria-hidden="true" />
-      </a>
+          : cards.length ? 'Todas las tareas están completadas.'
+          : 'Todavía no hay tareas. Crea una para empezar.'}</p>}
     </section>
   );
 });
@@ -194,65 +185,125 @@ const HomeDocs = memo(function HomeDocs({docs, onOpenDoc, unavailable}) {
   const recent = recentDocuments(docs, 5);
   const personalCount = docs.filter(isPersonalDoc).length;
   return (
-    <section className="library-section" aria-labelledby="home-docs">
-      <SectionHeading id="home-docs" Icon={FileText} title="Documentos recientes" />
+    <section className="home-tile" aria-labelledby="home-docs">
+      <SectionHeading id="home-docs" Icon={FileTextDuotone} title="Documentos recientes" action={
+        <div className="home-section-links">
+          <HomeLink href="#docs" label="Documentos del canal">Del canal</HomeLink>
+          <HomeLink href="#docs-personal">Personal{personalCount ? ` (${personalCount})` : ''}</HomeLink>
+        </div>
+      } />
       {recent.length ? <ul className="home-list" aria-labelledby="home-docs">
         {recent.map(doc => {
           const SpaceIcon = isSharedWithMe(doc) ? Persons : isPersonalDoc(doc) ? Lock : null;
           const note = isPersonalDoc(doc) ? docSpaceNote(doc) : 'Canal';
-          const updated = Date.parse(doc.updatedAt);
-          return <li key={doc.id}>
-            <a className="home-item" href={`#doc-${encodeURIComponent(doc.id)}`} onClick={event => {
+          return (
+            <ListItem key={doc.id} contentClassName="home-item" href={`#doc-${encodeURIComponent(doc.id)}`} onClick={event => {
               if (plainClick(event)) { event.preventDefault(); onOpenDoc(doc.id); }
-            }}>
-              <span className="continue-copy">
-                <strong>{doc.title || 'Sin título'}</strong>
-                <span className="home-doc-meta">
-                  {SpaceIcon && <SpaceIcon width={12} height={12} aria-hidden="true" />}
-                  {note}{Number.isFinite(updated) && <> · <time dateTime={doc.updatedAt}>{shortDateFormat.format(updated)}</time></>}
-                </span>
-              </span>
-              <ChevronRight width={18} height={18} aria-hidden="true" />
-            </a>
-          </li>;
+            }}
+              title={doc.title || 'Sin título'}
+              detail={<span className="home-doc-meta">{SpaceIcon && <SpaceIcon size={12} aria-hidden="true" />}{note}</span>}
+              end={<><ListItemDate date={doc.updatedAt || doc.createdAt} /><ChevronRight size={18} aria-hidden="true" /></>} />
+          );
         })}
-      </ul> : !unavailable && <p className="home-empty">Todavía no hay documentos. Crea uno para el canal o uno personal, solo para ti.</p>}
-      <div className="home-links">
-        <a className={buttonVariants({variant: 'ghost', size: 'sm'})} href="#docs">Documentos del canal <ChevronRight aria-hidden="true" /></a>
-        <a className={buttonVariants({variant: 'ghost', size: 'sm'})} href="#docs-personal">
-          <Lock aria-hidden="true" /> Personal{personalCount ? ` (${personalCount})` : ''} <ChevronRight aria-hidden="true" />
-        </a>
-      </div>
+      </ul> : !unavailable && <p className="home-empty">Todavía no hay documentos en este espacio.</p>}
     </section>
   );
 });
 
-function HomeMeetings({meetings, now, focusId, unavailable}) {
-  const {upcoming, past} = meetingList(meetings, now, {exclude: focusId});
-  const row = meeting => <li key={meetingId(meeting)}>
-    <a className="home-item" href={`#planner-session:${encodeURIComponent(meetingId(meeting))}`}>
-      <span className="continue-copy">
-        <strong>{meeting.title || 'Reunión sin título'}</strong>
-        <span>{meetingWhen(meeting, now)}{meeting.eventStatus === 'finished' || meeting.eventStatus === 'completed' ? ` · ${eventStatusLabel(meeting.eventStatus)}` : ''}</span>
-      </span>
-      <ChevronRight width={18} height={18} aria-hidden="true" />
-    </a>
-  </li>;
+function HomeMeetings({meetings, now, focus, unavailable}) {
+  const {upcoming, past} = meetingList(meetings, now, {exclude: focus ? meetingId(focus) : null, limit: focus ? 2 : 3});
+  const live = focus?.eventStatus === 'in_progress' || focus?.eventStatus === 'live';
+  const focusTitle = focus?.title || 'Reunión sin título';
+  const focusAction = live ? 'Entrar a la reunión' : 'Ver agenda';
+  const row = meeting => (
+    <ListItem key={meetingId(meeting)} contentClassName="home-item" href={`#planner-session:${encodeURIComponent(meetingId(meeting))}`}
+      title={meeting.title || 'Reunión sin título'}
+      detail={['finished', 'completed'].includes(meeting.eventStatus) ? eventStatusLabel(meeting.eventStatus) : undefined}
+      endClassName="home-meeting-end"
+      end={<><span className="list-item-date">{meetingWhen(meeting, now)}</span><ChevronRight size={18} aria-hidden="true" /></>} />
+  );
 
   return (
-    <section className="library-section" aria-labelledby="home-meetings">
-      <SectionHeading id="home-meetings" Icon={Calendar} title="Reuniones" />
+    <section className="home-tile home-meetings" data-featured={focus ? '' : undefined} aria-labelledby="home-meetings">
+      <SectionHeading id="home-meetings" Icon={CalendarDuotone} title={live ? 'Reunión en curso' : focus ? 'Próxima reunión' : 'Reuniones'}
+        action={<HomeLink href="#planner">Ver reuniones</HomeLink>} />
+      {focus && (
+        <HomeFeature href={`#planner-session:${encodeURIComponent(meetingId(focus))}`}
+          title={focusTitle} detail={meetingWhen(focus, now)} action={focusAction} />
+      )}
       {upcoming.length > 0 && <div className="home-group">
-        <h3 className="home-group-title" id="home-meetings-next">Próximas</h3>
+        <h3 className="home-group-title" id="home-meetings-next"><span>{focus ? 'Otras próximas' : 'Próximas'}</span></h3>
         <ul className="home-list" aria-labelledby="home-meetings-next">{upcoming.map(row)}</ul>
       </div>}
       {past.length > 0 && <div className="home-group">
-        <h3 className="home-group-title" id="home-meetings-past">Recientes</h3>
+        <h3 className="home-group-title" id="home-meetings-past"><span>Recientes</span></h3>
         <ul className="home-list" aria-labelledby="home-meetings-past">{past.map(row)}</ul>
       </div>}
-      {!upcoming.length && !past.length && !unavailable && <p className="home-empty">{focusId ? 'No hay más reuniones programadas.' : 'Todavía no hay reuniones.'}</p>}
-      <a className={buttonVariants({variant: 'ghost', size: 'sm'})} href="#planner">Abrir Reuniones <ChevronRight aria-hidden="true" /></a>
+      {!focus && !upcoming.length && !past.length && !unavailable && <p className="home-empty">Todavía no hay reuniones.</p>}
     </section>
+  );
+}
+
+function HomeVoice() {
+  const [notes, setNotes] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    async function load() {
+      try {
+        const {currentVoiceStorage} = await import('./voice/voice-storage.js');
+        if (!current) return;
+        const recordings = await currentVoiceStorage()?.listPersonal() ?? [];
+        if (current && recordings.length) await import('./voice/DocumentVoicePlayer.jsx');
+        if (current) setNotes(recordings.sort((a, b) => b.createdAt - a.createdAt).slice(0, 2));
+      } catch {
+        if (current) setFailed(true);
+      }
+    }
+    void load();
+    return () => { current = false; };
+  }, []);
+  return (
+    <section className="home-tile home-voice" aria-labelledby="home-voice">
+      <SectionHeading id="home-voice" Icon={Mic} title="Notas de voz"
+        action={<HomeLink href="#voice">Abrir notas de voz</HomeLink>} />
+      {failed ? <p className="home-empty" role="status">No pudimos cargar las notas de voz.</p>
+        : !notes ? <LoadingSkeleton variant="home-voice" label="Cargando notas de voz…" />
+        : notes.length ? <ul className="home-list" aria-label="Notas de voz recientes">
+          {notes.map(note => <li key={note.id}>
+            <bardo-voice-note data-compact="" data-note-id={note.id}>{note.name}</bardo-voice-note>
+          </li>)}
+        </ul> : <p className="home-empty">Todavía no hay notas de voz.</p>}
+    </section>
+  );
+}
+
+function HomeCreate({onNewDoc, onNewTask}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="lg" className="home-create">
+          <Plus data-icon="inline-start" aria-hidden="true" /> Crear
+          <ChevronDown data-icon="inline-end" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuGroup>
+          <DropdownMenuItem data-route-href="#new" onSelect={() => onNewDoc('channel')}>
+            <FileText aria-hidden="true" /> Documento del canal
+          </DropdownMenuItem>
+          <DropdownMenuItem data-route-href="#new" onSelect={() => onNewDoc('personal')}>
+            <Lock aria-hidden="true" /> Documento personal
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <a href="#planner-new"><Calendar aria-hidden="true" /> Reunión</a>
+          </DropdownMenuItem>
+          <DropdownMenuItem data-route-href="#kanban" onSelect={onNewTask}>
+            <LayoutColumns3 aria-hidden="true" /> Tarea
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -283,40 +334,26 @@ export function Home({docs, draft, continueDoc = null, onNewDoc, onNewTask, onOp
       <div className="library-inner">
         <header className="home-header">
           <div className="home-intro">
-            <h1 id="home-title" tabIndex={-1}>{longDate(now)}</h1>
-            <p className="home-context">{isDiscord ? placeLabel : 'Solo en este dispositivo.'}</p>
+            <h1 id="home-title" tabIndex={-1}>Hoy</h1>
+            <p className="home-date">{longDate(now)}</p>
+            {isDiscord && <p className="home-context">{placeLabel}</p>}
           </div>
 
-          <div className="home-create" role="group" aria-label="Crear">
-            <Button variant="secondary" size="sm" data-route-href="#new" onClick={() => onNewDoc('channel')} aria-label="Nuevo documento del canal">
-              <Plus aria-hidden="true" /> Documento
-            </Button>
-            {/* En pantallas angostas el candado ya dice «personal» junto a «Documento». */}
-            <Button variant="secondary" size="sm" data-route-href="#new" onClick={() => onNewDoc('personal')} aria-label="Nuevo documento personal">
-              <Lock aria-hidden="true" /> <span className="home-create-long">Documento personal</span><span className="home-create-short">Personal</span>
-            </Button>
-            <a className={buttonVariants({variant: 'secondary', size: 'sm'})} href="#planner-new" aria-label="Nueva reunión">
-              <Plus aria-hidden="true" /> Reunión
-            </a>
-            <Button variant="secondary" size="sm" data-route-href="#kanban" onClick={onNewTask} aria-label="Nueva tarea">
-              <Plus aria-hidden="true" /> Tarea
-            </Button>
-          </div>
+          <HomeCreate onNewDoc={onNewDoc} onNewTask={onNewTask} />
         </header>
 
         {errors.length > 0 && <div className="home-notice" role="status">
-          <p>No pudimos cargar {errors.join(' ni ')}. Lo que ves puede estar incompleto.</p>
+          <p>No pudimos cargar {errors.join(' ni ')}. Vuelve a cargar para ver los datos actualizados.</p>
           <Button variant="secondary" size="sm" onClick={() => location.reload()}>Volver a cargar</Button>
         </div>}
 
         <div className="home-overview">
-          <div>
-            <HomeNow meeting={focus} now={now} draft={draft} continueDoc={resume} onOpenDoc={onOpenDoc} />
-            <HomeTasks today={todayIso()} />
-          </div>
-          <div>
+          <HomeMeetings meetings={meetings} now={now} focus={focus} unavailable={status.planner === 'error'} />
+          <HomeResume draft={draft} continueDoc={resume} onOpenDoc={onOpenDoc} featured={!focus} />
+          <HomeTasks today={todayIso()} />
+          <div className="home-recent">
             <HomeDocs docs={docs} onOpenDoc={onOpenDoc} unavailable={status.docs === 'error'} />
-            <HomeMeetings meetings={meetings} now={now} focusId={focus ? meetingId(focus) : null} unavailable={status.planner === 'error'} />
+            <HomeVoice />
           </div>
         </div>
       </div>

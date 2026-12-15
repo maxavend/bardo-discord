@@ -1,7 +1,7 @@
 // Acuerdos de una reunión → tareas del tablero, MD al responsable o descarte.
 // Se puede repetir: cada acuerdo tiene un origen estable y nunca se duplica.
 import {useEffect, useState} from 'react';
-import {CalendarDays, ChevronDown, UserRound} from 'lucide-react';
+import {CalendarDays, ChevronDown, User as UserRound} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group';
 import {Calendar} from '@/components/ui/calendar';

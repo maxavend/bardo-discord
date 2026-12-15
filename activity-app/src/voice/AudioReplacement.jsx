@@ -1,22 +1,27 @@
 import {useEffect, useRef, useState} from 'react';
-import {Mic, Square, Upload} from 'lucide-react';
+import {Mic, Square, Upload} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {canRecordAudio, prepareAudioCapture} from '../planner/audio-sources.js';
 import {audioFileAccept} from './import-audio.js';
 
-export function AudioReplacement({onClose, onReplace}) {
+export function AudioReplacement({open, onClose, onReplace}) {
   const [phase, setPhase] = useState('idle');
   const [problem, setProblem] = useState('');
   const session = useRef(null);
   const input = useRef(null);
 
-  useEffect(() => () => {
-    const active = session.current;
-    session.current = null;
-    if (active?.recorder?.state === 'recording') active.recorder.stop();
-    active?.capture?.close();
-  }, []);
+  useEffect(() => {
+    if (!open) return;
+    setPhase('idle');
+    setProblem('');
+    return () => {
+      const active = session.current;
+      session.current = null;
+      if (active?.recorder?.state === 'recording') active.recorder.stop();
+      active?.capture?.close();
+    };
+  }, [open]);
 
   async function apply(blob) {
     setPhase('applying');
@@ -70,7 +75,7 @@ export function AudioReplacement({onClose, onReplace}) {
     }
   }
 
-  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+  return <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
     <DialogContent showCloseButton={false}>
       <DialogHeader>
         <DialogTitle>Reemplazar selección</DialogTitle>

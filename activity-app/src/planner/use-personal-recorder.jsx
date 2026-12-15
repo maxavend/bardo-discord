@@ -1,7 +1,7 @@
 import {lazy, Suspense, useRef, useState} from 'react';
-import {Mic as Microphone} from 'lucide-react';
-import {IconButton} from '@/components/ui/icon-button.jsx';
 import {toast} from '@/lib/toast';
+import {ModuleEntry} from '../loading/ModuleEntry.jsx';
+import {ModuleSkeleton} from '../loading/LoadingSkeleton.jsx';
 import {canRecordAudio} from './audio-sources.js';
 
 const PersonalRecorder = lazy(() => import('./PersonalRecorder.jsx'));
@@ -39,12 +39,11 @@ export function usePersonalRecorder(userId, workspace = false) {
 
   return {
     voiceNotes: {record: canRecord ? record : undefined, pick},
-    trigger: canRecord && <IconButton label="Grabar audio" aria-haspopup="dialog" onClick={() => record()}>
-      <Microphone aria-hidden="true" />
-    </IconButton>,
-    panel: opened || workspace ? <Suspense fallback={workspace ? <p role="status" className="p-6">Abriendo notas de voz…</p> : null}>
-      <PersonalRecorder key={userId} userId={userId} view={view} onViewChange={setView} workspace={workspace}
-        canRecord={canRecord} session={session} finalFocus={finalFocus} onRecord={() => record()} />
-    </Suspense> : null,
+    panel: opened || workspace ? <ModuleEntry active={workspace}>
+      <Suspense fallback={workspace ? <ModuleSkeleton variant="voice" label="Cargando notas de voz…" canRecord={canRecord} /> : null}>
+        <PersonalRecorder key={userId} userId={userId} view={view} onViewChange={setView} workspace={workspace}
+          canRecord={canRecord} session={session} finalFocus={finalFocus} onRecord={() => record()} />
+      </Suspense>
+    </ModuleEntry> : null,
   };
 }

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Clock } from "lucide-react"
+import { Clock } from "@keyline-icons/react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -266,7 +266,7 @@ export function TimePicker({
                       value="AM"
                       aria-label="AM"
                       className={cn(
-                        "h-full px-2 text-xs rounded-[calc(var(--radius-xl)_-_3px)] transition-all border-0 shadow-none font-medium",
+                        "h-full px-2 text-xs rounded-[calc(var(--radius-xl)_-_3px)] transition-colors motion-reduce:transition-none border-0 shadow-none font-medium",
                         period === "AM"
                           ? "bg-background text-foreground shadow-2xs font-bold"
                           : "text-muted-foreground hover:text-foreground hover:bg-transparent"
@@ -278,7 +278,7 @@ export function TimePicker({
                       value="PM"
                       aria-label="PM"
                       className={cn(
-                        "h-full px-2 text-xs rounded-[calc(var(--radius-xl)_-_3px)] transition-all border-0 shadow-none font-medium",
+                        "h-full px-2 text-xs rounded-[calc(var(--radius-xl)_-_3px)] transition-colors motion-reduce:transition-none border-0 shadow-none font-medium",
                         period === "PM"
                           ? "bg-background text-foreground shadow-2xs font-bold"
                           : "text-muted-foreground hover:text-foreground hover:bg-transparent"

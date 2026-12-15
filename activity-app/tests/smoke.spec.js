@@ -113,7 +113,7 @@ function visibleOptionalActions(layout) {
 
 test('visual system, theme and responsive geometry stay coherent', async ({page}) => {
   const errors = collectRuntimeErrors(page);
-  const search = page.getByRole('textbox', {name: 'Buscar documentos'});
+  const search = page.getByRole('searchbox', {name: 'Buscar documentos'});
   await expect(search).toBeVisible();
   // La biblioteca entra con una animación corta: medir cuando la cabecera ya está en su sitio.
   await expect.poll(() => page.evaluate(() => Math.round(document.querySelector('.library-header').getBoundingClientRect().top))).toBe(0);
@@ -127,6 +127,7 @@ test('visual system, theme and responsive geometry stay coherent', async ({page}
     const header = document.querySelector('.library-header');
     const headerRect = header.getBoundingClientRect();
     const searchRect = group.getBoundingClientRect();
+    const contentRect = document.querySelector('.docs-page-header').getBoundingClientRect();
     return {
       accent: root.getPropertyValue('--accent').trim(),
       radius: root.getPropertyValue('--radius').trim(),
@@ -143,8 +144,8 @@ test('visual system, theme and responsive geometry stay coherent', async ({page}
       // Ancho de la página sin el canal reservado para la barra de desplazamiento
       // (html usa scrollbar-gutter: stable; en escritorio son 15 px).
       viewportWidth: document.body.getBoundingClientRect().width,
-      contentInset: searchRect.left,
-      contentRightInset: document.body.getBoundingClientRect().width - searchRect.right,
+      contentInset: contentRect.left,
+      contentRightInset: document.body.getBoundingClientRect().width - contentRect.right,
       headerTargets: [...header.querySelectorAll('button')].filter(button => button.getClientRects().length).map(button => {
         const rect = button.getBoundingClientRect();
         return {name: button.getAttribute('aria-label') || button.innerText.replace(/\s+/g, ' ').replace(' ,', ',').trim(), w: rect.width, h: rect.height};
@@ -174,10 +175,11 @@ test('visual system, theme and responsive geometry stay coherent', async ({page}
   expect(audit.headerTargets.map(target => target.name)).toEqual([
     wide ? 'Bardo, espacio y ajustes' : 'Documentos, espacio y ajustes',
     ...(wide ? ['Bardo está en beta. Más información'] : []),
-    'Subir archivo',
-    'Nuevo documento',
     'Ajustes',
   ]);
+  const pageHeader = page.locator('.docs-page-header');
+  await expect(pageHeader.getByRole('button', {name: 'Subir archivo'})).toBeVisible();
+  await expect(pageHeader.getByRole('button', {name: 'Nuevo documento'})).toBeVisible();
   // Tolerate only floating-point layout noise (31.999998px), not smaller targets.
   const layoutEpsilon = 0.001;
   expect(audit.headerTargets.every(({w, h}) => w + layoutEpsilon >= 32 && h + layoutEpsilon >= 32), JSON.stringify(audit.headerTargets)).toBeTruthy();
@@ -701,7 +703,7 @@ test('complete editing and CRUD flow remains functional', async ({page}, testInf
   test.skip(testInfo.project.name !== 'mobile-standard', 'Full behavior matrix runs once; geometry runs in every viewport.');
   const errors = collectRuntimeErrors(page);
 
-  const search = page.getByRole('textbox', {name: 'Buscar documentos'});
+  const search = page.getByRole('searchbox', {name: 'Buscar documentos'});
   await search.fill('monstruo');
   await openDocFromLibrary(page, monsterTitle);
   await page.evaluate(() => window.scrollTo(0, 1400));

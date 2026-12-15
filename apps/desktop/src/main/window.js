@@ -29,6 +29,19 @@ function windowsCaption() {
 
 let permissionsReady = false;
 
+// Electron rechaza loadURL aunque did-fail-load ya esté recuperando la
+// ventana. Dejar que el arranque y los enlaces continúen en ese caso.
+export async function navigateBardo(window, url) {
+  if (!window || window.isDestroyed()) return false;
+  try {
+    await window.loadURL(url);
+    return true;
+  } catch (error) {
+    if (window.isDestroyed() || (isAppUrl(url) && error.code?.startsWith('ERR_'))) return false;
+    throw error;
+  }
+}
+
 /** Los permisos de captura se limitan al marco principal de Bardo. */
 function configurePermissions() {
   if (permissionsReady) return;
@@ -130,7 +143,7 @@ export async function createMainWindow({onNavigateOutside} = {}) {
   // Nuevas ventanas y enlaces externos van al navegador del sistema.
   webContents.setWindowOpenHandler(({url}) => {
     if (isAppUrl(url)) {
-      void window.loadURL(url);
+      void navigateBardo(window, url);
     } else if (isExternalWebUrl(url)) {
       void shell.openExternal(url);
     }
@@ -147,13 +160,31 @@ export async function createMainWindow({onNavigateOutside} = {}) {
     if (isExternalWebUrl(url)) onNavigateOutside?.(url);
   });
   webContents.on('will-attach-webview', event => event.preventDefault());
-  // Sin red: una pantalla propia con «Reintentar», nunca la página de error de Chromium.
+  // Una navegación fallida aún puede estar terminando de componer su último
+  // cuadro. Esperar el cierre de la carga antes de cambiar a la página local.
+  // Una navegación más reciente cancela la recuperación anterior.
+  let retry = null;
+  const recover = () => {
+    if (!retry || window.isDestroyed() || webContents.isLoadingMainFrame()) return;
+    const url = retry;
+    retry = null;
+    void window.loadFile(OFFLINE_PAGE, {query: {retry: url}}).catch(error => {
+      if (!window.isDestroyed() && error.code !== 'ERR_ABORTED') {
+        console.error('No se pudo abrir la página sin conexión', error.code);
+      }
+    });
+  };
+  webContents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) retry = null;
+  });
+  webContents.on('did-stop-loading', recover);
   webContents.on('did-fail-load', (event, errorCode, description, url, isMainFrame) => {
-    if (!isMainFrame || errorCode === -3 /* ABORTED */) return;
-    void window.loadFile(OFFLINE_PAGE, {query: {retry: url && isAppUrl(url) ? url : ORIGIN}});
+    if (!isMainFrame || errorCode === -3 || !isAppUrl(url)) return;
+    retry = url;
+    setImmediate(recover);
   });
   webContents.on('render-process-gone', (event, details) => {
-    if (details.reason !== 'clean-exit') void window.loadURL(ORIGIN);
+    if (details.reason !== 'clean-exit') void navigateBardo(window, ORIGIN);
   });
   webContents.on('page-title-updated', (event, title) => {
     event.preventDefault();

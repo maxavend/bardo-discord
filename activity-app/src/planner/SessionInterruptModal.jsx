@@ -7,7 +7,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Flag } from 'lucide-react';
+import { Flag } from '@keyline-icons/react';
 import { formatSpokenDuration } from './time-engine.js';
 
 /**

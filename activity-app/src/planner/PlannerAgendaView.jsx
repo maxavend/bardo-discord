@@ -18,15 +18,15 @@ import {
 } from '@/components/ui/tooltip';
 import {
   MoreVertical,
-  CheckCircle2,
-  Handshake,
+  HeartHandshake as Handshake,
   Check,
   Play,
   Pause,
   ChevronUp,
   ChevronDown,
   Plus,
-} from 'lucide-react';
+} from '@keyline-icons/react';
+import { CheckCircle2 } from '@keyline-icons/react/shadcn';
 import {
   CoffeeIcon,
   DownloadIcon,
@@ -567,7 +567,7 @@ export function PlannerAgendaView({
                 return (
                   <div
                     key={block.id}
-                    className="w-full min-w-0 rounded-2xl border border-dashed border-border/80 hover:border-border bg-muted/20 hover:bg-muted/30 px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-xs text-muted-foreground transition-all"
+                    className="w-full min-w-0 rounded-2xl border border-dashed border-border/80 hover:border-border bg-muted/20 hover:bg-muted/30 px-4 py-3 sm:px-5 sm:py-3.5 flex items-center justify-between gap-3 text-xs text-muted-foreground transition-colors motion-reduce:transition-none"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <CoffeeIcon className="size-4 text-muted-foreground/70 shrink-0 stroke-[1.75]" />
@@ -643,7 +643,7 @@ export function PlannerAgendaView({
 
                   {/* Separador sutil de Break */}
                   <div
-                    className={`group relative flex items-center justify-between gap-3 px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl transition-all ${
+                    className={`group relative flex items-center justify-between gap-3 px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl transition-colors motion-reduce:transition-none ${
                       isLive
                         ? 'bg-primary/5 border border-primary/25 text-primary shadow-2xs'
                         : isCompleted
@@ -686,7 +686,7 @@ export function PlannerAgendaView({
 
             const blockCardElement = (
               <Card
-                className={`p-4 sm:p-5 flex flex-col gap-3 rounded-2xl transition-all shadow-[0_1px_3px_0_oklch(0_0_0/0.04)] ${
+                className={`p-4 sm:p-5 flex flex-col gap-3 rounded-2xl transition-colors motion-reduce:transition-none shadow-[0_1px_3px_0_oklch(0_0_0/0.04)] ${
                   isLive && !isEditing
                     ? 'border-primary/60 ring-1 ring-primary/20 bg-card'
                     : isSkipped && !isEditing
@@ -860,7 +860,7 @@ export function PlannerAgendaView({
                         return (
                           <div
                             key={point.id}
-                            className="group relative flex flex-col justify-center px-4 py-3 sm:px-4.5 sm:py-3.5 rounded-xl gap-2 transition-all bg-muted/50 hover:bg-muted/70 text-foreground"
+                            className="group relative flex flex-col justify-center px-4 py-3 sm:px-4.5 sm:py-3.5 rounded-xl gap-2 transition-colors motion-reduce:transition-none bg-muted/50 hover:bg-muted/70 text-foreground"
                           >
                             {/* Fila 1: Título e íconos de orden/eliminar */}
                             <div className="flex items-center justify-between gap-3 min-w-0">
@@ -870,7 +870,7 @@ export function PlannerAgendaView({
                                 onChange={(e) => onUpdateSubpoint?.(block.id, point.id, { title: fieldValue(e.target.value) })}
                                 placeholder="Título del tema…"
                                 aria-label="Título del tema"
-                                className="text-sm font-semibold text-foreground bg-transparent border-0 outline-none p-0 flex-1 min-w-[140px] focus:ring-0 rounded px-1 -mx-1 transition-all leading-normal placeholder:font-semibold placeholder:text-muted-foreground/40 font-inherit"
+                                className="text-sm font-semibold text-foreground bg-transparent border-0 outline-none p-0 flex-1 min-w-[140px] focus:ring-0 rounded px-1 -mx-1 transition-colors motion-reduce:transition-none leading-normal placeholder:font-semibold placeholder:text-muted-foreground/40 font-inherit"
                                 style={{ fontWeight: 600 }}
                               />
                               <div className={`${EDIT_ACTIONS_REVEAL} flex items-center gap-0.5 shrink-0 ml-auto`}>
@@ -980,7 +980,7 @@ export function PlannerAgendaView({
                         return (
                           <div
                             key={point.id}
-                            className="group relative flex flex-col justify-between p-3.5 sm:px-4 sm:py-3.5 rounded-2xl gap-2.5 transition-all bg-primary/10 shadow-xs"
+                            className="group relative flex flex-col justify-between p-3.5 sm:px-4 sm:py-3.5 rounded-2xl gap-2.5 transition-colors motion-reduce:transition-none bg-primary/10 shadow-xs"
                           >
                             {/* Fila 1: Título activo (púrpura bold) y Estado de tiempo (rojo sin fondo de píldora) */}
                             <div className="flex items-center justify-between gap-3 min-w-0">
@@ -1038,7 +1038,7 @@ export function PlannerAgendaView({
                       return (
                         <div
                           key={point.id}
-                          className={`group relative flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between px-4 py-3 sm:px-4.5 sm:py-3.5 rounded-xl gap-2 sm:gap-4 transition-all ${
+                          className={`group relative flex flex-col items-stretch sm:flex-row sm:items-center sm:justify-between px-4 py-3 sm:px-4.5 sm:py-3.5 rounded-xl gap-2 sm:gap-4 transition-colors motion-reduce:transition-none ${
                             isDone || isPointSkipped
                               ? 'bg-muted/40 text-muted-foreground'
                               : 'bg-muted/50 hover:bg-muted/70 text-foreground'
@@ -1168,8 +1168,8 @@ export function PlannerAgendaView({
                                   className="flex-1 min-w-0 sm:flex-none sm:w-44 h-1.5 bg-muted/80 hover:bg-muted rounded-full overflow-hidden relative cursor-pointer select-none"
                                 >
                                   <div
-                                    className="h-full bg-primary rounded-full transition-all duration-100"
-                                    style={{ width: `${audioProgress[point.id]?.percent || 0}%` }}
+                                    className="h-full origin-left rounded-full bg-primary"
+                                    style={{ scale: `${(audioProgress[point.id]?.percent || 0) / 100} 1` }}
                                   />
                                 </div>
                                 <span className="font-mono text-xs text-muted-foreground tabular-nums select-none min-w-[36px] shrink-0">
@@ -1365,7 +1365,7 @@ export function PlannerAgendaView({
               <button
                 type="button"
                 onClick={() => onAddBlock?.()}
-                className="flex-1 py-3 px-4 rounded-2xl border-2 border-dashed border-border/70 hover:border-primary/60 bg-muted/20 hover:bg-muted/40 text-xs font-semibold text-muted-foreground hover:text-foreground transition-all flex items-center justify-center gap-2 cursor-pointer select-none"
+                className="flex-1 py-3 px-4 rounded-2xl border-2 border-dashed border-border/70 hover:border-primary/60 bg-muted/20 hover:bg-muted/40 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors motion-reduce:transition-none flex items-center justify-center gap-2 cursor-pointer select-none"
               >
                 <Plus className="size-3.5 text-primary" />
                 <span>Agregar bloque</span>
@@ -1374,7 +1374,7 @@ export function PlannerAgendaView({
               <button
                 type="button"
                 onClick={() => (onAddBreak ? onAddBreak() : onAddBlock?.({ title: 'Descanso', type: 'break', durationMinutes: 10, isBreak: true, subpoints: [] }))}
-                className="py-3 px-4 rounded-2xl border-2 border-dashed border-border/70 hover:border-primary/60 bg-muted/20 hover:bg-muted/40 text-xs font-semibold text-muted-foreground hover:text-foreground transition-all flex items-center justify-center gap-1.5 cursor-pointer select-none sm:w-auto"
+                className="py-3 px-4 rounded-2xl border-2 border-dashed border-border/70 hover:border-primary/60 bg-muted/20 hover:bg-muted/40 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors motion-reduce:transition-none flex items-center justify-center gap-1.5 cursor-pointer select-none sm:w-auto"
               >
                 <CoffeeIcon className="size-3.5 text-muted-foreground/70" />
                 <span>Agregar descanso</span>

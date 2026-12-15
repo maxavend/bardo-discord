@@ -2,7 +2,7 @@
 // nativo, ofrece el selector rápido de canales (⌘P) y el diálogo de atajos, y
 // avisa a la ventana del tema para que la barra de título lo acompañe.
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {FilePlus, Hash as Hashtag, Mic as Microphone, Server} from 'lucide-react';
+import {FilePlus, Hash as Hashtag, Mic as Microphone, Server} from '@keyline-icons/react';
 import {
   Command,
   CommandDialog,

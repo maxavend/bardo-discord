@@ -12,7 +12,7 @@ import {
   CommandItem,
   CommandSeparator,
 } from '@/components/ui/command';
-import { ChevronDown, Plus } from 'lucide-react';
+import { ChevronDown, Plus } from '@keyline-icons/react';
 import { XIcon } from '@/components/ui/animated-icons';
 import { isProductionActivity, shouldLoadDemoFixture } from './planner-store.js';
 
@@ -376,7 +376,7 @@ export function PlannerMemberPicker({
             onClick={() => {
               setIsOpen(true);
             }}
-            className="min-h-10 w-full px-3 py-1.5 rounded-3xl bg-input/50 border border-transparent hover:border-border/60 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30 transition-all flex items-center justify-between gap-2 flex-wrap cursor-text"
+            className="min-h-10 w-full px-3 py-1.5 rounded-3xl bg-input/50 border border-transparent hover:border-border/60 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30 transition-[background-color,border-color,box-shadow] duration-(--duration-quick) ease-(--ease-smooth-out) motion-reduce:transition-none flex items-center justify-between gap-2 flex-wrap cursor-text"
           >
             <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
               {Array.from(selectedSet).map((tag) => {

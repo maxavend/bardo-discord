@@ -24,6 +24,7 @@ export function RecordingSaveModal({
   onClose,
   onSave,
   onDiscard,
+  onClosed,
 }) {
   const [customName, setCustomName] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -57,7 +58,8 @@ export function RecordingSaveModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && handleDismiss()}>
+    <Dialog open={isOpen} onOpenChange={open => { if (!open) handleDismiss(); }}
+      onOpenChangeComplete={open => { if (!open) onClosed?.(); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <div className="flex items-center gap-2">

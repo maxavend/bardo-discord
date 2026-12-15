@@ -528,6 +528,52 @@ export function insertPersonalDocumentStatement(db, documentId, ownerId, now = n
     .bind(documentId, ownerId, now, now);
 }
 
+// Revalidar el permiso dentro de cada sentencia, incluso si el rol cambió
+// entre la apertura del espacio y la escritura. Solo se interpolan fragmentos fijos.
+const writableSpace = `SELECT id FROM private_spaces
+  WHERE id = ? AND (owner_id = ? OR EXISTS (
+    SELECT 1 FROM private_space_members WHERE space_id = private_spaces.id AND user_id = ? AND role = 'editor'
+  ))`;
+
+function spaceDocumentScope(space, userId, write = false) {
+  if (space.id === 'personal') {
+    return {sql: 'SELECT document_id FROM personal_documents WHERE owner_id = ?', args: [userId]};
+  }
+  if (write) {
+    return {sql: `SELECT document_id FROM private_space_documents WHERE space_id IN (${writableSpace})`, args: [space.id, userId, userId]};
+  }
+  return {sql: `SELECT d.document_id FROM private_space_documents d
+    JOIN private_spaces s ON s.id = d.space_id WHERE d.space_id = ? AND (s.owner_id = ? OR EXISTS (
+      SELECT 1 FROM private_space_members m WHERE m.space_id = s.id AND m.user_id = ?
+    ))`, args: [space.id, userId, userId]};
+}
+
+export function insertSpaceDocumentStatement(db, id, spaceId, userId) {
+  return db.prepare(`INSERT INTO private_space_documents (document_id, space_id) VALUES (?, (${writableSpace}))`)
+    .bind(id, spaceId, userId, userId);
+}
+
+export async function listSpaceDocuments(db, space, userId) {
+  const scope = spaceDocumentScope(space, userId);
+  const {results} = await db.prepare(`SELECT id, title, updated_at AS updatedAt FROM documents
+    WHERE id IN (${scope.sql}) AND archived_at IS NULL ORDER BY updated_at DESC`).bind(...scope.args).all();
+  return results;
+}
+
+export function loadSpaceDocument(db, space, userId, id, {onlyId = false} = {}) {
+  const scope = spaceDocumentScope(space, userId);
+  const fields = onlyId ? 'id' : 'id, title, original_markdown AS markdown, updated_at AS updatedAt';
+  return db.prepare(`SELECT ${fields} FROM documents WHERE id IN (${scope.sql}) AND archived_at IS NULL AND id = ?`)
+    .bind(...scope.args, id).first();
+}
+
+export function updateSpaceDocument(db, space, userId, id, {title, markdown, pages, updatedAt, displayName, baseUpdatedAt}) {
+  const scope = spaceDocumentScope(space, userId, true);
+  return db.prepare(`UPDATE documents SET title = ?, original_markdown = ?, pages = ?, updated_at = ?, updated_by = ?, updated_by_name = ?
+    WHERE id = ? AND updated_at = ? AND archived_at IS NULL AND import_status = 'ready' AND id IN (${scope.sql}) RETURNING id`)
+    .bind(title, markdown, JSON.stringify(pages), updatedAt, userId, displayName, id, baseUpdatedAt, ...scope.args).first();
+}
+
 /**
  * Documentos personales de una persona: los suyos y, fuera del archivo, los
  * ajenos que abrió por un enlace que sigue activo. Mismo formato que

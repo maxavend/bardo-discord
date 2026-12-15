@@ -81,6 +81,33 @@ function pdfTextToMarkdown(text, title) {
   return output.filter(Boolean).join('\n\n').trim();
 }
 
+// Evita retener simultáneamente los objetos de texto de las 80 páginas.
+// Conserva el orden y los saltos de línea de la extracción original.
+async function readPdfPages(pdf) {
+  const cores = globalThis.navigator?.hardwareConcurrency;
+  const memory = globalThis.navigator?.deviceMemory;
+  const batchSize = cores >= 8 && memory >= 4 ? 8 : 4;
+  const pages = [];
+  const readPage = async number => {
+    const page = await pdf.getPage(number);
+    try {
+      const {items} = await page.getTextContent();
+      return items.map(item => item.str == null ? '' : item.str + (item.hasEOL ? '\n' : '')).join('');
+    } finally {
+      page.cleanup?.();
+    }
+  };
+  for (let start = 1; start <= pdf.numPages; start += batchSize) {
+    const length = Math.min(batchSize, pdf.numPages - start + 1);
+    pages.push(...await Promise.all(Array.from({length}, (_, offset) => readPage(start + offset))));
+    if (start + length <= pdf.numPages) {
+      if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+      else await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  }
+  return pages.join('\n').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n');
+}
+
 async function importPdf(arrayBuffer, title) {
   if (typeof Promise.try !== 'function') {
     Object.defineProperty(Promise, 'try', {
@@ -89,7 +116,7 @@ async function importPdf(arrayBuffer, title) {
     });
   }
 
-  const {extractText, getDocumentProxy} = await import('unpdf');
+  const {getDocumentProxy} = await import('unpdf');
   let pdf;
   try {
     pdf = await getDocumentProxy(new Uint8Array(arrayBuffer), {maxImageSize:16_777_216});
@@ -102,7 +129,7 @@ async function importPdf(arrayBuffer, title) {
     }
     let text;
     try {
-      ({text} = await extractText(pdf, {mergePages:true}));
+      text = await readPdfPages(pdf);
     } catch (error) {
       throw toImportError(error, 'PDF');
     }

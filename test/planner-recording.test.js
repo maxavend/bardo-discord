@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {RecordingController, RECORDING_STATUS} from '../activity-app/src/planner/recording-controller.js';
-import {recoverInProgressRecordings, createChunkSink} from '../activity-app/src/planner/recording-storage.js';
+import {recoverInProgressRecordings, createChunkSink, withRecordingRecovery, claimRecordingLock} from '../activity-app/src/planner/recording-storage.js';
 import {
   extensionForMimeType,
   getRecordingBlob,
@@ -39,7 +39,7 @@ class FakeMediaRecorder {
     this.autoStop = true;
     FakeMediaRecorder.instances.push(this);
   }
-  start() { this.state = 'recording'; }
+  start(interval) { this.interval = interval; this.state = 'recording'; }
   pause() { this.state = 'paused'; }
   resume() { this.state = 'recording'; }
   emit(text) {
@@ -133,6 +133,34 @@ test('chunk sink receives metadata and every timeslice for incremental persisten
     assert.deepEqual(events, [['begin', id, 's1', 1000], ['append', id, 0], ['append', id, 1]]);
     const entity = await controller.finalizeRecording();
     assert.equal(entity.id, id);
+  });
+});
+
+test('las notas breves conservan el intervalo usado por MediaRecorder en los metadatos de recuperación', async () => {
+  await withFakeMedia(async ({recorder}) => {
+    const storage = createMemoryChunkStorage();
+    const controller = new RecordingController({timesliceMs: 500, chunkSink: createChunkSink(storage)});
+    const id = await controller.startRecording('personal-audio', 'personal');
+    recorder().emit('primero');
+    recorder().emit('segundo');
+    await controller.finalizeRecording();
+    assert.equal(recorder().interval, 500);
+    assert.equal(storage.inProgress.get(id).timesliceMs, recorder().interval);
+    assert.equal((await storage.getChunks(id)).length, 2);
+  });
+});
+
+test('sin Web Locks, cancelar antes de recuperar no lee otras cuentas y una captura puede empezar', async () => {
+  await withFakeMedia(async () => {
+    const pending = new AbortController();
+    let reads = 0;
+    const recover = () => withRecordingRecovery('personal:1', pending.signal, () => ++reads);
+    assert.equal(await recover(), 1);
+    pending.abort();
+    assert.equal(await recover(), null);
+    assert.equal(reads, 1);
+    const release = await claimRecordingLock('personal:1');
+    release();
   });
 });
 

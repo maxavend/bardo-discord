@@ -14,7 +14,7 @@ import {
   Heading1,
   Heading2,
   Heading3,
-  Text,
+  TextAlignStart as Text,
   List as ListUl,
   ListOrdered as ListOl,
   SquareCheck,
@@ -23,8 +23,8 @@ import {
   Code,
   Minus,
   ChevronRight,
-  Table2 as LayoutCells,
-} from 'lucide-react';
+  Table as LayoutCells,
+} from '@keyline-icons/react';
 
 // Mismos nombres que la barra de herramientas (BLOCK_LABELS).
 const SLASH_ITEMS = [

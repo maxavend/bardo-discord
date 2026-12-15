@@ -2,7 +2,7 @@
 // este servidor, los ajustes por alcance y el tema. Reemplaza los botones
 // sueltos de Ajustes y de tema.
 import {useEffect, useState} from 'react';
-import {ArrowRightLeft as ArrowRightArrowLeft, LogOut as ArrowRightFromSquare, Monitor as Display, Hash as Hashtag, Moon, UserRound as Person, Plug as PlugConnection, Server, Sun} from 'lucide-react';
+import {ArrowRightLeft as ArrowRightArrowLeft, LogOut as ArrowRightFromSquare, Monitor as Display, Hash as Hashtag, Moon, User as Person, Plug as PlugConnection, Server, Sun} from '@keyline-icons/react';
 import {Avatar, AvatarFallback, AvatarImage} from '@/components/ui/avatar';
 import {Button} from '@/components/ui/button';
 import {AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel} from '@/components/ui/alert-dialog';

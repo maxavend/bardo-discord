@@ -92,7 +92,7 @@ test('la cabecera de escritorio reserva los controles del sistema y deja usar el
   await page.goto('/?guild=200&channel=300&platform=win32#docs');
   const header = page.locator('.doc-topbar');
   await expect(header).toHaveCSS('-webkit-app-region', 'drag');
-  await expect(header.getByRole('button', {name: 'Nuevo documento', exact: true})).toHaveCSS('-webkit-app-region', 'no-drag');
+  await expect(page.locator('.docs-page-header').getByRole('button', {name: 'Nuevo documento', exact: true})).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 
@@ -328,7 +328,15 @@ test('graba una nota de voz, la guarda y la recupera al volver a Bardo', async (
   await page.goto('/?guild=200&channel=300#docs');
   await expect(page.locator('.doc-topbar').getByRole('button', {name: 'Grabar audio', exact: true})).toHaveCount(0);
   await page.getByRole('navigation', {name: 'Módulos de Bardo'}).getByRole('link', {name: 'Inicio'}).click();
-  const trigger = page.getByRole('button', {name: 'Grabar audio', exact: true});
+  await expect(page.locator('.doc-topbar').getByRole('button', {name: 'Grabar audio', exact: true})).toHaveCount(0);
+  await page.getByRole('navigation', {name: 'Módulos de Bardo'}).getByRole('link', {name: 'Notas de voz'}).click();
+  const library = page.getByRole('region', {name: 'Biblioteca de notas de voz'});
+  const header = library.locator('header.voice-header');
+  const trigger = header.getByRole('button', {name: 'Grabar nota', exact: true});
+  const actionHeight = await page.evaluate(() => matchMedia('(pointer: coarse), (max-width: 39.99rem)').matches ? '44px' : '40px');
+  await expect(header.getByRole('heading', {name: 'Notas de voz', level: 1})).toBeVisible();
+  await expect(trigger).toHaveCSS('height', actionHeight);
+  await expect(header.getByRole('button', {name: 'Importar audio'})).toHaveCSS('height', actionHeight);
   await trigger.click();
   const dialog = page.getByRole('dialog', {name: 'Grabar audio'});
   await expect(dialog.getByRole('radio', {name: 'Micrófono', exact: true})).toBeChecked();
@@ -351,26 +359,32 @@ test('graba una nota de voz, la guarda y la recupera al volver a Bardo', async (
   await recording.getByRole('button', {name: 'Pausar grabación'}).click();
   await expect(recording).toContainText('En pausa');
   await recording.getByRole('button', {name: 'Reanudar grabación'}).click();
-  await expect(recording).toContainText('00:01');
+  await expect(recording).toContainText(/00:0[2-9]/);
   await recording.getByRole('button', {name: 'Detener grabación'}).click();
   const review = page.getByRole('dialog', {name: 'Revisar grabación'});
   await review.getByRole('textbox', {name: 'Nombre'}).fill('Idea para la reunión');
   await review.getByRole('button', {name: 'Guardar grabación'}).click();
-  const library = page.getByRole('region', {name: 'Biblioteca de notas de voz'});
-  await expect(library.getByRole('button', {name: /Idea para la reunión/})).toBeVisible();
+  const note = library.getByRole('button', {name: /Idea para la reunión/});
+  await expect(note).toBeVisible();
+  await expect(note.locator('.list-item-end time')).toBeVisible();
   await page.goto('/?pick=1');
-  await trigger.click();
-  await dialog.getByRole('button', {name: 'Mis grabaciones'}).click();
-  await expect(library.getByRole('button', {name: /Idea para la reunión/})).toBeVisible();
-  await library.getByRole('button', {name: /Idea para la reunión/}).click();
+  await page.getByRole('link', {name: 'Notas de voz'}).click();
+  await expect(note).toBeVisible();
+  await note.click();
   await expect(library.getByRole('button', {name: 'Reproducir audio'})).toBeEnabled();
+  const back = library.getByRole('button', {name: 'Volver a las notas'});
+  if (await back.isVisible()) {
+    await back.click();
+    await expect(note).toBeFocused();
+  }
 });
 
 test('recupera el micrófono y el audio de una pestaña después de recargar durante la grabación', async ({page}) => {
   await withAccount(page);
   await mockRecordingSources(page);
   await page.goto('/?pick=1');
-  const trigger = page.getByRole('button', {name: 'Grabar audio', exact: true});
+  await page.getByRole('link', {name: 'Notas de voz'}).click();
+  const trigger = page.getByRole('button', {name: 'Grabar nota', exact: true});
   await trigger.click();
   const dialog = page.getByRole('dialog', {name: 'Grabar audio'});
   await dialog.getByRole('radio', {name: /^Ambos/}).check();
@@ -381,30 +395,39 @@ test('recupera el micrófono y el audio de una pestaña después de recargar dur
   await dialog.getByRole('button', {name: 'Empezar a grabar'}).click();
   await expect(page.getByRole('region', {name: 'Grabación en curso'})).toContainText('00:02');
   await page.reload();
-  await trigger.click();
-  await dialog.getByRole('button', {name: 'Mis grabaciones'}).click();
   const library = page.getByRole('region', {name: 'Biblioteca de notas de voz'});
   await library.getByRole('button', {name: /Grabación \(recuperada\)/}).click();
   await expect(library.getByText(/Micrófono \+ Audio de una pestaña/)).toBeVisible();
-  const amplitudes = await library.locator('audio').evaluate(async audio => {
+  const tones = await library.locator('audio').evaluate(async audio => {
     const context = new AudioContext();
-    const contents = await fetch(audio.src).then(response => response.arrayBuffer());
-    const decoded = await context.decodeAudioData(contents);
-    await context.close();
-    const samples = decoded.getChannelData(0).slice(0, decoded.sampleRate);
-    return [440, 880].map(frequency => {
-      let real = 0;
-      let imaginary = 0;
-      for (let index = 0; index < samples.length; index++) {
-        const phase = index * 2 * Math.PI * frequency / decoded.sampleRate;
-        real += samples[index] * Math.cos(phase);
-        imaginary += samples[index] * Math.sin(phase);
-      }
-      return Math.hypot(real, imaginary) / samples.length;
-    });
+    try {
+      const contents = await fetch(audio.src).then(response => response.arrayBuffer());
+      const decoded = await context.decodeAudioData(contents);
+      const samples = decoded.getChannelData(0);
+      // Las fuentes usan relojes independientes. Sumar las fases durante un
+      // segundo puede cancelar un tono presente antes y después de un desfase.
+      // Medir 20 ventanas de 50 ms (22 ciclos de 440 Hz y 44 de 880 Hz).
+      const width = Math.round(decoded.sampleRate / 20);
+      return [440, 880].map(frequency => Array.from({length: 20}, (_, windowIndex) => {
+        const start = windowIndex * width;
+        if (start + width > samples.length) return 0;
+        let real = 0;
+        let imaginary = 0;
+        for (let index = 0; index < width; index++) {
+          const phase = index * 2 * Math.PI * frequency / decoded.sampleRate;
+          real += samples[start + index] * Math.cos(phase);
+          imaginary += samples[start + index] * Math.sin(phase);
+        }
+        return Math.hypot(real, imaginary) / width;
+      }));
+    } finally {
+      await context.close();
+    }
   });
-  expect(amplitudes[0]).toBeGreaterThan(0.1);
-  expect(amplitudes[1]).toBeGreaterThan(0.1);
+  for (const levels of tones) {
+    expect(levels.reduce((sum, value) => sum + value, 0) / levels.length).toBeGreaterThan(0.1);
+    expect(levels.filter(level => level > 0.1).length).toBeGreaterThanOrEqual(18);
+  }
 });
 
 test('avisa cuando el navegador comparte una pestaña sin audio', async ({page}) => {
@@ -413,7 +436,8 @@ test('avisa cuando el navegador comparte una pestaña sin audio', async ({page})
     navigator.mediaDevices.getDisplayMedia = async () => document.createElement('canvas').captureStream();
   });
   await page.goto('/?pick=1');
-  await page.getByRole('button', {name: 'Grabar audio', exact: true}).click();
+  await page.getByRole('link', {name: 'Notas de voz'}).click();
+  await page.getByRole('button', {name: 'Grabar nota', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Grabar audio'});
   await dialog.getByRole('radio', {name: 'Audio de una pestaña', exact: true}).check();
   await dialog.getByRole('button', {name: 'Preparar audio'}).click();
@@ -1204,7 +1228,7 @@ test('la biblioteca migra notas anteriores y conserva su audio al cambiar el nom
   await page.getByRole('button', {name: /Nota de la versión anterior/}).click();
   await page.getByRole('button', {name: 'Opciones de la nota'}).click();
   await page.getByRole('menuitem', {name: 'Cambiar nombre'}).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', {name: 'Cambiar nombre'});
   await dialog.getByRole('textbox').fill('Nota migrada');
   await dialog.getByRole('button', {name: /Guardar/}).click();
   await expect(dialog).toBeHidden();
@@ -1213,4 +1237,99 @@ test('la biblioteca migra notas anteriores y conserva su audio al cambiar el nom
   await page.getByRole('button', {name: /Nota migrada/}).click();
   const audio = page.getByRole('article', {name: 'Detalle de la nota'}).locator('audio');
   expect(await audio.evaluate(async item => (await (await fetch(item.src)).blob()).text())).toBe('audio de prueba');
+});
+
+test('abre Personal y crea un espacio privado aunque la cuenta no tenga servidores', async ({page}) => {
+  await withAccount(page, []);
+  const routes = [];
+  const personal = {id: 'personal', name: 'Personal', role: 'owner'};
+  const project = {id: 'estudio', name: 'Estudio privado', role: 'owner'};
+  await page.route(url => url.pathname.startsWith('/api/web/private-spaces'), route => {
+    const path = new URL(route.request().url()).pathname.replace('/api/web/private-spaces', '');
+    routes.push(path);
+    if (path.endsWith('/documents')) return json(route, 200, {documents: []});
+    if (path === '/personal') return json(route, 200, {space: personal});
+    if (path === '/estudio') return json(route, 200, {space: project, members: [], invites: []});
+    if (path === '/estudio/invites') return json(route, 201, {token: 'a'.repeat(64)});
+    if (path === '' && route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({name: project.name});
+      return json(route, 201, {space: project});
+    }
+    return json(route, 200, {spaces: [personal]});
+  });
+  await page.goto('/');
+  await page.getByRole('link', {name: 'Espacios privados'}).click();
+  await page.getByRole('link', {name: /Personal/}).click();
+  await expect(page.getByRole('heading', {name: 'Personal'})).toBeVisible();
+  await expect(page.getByRole('link', {name: 'Nuevo documento'})).toBeVisible();
+  await page.getByRole('link', {name: 'Espacios privados'}).click();
+  await page.getByRole('button', {name: 'Nuevo espacio'}).click();
+  await page.getByLabel('Nombre del espacio').fill(project.name);
+  await page.getByRole('button', {name: 'Crear espacio', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Estudio privado'})).toBeVisible();
+  await page.getByRole('combobox', {name: 'Permiso de la invitación'}).selectOption('editor');
+  await page.getByRole('button', {name: 'Crear invitación'}).click();
+  await expect(page.getByRole('textbox', {name: 'Enlace de invitación'})).toHaveValue(/#invite=a{64}$/);
+  expect(routes).toContain('/personal/documents');
+  await expectNoHorizontalOverflow(page);
+});
+
+test('la recuperación de audio espera a la pestaña anterior y conserva los fragmentos en orden', async ({page}) => {
+  await withAccount(page);
+  await page.goto('/?pick=1');
+  await expect(page.getByRole('heading', {name: 'Mis servidores'})).toBeVisible();
+  const lock = 'bardo:audio:personal:100';
+  const previous = await page.context().newPage();
+  await previous.goto('/favicon.svg');
+  await previous.evaluate(name => new Promise(resolve => {
+    void navigator.locks.request(name, () => new Promise(release => {
+      window.releaseCapture = release;
+      resolve();
+    }));
+  }), lock);
+  try {
+    await page.evaluate(() => new Promise((resolve, reject) => {
+      const open = indexedDB.open('bardo-planner-recordings-v1@personal:100', 3);
+      open.onupgradeneeded = () => {
+        for (const name of ['audio', 'personal-notes', 'inprogress', 'chunks']) {
+          open.result.createObjectStore(name, {keyPath: name === 'chunks' ? 'key' : 'id'});
+        }
+      };
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction(['inprogress', 'chunks'], 'readwrite');
+        const id = 'rec-pendiente';
+        tx.objectStore('inprogress').put({id, sessionId: 'personal-audio', startedAt: Date.now(),
+          mimeType: 'audio/webm', blockTitle: 'Entrevista', timesliceMs: 500, sourcesLabel: 'Micrófono'});
+        tx.oncomplete = () => {db.close(); resolve();};
+        tx.onabort = () => {db.close(); reject(tx.error);};
+        // Preparar la representación portátil que Bardo usa también cuando
+        // WebKit privado no permite persistir Blob directamente en IndexedDB.
+        for (const seq of [1, 0]) tx.objectStore('chunks').put({
+          key: id + ':' + String(seq).padStart(8, '0'), recordingId: id, seq,
+          audioBytes: new TextEncoder().encode(String(seq)).buffer, audioType: 'audio/webm',
+        });
+      };
+    }));
+    await page.getByRole('link', {name: 'Notas de voz'}).click();
+    const note = page.getByRole('button', {name: /Entrevista \(recuperada\)/});
+    await expect(page.getByRole('region', {name: 'Biblioteca de notas de voz'})).toBeVisible();
+    const waiting = () => page.evaluate(async name =>
+      (await navigator.locks.query()).pending.filter(item => item.name === name).length, lock);
+    await expect.poll(waiting).toBe(1);
+    await expect(note).toHaveCount(0);
+    await page.getByRole('link', {name: 'Mis servidores'}).click();
+    await expect.poll(waiting).toBe(0);
+    await page.getByRole('link', {name: 'Notas de voz'}).click();
+    await expect.poll(waiting).toBe(1);
+    await previous.evaluate(() => window.releaseCapture());
+    await note.click();
+    const audio = page.getByRole('article', {name: 'Detalle de la nota'}).locator('audio');
+    expect(await audio.evaluate(async el => (await fetch(el.src)).text())).toBe('01');
+    await page.reload();
+    await expect(note).toHaveCount(1);
+  } finally {
+    await previous.close();
+  }
 });

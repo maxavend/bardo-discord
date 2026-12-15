@@ -1,6 +1,7 @@
+import {ModuleReveal} from '../loading/ModuleEntry.jsx';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
-import {Archive, ChevronDown, Folder, MoreHorizontal, Tags} from 'lucide-react';
+import {ModuleSkeleton} from '../loading/LoadingSkeleton.jsx';
+import {Archive, ChevronDown, Folder, MoreHorizontal, Plus, Tags} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group';
 import {
@@ -77,6 +78,8 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
   const [filter, setFilter] = useState('all');
   const [tagFilter, setTagFilter] = useState(null);
   const [projectChoice, setProjectFilter] = useState(null);
+  const mobileFilter = useRef(null);
+  const allTasksFilter = useRef(null);
   const [quickAddColumnId, setQuickAddColumnId] = useState(null);
   const [nameDialog, setNameDialog] = useState(null);
   const [deleteColumn, setDeleteColumn] = useState(null);
@@ -84,6 +87,7 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
   const [tagsOpen, setTagsOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [undo, setUndo] = useState(null);
+  const [dialogCard, setDialogCard] = useState(null);
   const today = todayIso();
   const doneId = doneColumnId(board);
   const userId = currentUserId();
@@ -93,31 +97,34 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
   const projectFilter = activeProject ? activeProject.id : (projectChoice === NO_PROJECT_FILTER ? NO_PROJECT_FILTER : null);
   const projectFilterLabel = activeProject?.name || (projectFilter ? 'Sin proyecto' : 'Todos los proyectos');
 
+  const isFiltered = filter !== 'all' || Boolean(tagFilter) || Boolean(projectFilter);
   const visibleCards = useMemo(
-    () => filterCards(view.cards, {filter, userId, tagId: tagFilter, projectId: projectFilter, today, doneId}),
-    [view.cards, filter, userId, tagFilter, projectFilter, today, doneId],
+    () => !isFiltered ? view.cards : filterCards(view.cards, {filter, userId, tagId: tagFilter, projectId: projectFilter, today, doneId}),
+    [view.cards, isFiltered, filter, userId, tagFilter, projectFilter, today, doneId],
   );
   const allCounts = useMemo(() => {
     const counts = {};
     for (const card of Object.values(view.cards)) counts[card.columnId] = (counts[card.columnId] || 0) + 1;
     return counts;
   }, [view.cards]);
-  const isFiltered = filter !== 'all' || Boolean(tagFilter) || Boolean(projectFilter);
   const openCard = cardId ? view.cards[cardId] : null;
+  if (openCard && openCard !== dialogCard) setDialogCard(openCard);
 
-  // "Nueva tarea" (header o Inicio): abre el alta rápida de la primera columna
-  // abierta. Cada pedido se atiende una vez, aunque el módulo se vuelva a montar
-  // o el tablero llegue después.
-  useEffect(() => {
-    if (!quickAddRequest || quickAddRequest <= lastHandledQuickAdd || !board) return;
-    lastHandledQuickAdd = quickAddRequest;
+  const startQuickAdd = useCallback(() => {
     const target = defaultColumnId(board);
     setFilter('all');
     setTagFilter(null);
     setProjectFilter(null);
     setQuickAddColumnId(target);
     scrollColumnIntoView(target);
-  }, [quickAddRequest, board]);
+  }, [board]);
+
+  // Cada pedido desde Hoy se atiende una vez, aunque el tablero cargue después.
+  useEffect(() => {
+    if (!quickAddRequest || quickAddRequest <= lastHandledQuickAdd || !board) return;
+    lastHandledQuickAdd = quickAddRequest;
+    startQuickAdd();
+  }, [quickAddRequest, board, startQuickAdd]);
 
   // Enlace a una tarjeta que ya no está: se busca una vez y, si no existe, se explica.
   useEffect(() => {
@@ -149,9 +156,9 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
   // Con un proyecto filtrado, la tarea nueva es de ese proyecto: si no, se
   // perdería de vista justo al crearla.
   const projectForNewCards = activeProject?.id;
-  const createCard = useCallback((columnId, title) => {
-    engine.createCard({title, columnId, ...(projectForNewCards ? {projectId: projectForNewCards} : {})});
-  }, [engine, projectForNewCards]);
+  const createCard = useCallback((columnId, title) => (
+    engine.createCard({title, columnId, ...(projectForNewCards ? {projectId: projectForNewCards} : {})})
+  ), [engine, projectForNewCards]);
 
   const moveToColumn = useCallback((id, columnId) => {
     const last = cardsInColumn(engine.getSnapshot().view.cards, columnId).filter(card => card.id !== id).at(-1);
@@ -213,27 +220,24 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
   const loadArchived = useCallback(() => engine.listArchived(), [engine]);
 
   if (!loaded) {
-    const expired = loadError?.status === 401;
+    if (!loadError) return <ModuleSkeleton variant="board" label="Cargando tareas…" />;
+    const expired = loadError.status === 401;
     return (
-      <section className="kanban-page route-active">
+      <section className="kanban-page">
         <div className="kanban-inner">
-          {loadError ? (
-            <Empty className="mt-10">
-              <EmptyHeader>
-                <EmptyTitle>{expired ? 'Tu sesión de Bardo terminó' : 'No se pudieron cargar las tareas'}</EmptyTitle>
-                <EmptyDescription>{expired
-                  ? 'Vuelve a entrar para sincronizar tus cambios pendientes.'
-                  : loadError.status === 403 ? 'No tienes acceso a este canal en Discord.' : 'Revisa tu conexión e inténtalo de nuevo.'}</EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button variant="secondary" size="sm" onClick={() => expired ? window.location.reload() : void reloadKanban()}>
-                  {expired ? 'Volver a entrar' : 'Reintentar'}
-                </Button>
-              </EmptyContent>
-            </Empty>
-          ) : (
-            <LoadingSkeleton variant="board" label="Cargando tareas…" />
-          )}
+          <Empty className="mt-10">
+            <EmptyHeader>
+              <EmptyTitle>{expired ? 'Tu sesión de Bardo terminó' : 'No se pudieron cargar las tareas'}</EmptyTitle>
+              <EmptyDescription>{expired
+                ? 'Vuelve a entrar para sincronizar tus cambios pendientes.'
+                : loadError.status === 403 ? 'No tienes acceso a este canal en Discord.' : 'Revisa tu conexión e inténtalo de nuevo.'}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button variant="secondary" size="sm" onClick={() => expired ? window.location.reload() : void reloadKanban()}>
+                {expired ? 'Volver a entrar' : 'Reintentar'}
+              </Button>
+            </EmptyContent>
+          </Empty>
         </div>
       </section>
     );
@@ -242,18 +246,16 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
   const deleteCount = deleteColumn ? cardsInColumn(view.cards, deleteColumn.id).length : 0;
 
   return (
-    <section className="kanban-page route-active" aria-labelledby="kanban-title">
-      <div className="kanban-inner kanban-head flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="min-w-0">
-            {/* En móvil el título está en el menú del símbolo y en la barra inferior. */}
-            <h1 id="kanban-title" tabIndex={-1} className="font-heading text-lg font-semibold tracking-tight text-foreground max-md:sr-only">Tareas</h1>
-            {!remote && <p className="hidden text-xs text-muted-foreground md:block">Solo en este dispositivo</p>}
-          </div>
-          {STATUS_TEXT[status] && (
-            <span className="text-xs text-muted-foreground" role="status" aria-live="polite">{STATUS_TEXT[status]}</span>
-          )}
-          <div className="ml-auto flex min-w-0 items-center gap-1.5">
+    <ModuleReveal as="section" className="kanban-page route-active" aria-labelledby="kanban-title">
+      <div className="kanban-inner">
+        <header className="kanban-page-header">
+          <h1 id="kanban-title" tabIndex={-1}>Tareas</h1>
+          <Button size="lg" className="kanban-create-button" onClick={startQuickAdd}>
+            <Plus data-icon="inline-start" aria-hidden="true" /> Nueva tarea
+          </Button>
+        </header>
+        <div className="kanban-toolbar flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {projects.length > 0 && (
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -280,7 +282,7 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={(
-                  <Button variant="outline" size="sm" data-kanban-toolbar-control="" aria-label={`Filtrar tareas: ${FILTER_LABELS[filter]}`} className="h-8 gap-1 px-3 text-xs md:hidden">
+                  <Button ref={mobileFilter} variant="outline" size="sm" data-kanban-toolbar-control="" aria-label={`Filtrar tareas: ${FILTER_LABELS[filter]}`} className="h-8 gap-1 px-3 text-xs md:hidden">
                     {FILTER_LABELS[filter]} <ChevronDown className="size-3.5" aria-hidden="true" />
                   </Button>
                 )}
@@ -296,16 +298,21 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
             <ToggleGroup
               indicator
               value={[filter]}
-              onValueChange={value => setFilter((Array.isArray(value) ? value.at(-1) : value) || 'all')}
+              onValueChange={value => setFilter(value.at(-1) || 'all')}
               variant="outline"
               size="sm"
               aria-label="Filtrar tareas"
               className="hidden md:flex"
             >
-              <ToggleGroupItem value="all" className="h-8 px-3 text-xs">Todas</ToggleGroupItem>
+              <ToggleGroupItem ref={allTasksFilter} value="all" className="h-8 px-3 text-xs">Todas</ToggleGroupItem>
               <ToggleGroupItem value="mine" className="h-8 px-3 text-xs" disabled={!userId}>Mías</ToggleGroupItem>
               <ToggleGroupItem value="overdue" className="h-8 px-3 text-xs">Vencidas</ToggleGroupItem>
             </ToggleGroup>
+          </div>
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+            {STATUS_TEXT[status] && (
+              <span className="text-xs text-muted-foreground" role="status" aria-live="polite">{STATUS_TEXT[status]}</span>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={(
@@ -350,13 +357,19 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
         </div>
 
         {isFiltered && (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
-            <span>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span role="status">
               {filter === 'mine' ? 'Solo tus tareas' : filter === 'overdue' ? 'Solo tareas vencidas' : tagFilter ? 'Filtrado por etiqueta' : 'Filtrado por proyecto'}
               {projectFilter && <> · {activeProject ? <ProjectChip project={activeProject} /> : 'Sin proyecto'}</>}
               {tagFilter && <> · <TagChip tag={tags.find(tag => tag.id === tagFilter)} /></>}
             </span>
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => { setFilter('all'); setTagFilter(null); setProjectFilter(null); }}>
+            <Button variant="ghost" size="sm" className="px-2 text-xs" onClick={() => {
+              setFilter('all');
+              setTagFilter(null);
+              setProjectFilter(null);
+              const target = mobileFilter.current?.offsetWidth ? mobileFilter.current : allTasksFilter.current;
+              target?.focus();
+            }}>
               Quitar filtros
             </Button>
           </div>
@@ -390,9 +403,11 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
         />
       </div>
 
-      {openCard && (
+      {dialogCard && (
         <KanbanCardDialog
-          card={openCard}
+          key={dialogCard.id}
+          open={Boolean(openCard)}
+          card={dialogCard}
           board={board}
           docs={docs}
           capabilities={capabilities}
@@ -408,7 +423,7 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
           onRetryNotice={retryNotice}
           onOpenDoc={docId => {
             engine.flushNow();
-            onOpenDoc(docId, `#kanban-card:${openCard.id}`);
+            onOpenDoc(docId, `#kanban-card:${dialogCard.id}`);
           }}
         />
       )}
@@ -475,7 +490,7 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
         }}
         onDismiss={() => setUndo(null)}
       />
-    </section>
+    </ModuleReveal>
   );
 }
 

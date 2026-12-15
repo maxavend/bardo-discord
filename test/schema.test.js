@@ -105,7 +105,19 @@ test('cada export de db.js ejecuta su SQL contra el esquema final sin errores de
     id: 's1', guildId: 'g1', channelId: 'c1', title: 'Reu', blocks: [], createdBy: 'u1', updatedBy: 'u1',
   };
 
+  const spaces = [{id: 'personal'}, {id: 'private'}];
   const calls = {
+    insertSpaceDocumentStatement: async () => {
+      d1.run("INSERT INTO private_spaces (id, owner_id, name, created_at) VALUES ('private', 'u1', 'Test', '2026-01-01')");
+      await d1.batch([db.insertDocumentStatement(d1, 'private-doc', doc),
+        db.insertSpaceDocumentStatement(d1, 'private-doc', 'private', 'u1')]);
+    },
+    listSpaceDocuments: () => Promise.all(spaces.map(space => db.listSpaceDocuments(d1, space, 'u1'))),
+    loadSpaceDocument: () => Promise.all(spaces.flatMap(space => [true, false].map(onlyId =>
+      db.loadSpaceDocument(d1, space, 'u1', 'd1', {onlyId})))),
+    updateSpaceDocument: () => Promise.all(spaces.map(space => db.updateSpaceDocument(d1, space, 'u1', 'd1', {
+      ...doc, markdown: 'x', displayName: null, baseUpdatedAt: 'old',
+    }))),
     toString: null,
     insertDocumentStatement: () => d1.batch([db.insertDocumentStatement(d1, 'd2', doc, {bytes: new Uint8Array([1]), type: 'pdf'})]),
     isUniqueConstraintError: () => db.isUniqueConstraintError(new Error('UNIQUE constraint failed')),

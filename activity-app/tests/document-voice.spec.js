@@ -23,6 +23,16 @@ test('graba mientras escribe, pega una referencia y recupera el audio solo en la
     const name = 'Acuerdo de cierre';
     insertDocument(db, {id: docId, title});
     await owner.addInitScript(() => {
+      // El reloj del grabador puede avanzar antes de que el oscilador
+      // entregue su primer fragmento en un equipo ocupado.
+      window.MediaRecorder = class extends MediaRecorder {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener('dataavailable', event => {
+            if (event.data.size > 0) window.hasRecordedAudio = true;
+          });
+        }
+      };
       navigator.mediaDevices.getUserMedia = async () => {
         const context = new AudioContext();
         const oscillator = context.createOscillator();
@@ -49,6 +59,7 @@ test('graba mientras escribe, pega una referencia y recupera el audio solo en la
     await body.locator('p').last().click();
     await owner.keyboard.insertText('Escrito mientras grababa.');
     await expect(running).toContainText('00:01');
+    await expect.poll(() => owner.evaluate(() => window.hasRecordedAudio)).toBe(true);
     await running.getByRole('button', {name: 'Detener grabación'}).click();
     await owner.getByRole('dialog').getByRole('textbox', {name: 'Nombre'}).fill(name);
     await owner.getByRole('button', {name: 'Guardar e insertar'}).click();
@@ -146,6 +157,38 @@ test('los selectores de sonido guardan la calidad y permiten volver con el tecla
     await settings.click();
     await expect(quality).toHaveText('Alta · 192 kb/s');
   } finally {
+    await close();
+  }
+});
+
+test('Ajustes de sonido conserva el tamaño del diálogo mientras carga', async ({browser}) => {
+  const {owner, close} = await createChannelTest(browser);
+  const download = Promise.withResolvers();
+  try {
+    await owner.emulateMedia({reducedMotion: 'reduce'});
+    await owner.route(/\/assets\/SoundSettings[.-].*\.js$/, async route => {
+      await download.promise;
+      await route.continue();
+    });
+    await owner.goto(channelUrl + '#voice');
+    const settings = owner.getByRole('button', {name: 'Ajustes de sonido'});
+    await settings.click();
+    const dialog = owner.getByRole('dialog', {name: 'Ajustes de sonido'});
+    const skeleton = dialog.locator('[data-variant="sound-settings"]');
+    await expect(skeleton.locator('.sk-shapes')).toBeVisible();
+    await expect(skeleton.getByRole('status')).toHaveClass('sr-only');
+    const skeletonBox = await dialog.boundingBox();
+
+    download.resolve();
+    await expect(dialog.getByRole('combobox', {name: 'Micrófono de entrada'})).toBeVisible();
+    await expect(skeleton).toHaveCount(0);
+    const loadedBox = await dialog.boundingBox();
+    expect(loadedBox.height).toBeCloseTo(skeletonBox.height);
+    expect(loadedBox.y).toBeCloseTo(skeletonBox.y);
+    await owner.keyboard.press('Escape');
+    await expect(settings).toBeFocused();
+  } finally {
+    download.resolve();
     await close();
   }
 });

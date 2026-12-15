@@ -1,12 +1,16 @@
 import {useEffect, useRef, useState} from 'react';
-import {ArrowLeft, AudioLines, RotateCcw, RotateCw, ClipboardCopy, Download, FilePlus, Mic, MoreHorizontal, Pause, Pencil, Play, Scissors, Search, SlidersHorizontal, Trash2, Upload} from 'lucide-react';
+import {ArrowLeft, AudioLines, RotateCcw, RotateCw, ClipboardCopy, Download, FilePlus, Mic, MoreHorizontal, Pause, Play, Scissors, SlidersHorizontal, Upload} from '@keyline-icons/react';
+import { Pencil, Trash2 } from '@keyline-icons/react/shadcn';
 import {Button} from '@/components/ui/button';
-import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
+import {AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle} from '@/components/ui/alert-dialog';
+import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
 import {Empty, EmptyDescription, EmptyHeader, EmptyTitle} from '@/components/ui/empty';
 import {IconButton} from '@/components/ui/icon-button.jsx';
 import {Input} from '@/components/ui/input';
-import {InputGroup, InputGroupAddon, InputGroupInput} from '@/components/ui/input-group';
+import {ListItem, ListItemDate} from '@/components/list-item.jsx';
+import {SearchField} from '@/components/search-field.jsx';
+import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
 import {VoiceSelect} from './VoiceSelect.jsx';
 import {VoicePanelSize} from './VoicePanelSize.jsx';
 import {AudioWaveform} from './AudioWaveform.jsx';
@@ -103,6 +107,7 @@ function NoteDetail({note, storage, onPick, onUpdate, onRemove, onSaved}) {
   const [name, setName] = useState(note.name);
   const [busy, setBusy] = useState(false);
   const operation = useRef(false);
+  const detail = useRef(null);
 
   useEffect(() => {
     let live = true;
@@ -118,9 +123,17 @@ function NoteDetail({note, storage, onPick, onUpdate, onRemove, onSaved}) {
         if (live) setError('El audio no está disponible en este dispositivo.');
       }
     }
-    void open();
+    // En móvil no se carga el audio de la nota que está oculta detrás de la lista.
+    const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => {
+      if (!live || !entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      void open();
+    }) : null;
+    if (observer && detail.current) observer.observe(detail.current);
+    else void open();
     return () => {
       live = false;
+      observer?.disconnect();
       if (url) URL.revokeObjectURL(url);
     };
   }, [note.id, storage]);
@@ -142,7 +155,7 @@ function NoteDetail({note, storage, onPick, onUpdate, onRemove, onSaved}) {
       }
       setDialog('');
     } catch {
-      toast('No se pudo guardar el cambio. Vuelve a intentarlo.');
+      toast(dialog === 'delete' ? 'No se pudo eliminar la nota. Vuelve a intentarlo.' : 'No se pudo guardar el nombre. Vuelve a intentarlo.');
     } finally {
       operation.current = false;
       setBusy(false);
@@ -151,14 +164,16 @@ function NoteDetail({note, storage, onPick, onUpdate, onRemove, onSaved}) {
 
   async function copy() {
     const copied = await copyTextToClipboard(`bardo-voice:${note.id}`);
-    toast(copied ? 'Nota copiada. Pégala en cualquier documento de Bardo.' : 'El navegador no permitió copiar la nota.');
+    toast(copied
+      ? 'Nota copiada. Pégala en un documento de Bardo.'
+      : 'No se pudo copiar. Puedes insertar la nota desde el editor de Bardo.');
   }
 
-  return <article aria-label="Detalle de la nota" className="voice-detail t-panel-slide" data-open="true">
+  return <article ref={detail} aria-label="Detalle de la nota" className="voice-detail t-panel-slide" data-open="true">
     <header className="mb-4 flex min-w-0 items-start gap-2">
       <div className="min-w-0 flex-1">
         <h2 className="voice-note-title">{note.name}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{displayDate(note.createdAt)}{note.sourcesLabel && ` · ${note.sourcesLabel}`}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{displayDate(note.createdAt)}{note.sourcesLabel && ` · ${note.sourcesLabel}`}</p>
         {note.excerptOf && <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">
           De «{note.excerptOf.name}» · {formatMsToClock(note.excerptOf.startMs)}–{formatMsToClock(note.excerptOf.endMs)}
         </p>}
@@ -183,7 +198,7 @@ function NoteDetail({note, storage, onPick, onUpdate, onRemove, onSaved}) {
     </header>
     <VoicePanelSize>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p>
-      : !audio ? <p role="status" className="text-sm text-muted-foreground">Cargando audio…</p>
+      : !audio ? <LoadingSkeleton variant="voice-player" label="Cargando audio…" />
       : editing ? <ExcerptEditor note={note} storage={storage} blob={audio.blob} onClose={() => setEditing(false)} onSaved={onSaved} />
       : <>
         <NotePlayer note={note} src={audio.url} blob={audio.blob} />
@@ -192,26 +207,42 @@ function NoteDetail({note, storage, onPick, onUpdate, onRemove, onSaved}) {
         </div>}
       </>}
     </VoicePanelSize>
-    <Dialog open={Boolean(dialog)} onOpenChange={open => {if (!open && !busy) setDialog('');}}>
+    <Dialog open={dialog === 'rename'} onOpenChange={open => {if (!open && !busy) setDialog('');}}>
       <DialogContent showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>{dialog === 'delete' ? '¿Eliminar esta nota?' : 'Cambiar nombre'}</DialogTitle>
-          {dialog === 'delete' && <DialogDescription>Se eliminará «{note.name}» de este dispositivo. Los documentos que la usan perderán acceso a este audio.</DialogDescription>}
+          <DialogTitle>Cambiar nombre</DialogTitle>
         </DialogHeader>
-        {dialog === 'rename' && <Input aria-label="Nombre de la nota" value={name} maxLength={120} autoFocus
+        <Input aria-label="Nombre de la nota" value={name} maxLength={120} autoFocus
           onKeyDown={event => {if (event.key === 'Enter' && name.trim()) void applyChange();}}
-          onChange={event => setName(event.target.value)} disabled={busy} />}
+          onChange={event => setName(event.target.value)} disabled={busy} />
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={() => setDialog('')}>Cancelar</Button>
-          <Button variant={dialog === 'delete' ? 'destructive' : 'default'} disabled={busy || (dialog === 'rename' && !name.trim())}
-            onClick={() => void applyChange()}>{dialog === 'delete' ? 'Eliminar nota' : 'Guardar nombre'}</Button>
+          <Button disabled={busy || !name.trim()} onClick={() => void applyChange()}>
+            {busy ? 'Guardando…' : 'Guardar nombre'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <AlertDialog open={dialog === 'delete'} onOpenChange={open => {if (!open && !busy) setDialog('');}}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>¿Eliminar esta nota?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Se eliminará «{note.name}» de este dispositivo. Los documentos que la usan perderán acceso a este audio.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancelar</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" disabled={busy} onClick={() => void applyChange()}>
+            {busy ? 'Eliminando…' : 'Eliminar nota'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </article>;
 }
 
-export function VoiceLibrary({storage, onRecord, onPick, onSoundSettings, revision}) {
+export function VoiceLibrary({storage, onRecord, onPick, onSoundSettings, onSoundSettingsIntent, revision}) {
   const [notes, setNotes] = useState(null);
   const [problem, setProblem] = useState('');
   const [retry, setRetry] = useState(0);
@@ -219,7 +250,9 @@ export function VoiceLibrary({storage, onRecord, onPick, onSoundSettings, revisi
   const [query, setQuery] = useState('');
   const [mobileDetail, setMobileDetail] = useState(false);
   const [detailSession, setDetailSession] = useState(0);
+  const library = useRef(null);
   const back = useRef(null);
+  const searchInput = useRef(null);
   const selectedRow = useRef(null);
   const fileInput = useRef(null);
   const importJob = useRef(null);
@@ -242,7 +275,7 @@ export function VoiceLibrary({storage, onRecord, onPick, onSoundSettings, revisi
         const list = await storage.listPersonal();
         if (live) {setNotes(list.sort(newest)); setProblem('');}
       } catch {
-        if (live) setProblem('No pudimos leer tus notas en este dispositivo.');
+        if (live) setProblem('No se pudieron cargar las notas de este dispositivo.');
       }
     }
     void load();
@@ -297,56 +330,55 @@ export function VoiceLibrary({storage, onRecord, onPick, onSoundSettings, revisi
     // Unmount the player and any excerpt preview when leaving the mobile detail.
     setDetailSession(value => value + 1);
     setMobileDetail(false);
-    requestAnimationFrame(() => selectedRow.current?.focus());
+    requestAnimationFrame(() => (selectedRow.current || searchInput.current || library.current)?.focus());
   }
 
-  const actions = !onPick && <div className="home-create voice-create">
-    {onRecord && <Button size="sm" onClick={onRecord}><Mic aria-hidden="true" />Grabar nota</Button>}
-    <Button variant="ghost" size="sm" disabled={importing || notes === null || Boolean(problem)} onClick={() => fileInput.current?.click()}>
-      <Upload aria-hidden="true" />{importing ? 'Importando…' : 'Importar audio'}</Button>
-  </div>;
-
-  return <section aria-label={onPick ? 'Elegir una nota de voz' : 'Biblioteca de notas de voz'}
-    className={cn('@container voice-library', !onPick && 'voice-workspace library-inner')}>
+  return <section ref={library} tabIndex={-1} aria-label={onPick ? 'Elegir una nota de voz' : 'Biblioteca de notas de voz'}
+    className={cn('voice-library', !onPick && 'voice-workspace library-inner')}>
     {!onPick && <>
       <input ref={fileInput} type="file" hidden aria-label="Archivo de audio" accept={audioFileAccept} onChange={event => void importFile(event)} />
       <header className="home-header voice-header">
-        <div className="home-intro"><h1 id="voice-title">Notas de voz</h1>
-          <p className="home-context">{notes?.length ? `${notes.length} ${notes.length === 1 ? 'nota' : 'notas'} en este dispositivo` : 'Biblioteca de este dispositivo'}</p></div>
+        <div className="home-intro"><h1 id="voice-title">Notas de voz</h1></div>
         <div className="voice-header-actions">
-          {hasNotes && actions}
-          {onSoundSettings && <IconButton label="Ajustes de sonido" onClick={onSoundSettings}><SlidersHorizontal aria-hidden="true" /></IconButton>}
+          {onSoundSettings && <IconButton label="Ajustes de sonido" size="icon-lg" className="voice-sound"
+            onFocus={onSoundSettingsIntent} onPointerEnter={event => {if (event.pointerType === 'mouse') onSoundSettingsIntent?.();}}
+            onClick={onSoundSettings}>
+            <SlidersHorizontal aria-hidden="true" />
+          </IconButton>}
+          <div className="voice-create">
+            <Button variant="secondary" size="lg" disabled={importing || notes === null || Boolean(problem)} onClick={() => fileInput.current?.click()}>
+              <Upload data-icon="inline-start" aria-hidden="true" />{importing ? 'Importando…' : 'Importar audio'}
+            </Button>
+            {onRecord && <Button size="lg" onClick={onRecord}><Mic data-icon="inline-start" aria-hidden="true" />Grabar nota</Button>}
+          </div>
         </div>
       </header>
     </>}
     {importError && <p className="mb-4 text-sm text-destructive" role="alert">{importError}</p>}
     {problem ? <div role="alert" className="grid justify-items-start gap-3 text-sm">
-      <p>{problem}</p><Button size="sm" variant="secondary" onClick={() => setRetry(retry + 1)}>Volver a intentar</Button></div>
-      : notes === null ? <p role="status" className="text-sm text-muted-foreground">Cargando notas…</p>
+      <p>{problem}</p><Button size="sm" variant="secondary" onClick={() => setRetry(value => value + 1)}>Reintentar</Button></div>
+      : notes === null ? <LoadingSkeleton variant={onPick ? 'library-rows' : 'voice-content'} label="Cargando notas de voz…" />
       : !hasNotes ? <Empty className="voice-empty">
         <EmptyHeader>
           <EmptyTitle>{onPick ? 'Aún no hay notas de voz' : 'Tu primera nota de voz'}</EmptyTitle>
           <EmptyDescription>{onRecord ? 'Graba una idea o importa un audio. Después puedes recortarlo y llevar un extracto a tus documentos.' : 'Las notas que guardes en este dispositivo aparecerán aquí.'}</EmptyDescription>
         </EmptyHeader>
-        {actions}
       </Empty>
       : <div className="voice-columns" data-detail={mobileDetail && Boolean(selected)}>
         <div className="voice-list-pane">
-          <InputGroup className="voice-search">
-            <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
-            <InputGroupInput type="search" aria-label="Buscar notas de voz" placeholder="Buscar por nombre" value={query}
-              onChange={event => setQuery(event.target.value)} />
-          </InputGroup>
+          <SearchField className="voice-search" label="Buscar notas de voz" placeholder="Buscar notas de voz…"
+            maxLength={120} inputRef={searchInput} value={query} onValueChange={setQuery} />
           {matches.length ? <ul aria-label="Notas guardadas" className="home-list voice-list">
-            {matches.map(note => <li key={note.id}><button type="button" ref={note.id === selected?.id ? selectedRow : null}
-              aria-current={note.id === selected?.id || undefined} onClick={() => showNote(note.id)}
-              className="home-item voice-row">
-              {note.excerptOf ? <Scissors aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /> : <AudioLines aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
-              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{note.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">{displayDate(note.createdAt)}</span></span>
-              <span className="text-xs text-muted-foreground tabular-nums">{formatMsToClock(note.durationMs)}</span>
-            </button></li>)}
-          </ul> : <p className="p-4 text-sm text-muted-foreground" role="status">No se encontraron notas con ese nombre.</p>}
+            {matches.map(note => <ListItem key={note.id} contentClassName="home-item voice-row"
+              controlRef={note.id === selected?.id ? selectedRow : null} current={note.id === selected?.id || undefined}
+              onClick={() => showNote(note.id)} title={note.name}
+              icon={note.excerptOf ? <Scissors className="size-4" /> : <AudioLines className="size-4" />}
+              detail={<span className="tabular-nums">{formatMsToClock(note.durationMs)}</span>}
+              end={Number.isFinite(note.createdAt) && <ListItemDate date={new Date(note.createdAt).toISOString()} />}
+            />)}
+          </ul> : <p className="px-3 py-4 text-sm text-muted-foreground wrap-anywhere" role="status">
+            Ninguna nota coincide con «{query.trim()}».
+          </p>}
         </div>
         {selected && <div className="voice-detail-pane" onFocusCapture={() => setMobileDetail(true)} onPointerDownCapture={() => setMobileDetail(true)}>
           <Button ref={back} variant="ghost" size="sm" className="voice-back" onClick={returnToList}><ArrowLeft aria-hidden="true" />Volver a las notas</Button>

@@ -1,3 +1,4 @@
+import {forgetWaveform} from '../voice/waveform-cache.js';
 import {getDocsStorageScope} from '../docs-storage.js';
 
 const DB_NAME = 'bardo-planner-recordings-v1';
@@ -73,6 +74,8 @@ function runTransaction(indexedDBImpl, scope, mode, operation, storeNames = STOR
         : transaction.objectStore(storeNames);
       operation(store, result => { value = result; }, reject);
     } catch (error) {
+      // Un put puede lanzar sin abortar las escrituras previas (p. ej. metadatos).
+      try { transaction?.abort(); } catch {}
       db.close();
       reject(new RecordingStorageError('Falló una operación del almacenamiento de audio.', error));
       return;
@@ -82,9 +85,9 @@ function runTransaction(indexedDBImpl, scope, mode, operation, storeNames = STOR
       db.close();
       resolve(value);
     };
-    transaction.onerror = () => {
+    transaction.onerror = event => {
       db.close();
-      reject(new RecordingStorageError('Falló una transacción del almacenamiento de audio.', transaction.error));
+      reject(new RecordingStorageError('Falló una transacción del almacenamiento de audio.', event.target?.error || transaction.error));
     };
     transaction.onabort = () => {
       db.close();
@@ -93,16 +96,50 @@ function runTransaction(indexedDBImpl, scope, mode, operation, storeNames = STOR
   }));
 }
 
+function restoreBlob(row) {
+  return row?.blob ?? (row?.audioBytes ? new Blob([row.audioBytes], {type: row.audioType}) : null);
+}
+
 export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB, storageScope) {
   const transact = (mode, operation, stores) => runTransaction(
     indexedDBImpl, storageScope ?? getDocsStorageScope(), mode, operation, stores,
   );
+  // Algunos perfiles privados de WebKit permiten IndexedDB pero rechazan Blob.
+  // Capturar el ámbito antes del primer intento para que el reintento nunca
+  // escriba en otra cuenta si se cambia de canal durante la conversión.
+  let needsBytes = false;
+  const writeAudio = async (blob, write, stores) => {
+    const scope = storageScope ?? getDocsStorageScope();
+    const commit = data => runTransaction(indexedDBImpl, scope, 'readwrite',
+      (store, resolve, reject) => write(store, data, resolve, reject), stores);
+    if (!needsBytes) {
+      try {
+        return await commit({blob});
+      } catch (error) {
+        const cause = error.cause;
+        if (cause?.name !== 'DataCloneError' &&
+            !(cause?.name === 'UnknownError' && /blob/i.test(cause.message))) throw error;
+      }
+    }
+    const saved = await commit({audioBytes: await blob.arrayBuffer(), audioType: blob.type});
+    needsBytes = true;
+    return saved;
+  };
+  const user = storageScope?.startsWith('personal:') ? storageScope.slice('personal:'.length) : null;
+  const readAudio = id => transact('readonly', (store, resolve, reject) => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const row = request.result;
+      resolve(row ? {blob: restoreBlob(row), revision: row.revision ?? row.savedAt} : null);
+    };
+    request.onerror = () => reject(new RecordingStorageError('No se pudo recuperar el audio.', request.error));
+  });
   const personalStores = [...ALL_STORES, PERSONAL_STORE];
   return {
     async save(recordingId, blob) {
       if (!recordingId || !blob) throw new RecordingStorageError('Recording id y Blob son obligatorios.');
-      return transact('readwrite', (store, resolve, reject) => {
-        const request = store.put({id: recordingId, blob, savedAt: Date.now()});
+      return writeAudio(blob, (store, data, resolve, reject) => {
+        const request = store.put({id: recordingId, ...data, savedAt: Date.now()});
         request.onsuccess = () => resolve(recordingId);
         request.onerror = () => reject(new RecordingStorageError('No se pudo guardar el audio.', request.error));
       });
@@ -110,12 +147,10 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB, sto
 
     async get(recordingId) {
       if (!recordingId) return null;
-      return transact('readonly', (store, resolve, reject) => {
-        const request = store.get(recordingId);
-        request.onsuccess = () => resolve(request.result?.blob || null);
-        request.onerror = () => reject(new RecordingStorageError('No se pudo recuperar el audio.', request.error));
-      });
+      return (await readAudio(recordingId))?.blob || null;
     },
+
+    getAudioEntry: readAudio,
 
     async delete(recordingId) {
       if (!recordingId) return;
@@ -126,7 +161,9 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB, sto
         stores[IN_PROGRESS_STORE].delete(recordingId);
         request.onsuccess = () => resolve();
         request.onerror = () => reject(new RecordingStorageError('No se pudo eliminar el audio.', request.error));
-      }, storageScope?.startsWith('personal:') ? personalStores : ALL_STORES);
+      }, storageScope?.startsWith('personal:') ? personalStores : ALL_STORES).then(() => {
+        if (user) forgetWaveform(user, recordingId);
+      });
     },
 
     async beginInProgress(meta) {
@@ -140,8 +177,8 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB, sto
 
     async appendChunk(recordingId, seq, blob) {
       if (!recordingId || !blob) return;
-      return transact('readwrite', (store, resolve, reject) => {
-        const request = store.put({key: chunkKey(recordingId, seq), recordingId, seq, blob});
+      return writeAudio(blob, (store, data, resolve, reject) => {
+        const request = store.put({key: chunkKey(recordingId, seq), recordingId, seq, ...data});
         request.onsuccess = () => resolve();
         request.onerror = () => reject(new RecordingStorageError('No se pudo guardar un fragmento de audio.', request.error));
       }, CHUNKS_STORE);
@@ -151,7 +188,7 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB, sto
       if (!recordingId) return [];
       return transact('readonly', (store, resolve, reject) => {
         const request = store.getAll(chunkRange(recordingId));
-        request.onsuccess = () => resolve((request.result || []).sort((a, b) => a.seq - b.seq).map((row) => row.blob));
+        request.onsuccess = () => resolve((request.result || []).sort((a, b) => a.seq - b.seq).map(restoreBlob));
         request.onerror = () => reject(new RecordingStorageError('No se pudieron leer los fragmentos de audio.', request.error));
       }, CHUNKS_STORE);
     },
@@ -177,13 +214,16 @@ export function createRecordingStorage(indexedDBImpl = globalThis.indexedDB, sto
     // Personal recordings have no meeting document to store their metadata.
     // Write both parts and remove the recovery chunks in one transaction.
     async savePersonal({id, blob, name, durationMs, sourcesLabel, createdAt, mimeType, recovered = false, excerptOf = null, cutPoints}) {
-      return transact('readwrite', (stores) => {
+      return writeAudio(blob, (stores, data) => {
         const metadata = {id, name, durationMs, sourcesLabel, createdAt, mimeType, recovered, excerptOf, fileSize: blob.size, ...(cutPoints?.length ? {cutPoints} : {})};
+        // WebKit puede dejar bloqueada la transacción si rechaza un Blob
+        // después de otra escritura. Intentar primero el audio permite abortar
+        // y reintentar con bytes sin separar los metadatos de su grabación.
+        stores[STORE_NAME].put({id, ...data, revision: globalThis.crypto?.randomUUID?.() ?? Date.now()});
         stores[PERSONAL_STORE].put(metadata);
-        stores[STORE_NAME].put({id, blob});
         stores[CHUNKS_STORE].delete(chunkRange(id));
         stores[IN_PROGRESS_STORE].delete(id);
-      }, personalStores);
+      }, personalStores).then(() => forgetWaveform(user, id));
     },
 
     async getPersonalMetadata(id) {
@@ -322,7 +362,8 @@ export async function recoverInProgressRecordings(sessionId, storage = recording
 
 export const recordingStorage = createRecordingStorage();
 
-/** Coordinates recording and recovery between tabs in the same storage scope. */
+// Una captura solicitada por el usuario nunca debe arrancar más tarde por
+// sorpresa. La recuperación, en cambio, espera al cierre de la pestaña previa.
 export function claimRecordingLock(scope) {
   if (!globalThis.navigator?.locks) return Promise.resolve(() => {});
   return new Promise((resolve, reject) => {
@@ -331,6 +372,18 @@ export function claimRecordingLock(scope) {
       return new Promise(release => resolve(release));
     }).catch(reject);
   });
+}
+
+export async function withRecordingRecovery(scope, signal, recover) {
+  if (signal.aborted) return null;
+  if (!globalThis.navigator?.locks) return recover();
+  try {
+    return await navigator.locks.request(`bardo:audio:${scope}`, {signal}, () =>
+      signal.aborted ? null : recover());
+  } catch (error) {
+    if (signal.aborted && error.name === 'AbortError') return null;
+    throw error;
+  }
 }
 
 /**

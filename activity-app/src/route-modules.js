@@ -13,11 +13,12 @@ export function warmRouteModule(type) {
 // Anticipa solo el destino señalado. Un movimiento rápido del cursor sobre
 // varias pestañas no debería descargar todos los módulos del espacio.
 export function listenForRouteIntent() {
-  const connection = navigator.connection;
-  if (connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType)) return;
-
   const controlAt = target => target?.closest?.('a[href^="#"], [data-route-href]');
   const warm = control => {
+    // La red y el modo de ahorro pueden cambiar sin recargar la app.
+    const connection = navigator.connection;
+    if (navigator.onLine === false || connection?.saveData ||
+        ['slow-2g', '2g', '3g'].includes(connection?.effectiveType) || navigator.deviceMemory <= 2) return;
     const href = control?.getAttribute('data-route-href') || control?.getAttribute('href');
     if (href && !document.hidden) warmRouteModule(parseRoute(href).type);
   };

@@ -381,6 +381,23 @@ test('la búsqueda ignora tildes y mayúsculas y no mira el origen ni autores', 
   assert.equal(text.filterDocumentsByQuery(docs, '  ').length, 3);
 });
 
+test('el índice une estilos dentro de palabras y separa los títulos, saltos y párrafos', () => {
+  const docs = [{body: '<H2>Plan</H2><p>Re<strong>unión</strong><BR />hoy</p><p>final</p>'}];
+  assert.deepEqual(text.filterDocumentsByQuery(docs, 'reunion plan hoy final'), docs);
+  for (const joined of ['planreunion', 'reunionhoy', 'hoyfinal']) {
+    assert.deepEqual(text.filterDocumentsByQuery(docs, joined), []);
+  }
+});
+
+test('la búsqueda descarta el índice anterior cuando cambia la misma referencia de documento', () => {
+  const doc = {title: 'Original', body: '<p>Texto anterior</p>'};
+  assert.equal(text.filterDocumentsByQuery([doc], 'original anterior').length, 1);
+  Object.assign(doc, {title: 'Informe', body: '<p>Resolución <b>final</b></p>'});
+  assert.equal(text.filterDocumentsByQuery([doc], 'anterior').length, 0);
+  assert.equal(text.filterDocumentsByQuery([doc], 'original').length, 0);
+  assert.equal(text.filterDocumentsByQuery([doc], 'informe resolucion final').length, 1);
+});
+
 /* ── J. Copiar texto ───────────────────────────────────────────────────── */
 
 test('el texto plano conserva párrafos, saltos de línea, listas, tareas y tablas', () => {
@@ -645,4 +662,31 @@ test('guardar de nuevo un acta: sin cambios se actualiza; editada en Documentos 
   assert.equal(copy.id, 'local-copia');
   assert.equal(copy.title, 'Acta: Weekly (nueva versión)');
   assert.doesNotMatch(copy.body, /<h1>/);
+});
+
+test('escribir y borrar normaliza el párrafo afectado sin revisar todos los bloques de la raíz', async () => {
+  const {createSlateEditor} = await import('../activity-app/node_modules/platejs/dist/index.js');
+  const {withLocalTextNormalization} = await import('../activity-app/src/editor/text-normalization.js');
+  const value = Array.from({length: 378}, () => ({type: 'p', children: [{text: 'Texto'}]}));
+  const editor = withLocalTextNormalization(createSlateEditor({value, shouldNormalizeEditor: true}));
+  const normalize = editor.normalizeNode;
+  const visits = [];
+  editor.normalizeNode = (entry, options) => {
+    visits.push(entry[1]);
+    return normalize(entry, options);
+  };
+  editor.tf.select({path: [31, 0], offset: 5});
+  editor.tf.insertText('ñ');
+  assert.equal(editor.children[31].children[0].text, 'Textoñ');
+  assert.ok(visits.some(([index]) => index === 31));
+  assert.ok(visits.every(path => path.length > 0));
+  visits.length = 0;
+  editor.tf.deleteBackward('character');
+  assert.equal(editor.children[31].children[0].text, 'Texto');
+  assert.ok(visits.length && visits.every(path => path.length > 0));
+  editor.tf.insertBreak();
+  assert.ok(visits.some(path => path.length === 0));
+  assert.equal(editor.children.length, 379);
+  editor.tf.undo();
+  assert.equal(editor.children.length, 378);
 });

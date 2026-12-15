@@ -36,7 +36,15 @@ test('el documento pendiente del miembro se oculta al revocar el canal y se sinc
     await editBody(member, memberChange);
     await expect.poll(() => blockedWrites).toBeGreaterThan(0);
     expect(savedBody(draft.id)).not.toContain(memberChange);
+    // La fila local aparece antes de la respuesta de la biblioteca. Revocar
+    // durante esa petición oculta el buscador antes de probar el 403 de Minuta.
+    const listReady = member.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/docs' && url.searchParams.get('space') === 'channel'
+        && !url.searchParams.has('q');
+    });
     await member.evaluate(() => { location.hash = 'docs'; });
+    expect((await listReady).status()).toBe(200);
     await expect(member.locator('.doc-row-main').filter({hasText: draft.title})).toBeVisible();
 
     setMemberRevoked(true);

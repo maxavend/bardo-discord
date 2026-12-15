@@ -23,7 +23,6 @@ import { Calendar as CalendarComponent } from '@/components/ui/calendar.jsx';
 import { TimePicker, formatTimeDisplay } from '@/components/ui/time-picker.jsx';
 import { IconButton } from '@/components/ui/icon-button.jsx';
 import {
-  Pencil,
   MoreVertical,
   RotateCw,
   Calendar,
@@ -32,7 +31,8 @@ import {
   Plus,
   Send,
   Link,
-} from 'lucide-react';
+} from '@keyline-icons/react';
+import { Pencil } from '@keyline-icons/react/shadcn';
 import {
   FileTextIcon,
   CopyIcon,

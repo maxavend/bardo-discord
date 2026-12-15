@@ -1,5 +1,5 @@
 import {useEffect, useId, useRef, useState} from 'react';
-import {ChevronDown, List as ListUl} from 'lucide-react';
+import {ChevronDown, List as ListUl} from '@keyline-icons/react';
 import './reader-outline.css';
 
 export function ReaderOutline({sections, bodyRef}) {

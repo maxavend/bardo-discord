@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {ArrowLeft, ArrowRightLeft as ArrowRightArrowLeft, ChevronDown, Settings as Gear} from 'lucide-react';
+import {ArrowLeft, ArrowRightLeft as ArrowRightArrowLeft, ChevronDown, Settings as Gear} from '@keyline-icons/react';
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
 import {BetaChip, BetaNote} from './BetaNotice.jsx';
 import {useWorkspace} from './workspace.js';

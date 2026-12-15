@@ -1,0 +1,1 @@
+import{r as e}from"./recording-storage.rDI6vQ6O.js";function t(){return window.__BARDO_USER__?.id||!1}function n(){let n=t();return n?e(globalThis.indexedDB,`personal:${n}`):null}export{t as currentUserId,n as currentVoiceStorage};

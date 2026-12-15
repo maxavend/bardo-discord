@@ -1,5 +1,5 @@
 // Piezas visuales pequeñas de Tareas, con los mismos tokens que Reuniones.
-import {Folder} from 'lucide-react';
+import {Folder} from '@keyline-icons/react';
 import {Badge} from '@/components/ui/badge';
 import {cn} from '@/lib/utils';
 import {DISCORD_PALETTES, MemberAvatar, getAllDiscordEntities} from '../planner/PlannerMemberPicker.jsx';

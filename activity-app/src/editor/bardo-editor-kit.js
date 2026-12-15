@@ -1,3 +1,4 @@
+import {withLocalTextNormalization} from './text-normalization.js';
 import { PathApi } from 'platejs';
 import {
   BlockPlaceholderPlugin,
@@ -264,11 +265,15 @@ export const bardoPlugins = [
  * @param {Array<Object>} initialValue
  */
 export function createBardoEditor(initialValue = [{ type: 'p', children: [{ text: '' }] }]) {
-  return createPlateEditor({
+  const editor = createPlateEditor({
+    // Grupos pequeños limitan el trabajo de Slate al editar. Sin envoltorios
+    // adicionales, el asa de arrastre sigue apuntando a los bloques directos.
+    chunking: {chunkSize: 32, contentVisibilityAuto: false},
     plugins: bardoPlugins,
     value: initialValue,
     // Sin normalizar, los ítems numerados no tienen `listStart` y todos se ven
     // como "1."; además `listRestart` (lista que empieza en 3) no se aplicaría.
     shouldNormalizeEditor: true,
   });
+  return withLocalTextNormalization(editor);
 }

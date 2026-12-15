@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Mic as Microphone, Volume} from 'lucide-react';
+import {Mic as Microphone, Volume} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {audioSourceOptions, prepareAudioCapture} from './audio-sources.js';
@@ -13,7 +13,7 @@ const MODES = [
   {id: 'both', label: 'Ambos', sources: ['microphone', 'system'], Icon: Volume},
 ];
 
-export function AudioSourcesDialog({userId, title = 'Grabar audio', description, onClose, onStart, onLibrary, finalFocus}) {
+export function AudioSourcesDialog({open, userId, title = 'Grabar audio', description, onClose, onStart, onLibrary, finalFocus}) {
   const {desktop, systemLabel, supportsSystem} = audioSourceOptions();
   const [mode, setMode] = useState('voice');
   const [capture, setCapture] = useState(null);
@@ -24,11 +24,18 @@ export function AudioSourcesDialog({userId, title = 'Grabar audio', description,
   const actions = useRef(null);
   const options = supportsSystem ? MODES : MODES.slice(0, 1);
 
-  useEffect(() => () => {
-    attempt.current += 1;
-    active.current?.close();
-    active.current = null;
-  }, []);
+  useEffect(() => {
+    if (!open) return;
+    setMode('voice');
+    setCapture(null);
+    setPending(false);
+    setProblem(null);
+    return () => {
+      attempt.current += 1;
+      active.current?.close();
+      active.current = null;
+    };
+  }, [open]);
   useEffect(() => {
     if (!capture) return undefined;
     actions.current?.focus();
@@ -81,7 +88,7 @@ export function AudioSourcesDialog({userId, title = 'Grabar audio', description,
   }
 
   return (
-    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
       <DialogContent finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

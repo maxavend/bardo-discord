@@ -48,8 +48,14 @@ function requestedBootVariant() {
   const web = isDesktopApp() || Boolean(document.querySelector('meta[name="bardo-web"]'));
   if (web && !embedded && !(params.get('guild') && params.get('channel')) && !window.__BARDO_CHANNEL_ID__) return 'gate';
 
-  const type = requestedRouteType(launchCustomId(window.__BARDO_DISCORD_SDK__));
-  return {voice: 'list', library: 'list', doc: 'reader', edit: 'reader', new: 'reader', planner: 'agenda', kanban: 'board'}[type] || 'home';
+  const customId = launchCustomId(window.__BARDO_DISCORD_SDK__);
+  const type = requestedRouteType(customId);
+  if (type === 'planner') {
+    const detail = customId ? customId.startsWith('bardo:open:planner-session:')
+      : parseRoute().tab !== 'home';
+    return detail ? 'agenda' : 'meetings';
+  }
+  return {voice: 'voice', library: 'documents', doc: 'reader', edit: 'reader', new: 'reader', kanban: 'board'}[type] || 'home';
 }
 
 function ActivityBootShell({stage, variant = requestedBootVariant()}) {
@@ -60,7 +66,8 @@ function ActivityBootShell({stage, variant = requestedBootVariant()}) {
     authenticate_success: 'Verificando tu sesión…',
     docs_hydrated: 'Abriendo tu espacio…',
   };
-  return <BootSkeleton variant={variant} label={labels[stage] ?? 'Abriendo Bardo…'} />;
+  return <BootSkeleton variant={variant} label={labels[stage]} showStatus={stage === 'authorize_started'}
+    withSpaceContext={variant === 'home' && isEmbeddedActivity()} />;
 }
 
 function ThemeDiagnosticsOverlay() {

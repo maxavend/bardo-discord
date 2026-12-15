@@ -12,14 +12,15 @@ export function PlannerUpcomingBanner({
   // Inside the meeting's own agenda the header already has "Iniciar reunión":
   // one primary action per view, so the notice is informational there.
   showStartAction = true,
+  inLibrary = false,
 }) {
   const firstBlock = (plannerState?.blocks || [])[0];
   const hasBlocks = Boolean(firstBlock);
   const minutesUntilStart = minutesUntilMeeting(plannerState, now);
 
   return (
-    <div className="w-full max-w-4xl mx-auto mb-2 animate-in fade-in slide-in-from-top-2 duration-300">
-      <div className="flex items-center justify-between gap-3 p-3 sm:py-2.5 sm:px-4 rounded-xl bg-primary/10 border border-primary/20 text-foreground">
+    <div className={`w-full animate-in fade-in slide-in-from-top-2 duration-300 ${inLibrary ? '' : 'max-w-4xl mx-auto mb-2'}`}>
+      <div className={`flex items-center justify-between gap-3 p-3 sm:py-2.5 sm:px-4 rounded-xl bg-primary/10 border border-primary/20 text-foreground ${inLibrary ? 'flex-wrap' : ''}`}>
         <div className="flex items-center gap-2.5 min-w-0">
           <ClockIcon className="size-4 text-primary shrink-0" />
           <div className="flex items-center gap-1.5 flex-wrap text-xs sm:text-sm">
@@ -36,18 +37,18 @@ export function PlannerUpcomingBanner({
         <div className="flex items-center gap-1.5 shrink-0">
           {showStartAction && <Button
             variant="default"
-            size="sm"
+            size={inLibrary ? 'lg' : 'sm'}
             onClick={onStartSession}
             disabled={!hasBlocks}
             title={hasBlocks ? undefined : MEETING_COPY.needsBlock}
-            className="text-xs h-7 px-2.5 font-medium"
+            className={inLibrary ? 'planner-upcoming-start' : 'text-xs h-7 px-2.5 font-medium'}
           >
-            <PlayIcon className="size-3" />
+            <PlayIcon data-icon="inline-start" aria-hidden="true" className={inLibrary ? 'size-4' : 'size-3'} />
             <span>{MEETING_COPY.startMeeting}</span>
           </Button>}
           <Button
             variant="ghost"
-            size="icon-xs"
+            size={inLibrary ? 'icon-sm' : 'icon-xs'}
             aria-label="Cerrar aviso"
             onClick={onDismiss}
             className="text-muted-foreground hover:text-foreground"

@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useState} from 'react';
-import {CircleCheck, Info as CircleInfo, CircleX as CircleXmark} from 'lucide-react';
+import {CircleCheck, Info as CircleInfo, CircleX as CircleXmark} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Switch} from '@/components/ui/switch';
@@ -314,7 +314,7 @@ function ServerTab({snapshot, remote, onPatch, saving}) {
   );
 }
 
-export function SettingsDialog({open, initialTab = 'personal', onClose, remote}) {
+export function SettingsDialog({open, initialTab = 'personal', onClose, onOpenChangeComplete, remote}) {
   const [tab, setTab] = useState(initialTab);
   const [snapshot, setSnapshot] = useState(null);
   const [state, setState] = useState({loading: false, error: null, saving: false});
@@ -335,7 +335,7 @@ export function SettingsDialog({open, initialTab = 'personal', onClose, remote})
         setState(previous => ({...previous, loading: false}));
       })
       .catch(error => {
-        if (!controller.signal.aborted) setState(previous => ({...previous, loading: false, error: error?.message || 'No se pudieron cargar los ajustes.'}));
+        if (!controller.signal.aborted) setState(previous => ({...previous, loading: false, error: error?.message || 'No se pudieron cargar los ajustes. Revisa tu conexión e inténtalo de nuevo.'}));
       });
     return () => controller.abort();
   }, [open, remote, attempt]);
@@ -357,7 +357,7 @@ export function SettingsDialog({open, initialTab = 'personal', onClose, remote})
 
   const props = {snapshot, remote, onPatch, saving: state.saving};
   return (
-    <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
+    <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }} onOpenChangeComplete={onOpenChangeComplete}>
       {/* Anclado arriba en escritorio: cambiar de pestaña no lo hace saltar. */}
       <DialogContent scrollable={false} className={cn('sm:max-w-xl', SHEET_DIALOG_CLASS, 'sm:top-[max(4.5rem,9vh)] sm:translate-y-0')}>
         <OverlayScrollArea className={SHEET_DIALOG_SCROLL_CLASS} contentClassName="grid grid-cols-[minmax(0,1fr)] gap-5 p-7">

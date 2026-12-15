@@ -94,6 +94,7 @@ export class RecordingController {
     // Optional {begin(meta), append(recordingId, seq, blob)} for incremental
     // persistence (see recording-storage.createChunkSink).
     this.chunkSink = options.chunkSink || null;
+    this.timesliceMs = options.timesliceMs ?? TIMESLICE_MS;
     this.mediaRecorder = null;
     this.stream = null;
     this.capture = null;
@@ -263,7 +264,7 @@ export class RecordingController {
     };
     this.watchTracks(recorder);
 
-    recorder.start(TIMESLICE_MS);
+    recorder.start(this.timesliceMs);
     const now = Date.now();
     this.startTime = now;
     this.activeSegmentStartedAt = now;
@@ -279,7 +280,7 @@ export class RecordingController {
       sourcesLabel: recordingSourcesLabel(this.currentSources, this.capture),
       startedAt: now,
       mimeType: mimeType || 'audio/webm',
-      timesliceMs: TIMESLICE_MS,
+      timesliceMs: this.timesliceMs,
     });
     return recorder;
   }

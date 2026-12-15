@@ -1,5 +1,6 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {Check, ChevronLeft, ChevronRight, Crop, Minus, MoreHorizontal, Play, Plus, Redo2, Replace, Scissors, Search, Square, Trash2, Undo2, X} from 'lucide-react';
+import {Check, ChevronLeft, ChevronRight, Crop, Minus, MoreHorizontal, Play, Plus, Redo as Redo2, Replace, Scissors, Search, Square, Undo as Undo2, X} from '@keyline-icons/react';
+import { Trash2 } from '@keyline-icons/react/shadcn';
 import {ButtonGroup, ButtonGroupSeparator} from '@/components/ui/button-group';
 import {Button} from '@/components/ui/button';
 import {
@@ -594,7 +595,7 @@ export function ExcerptEditor({note, blob, storage, onSaved, onClose}) {
         <div className="voice-trim-controls">
           <Button variant="secondary" size="icon" className="voice-trim-play" disabled={!valid || saving}
             aria-label={previewing ? 'Detener selección' : 'Escuchar selección'} onClick={() => void togglePreview()}>
-            {previewing ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
+            {previewing ? <Square aria-hidden="true" /> : <Play className="voice-trim-play-glyph" aria-hidden="true" />}
           </Button>
           <Button variant="secondary" size="sm" className="voice-apply-trim" disabled={!partial || saving}
             onClick={trimToSelection}><Crop data-icon="inline-start" />Recortar</Button>
@@ -606,7 +607,7 @@ export function ExcerptEditor({note, blob, storage, onSaved, onClose}) {
     {audio && !valid && <p className="text-sm text-destructive" role="status">Elige un inicio anterior al fin, dentro de la duración de la nota.</p>}
     {blade && <p role="status" className="text-xs text-muted-foreground">Pulsa sobre la onda donde quieras dividir.</p>}
     {feedback && <p role="status" className="text-xs text-muted-foreground">{feedback}</p>}
-    {replacing && <AudioReplacement onClose={closeReplacement} onReplace={replaceSelection} />}
+    <AudioReplacement open={replacing} onClose={closeReplacement} onReplace={replaceSelection} />
     {problem && <p className="text-sm text-destructive" role="alert">{problem}</p>}
   </section>;
 }

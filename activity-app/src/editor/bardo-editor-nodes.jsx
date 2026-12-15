@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { PlateElement, PlateLeaf, useReadOnly } from 'platejs/react';
-import { Check, ChevronRight } from 'lucide-react';
+import { Check, ChevronRight } from '@keyline-icons/react';
 import { openExternalUrl } from '../discord-links.js';
 
 export const BLOCK_PLACEHOLDER = 'Escribe / para insertar…';

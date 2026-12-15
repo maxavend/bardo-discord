@@ -10,12 +10,15 @@ import {
   useSensors,
 } from '@dnd-kit/core';
 import {arrayMove, sortableKeyboardCoordinates} from '@dnd-kit/sortable';
-import {Plus} from 'lucide-react';
+import {Plus} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip';
 import {KANBAN_LIMITS} from './kanban-shared.js';
 import {KanbanColumn} from './KanbanColumn.jsx';
 import {KanbanCardBody} from './KanbanCard.jsx';
+
+const CARDS_PER_BATCH = 12;
+const NO_REVEALED_CARDS = [];
 
 const prefersReducedMotion = () => typeof window !== 'undefined'
   && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -66,6 +69,30 @@ export function KanbanBoard({
   };
   const [activeId, setActiveId] = useState(null);
   const items = dragItems || baseItems;
+  const [visibleCounts, setVisibleCounts] = useState({});
+  const [revealedCards, setRevealedCards] = useState({});
+  const showThrough = useCallback((columnId, count) => {
+    setVisibleCounts(previous => {
+      const current = previous[columnId] ?? CARDS_PER_BATCH;
+      return count <= current ? previous : {...previous, [columnId]: count};
+    });
+  }, []);
+
+  const revealCard = useCallback((columnId, cardId) => {
+    setRevealedCards(previous => {
+      const recent = previous[columnId] ?? NO_REVEALED_CARDS;
+      const updated = [...recent.filter(id => id !== cardId), cardId].slice(-CARDS_PER_BATCH);
+      return {...previous, [columnId]: updated};
+    });
+  }, []);
+
+  const createCard = useCallback((columnId, title) => {
+    revealCard(columnId, onCreate(columnId, title));
+  }, [onCreate, revealCard]);
+  const moveCard = useCallback((id, columnId) => {
+    onMoveCard(id, columnId);
+    revealCard(columnId, id);
+  }, [onMoveCard, revealCard]);
 
   const sensors = useSensors(
     useSensor(MouseSensor, {activationConstraint: {distance: 6}}),
@@ -132,7 +159,10 @@ export function KanbanBoard({
     const unchanged = original?.columnId === to
       && (originalIndex > 0 ? originalList[originalIndex - 1] : null) === afterId
       && (originalIndex < originalList.length - 1 ? originalList[originalIndex + 1] : null) === beforeId;
-    if (!unchanged) onDropCard(id, to, {afterId, beforeId});
+    if (!unchanged) {
+      onDropCard(id, to, {afterId, beforeId});
+      if (index >= (visibleCounts[to] ?? CARDS_PER_BATCH)) revealCard(to, id);
+    }
     finishDrag();
   };
 
@@ -156,6 +186,11 @@ export function KanbanBoard({
       index={index}
       columnCount={columns.length}
       cardIds={items[column.id] || []}
+      visibleCount={visibleCounts[column.id] ?? CARDS_PER_BATCH}
+      activeCardId={activeId}
+      revealedCardIds={revealedCards[column.id] ?? NO_REVEALED_CARDS}
+      onShowThrough={showThrough}
+      batchSize={CARDS_PER_BATCH}
       cardsById={cards}
       totalCount={allCounts[column.id] || 0}
       columns={columns}
@@ -165,9 +200,9 @@ export function KanbanBoard({
       doneId={doneId}
       quickAddActive={quickAddColumnId === column.id}
       onQuickAddChange={onQuickAddChange}
-      onCreate={onCreate}
+      onCreate={createCard}
       onOpenCard={onOpenCard}
-      onMoveCard={onMoveCard}
+      onMoveCard={moveCard}
       onArchiveCard={onArchiveCard}
       onOpenThread={onOpenThread}
       columnActions={columnActions}
@@ -204,7 +239,7 @@ export function KanbanBoard({
       </div>
       <DragOverlay dropAnimation={prefersReducedMotion() ? null : undefined}>
         {activeCard ? (
-          <div className="kanban-card-overlay flex w-[256px] max-w-[85vw] flex-col gap-2 rounded-xl border border-primary/60 bg-card px-3 py-2.5 shadow-lg cursor-grabbing">
+          <div className="kanban-card-overlay flex w-[256px] max-w-[85vw] flex-col gap-1.5 rounded-xl border border-primary/60 bg-card px-3 py-2.5 shadow-lg cursor-grabbing dark:bg-popover">
             <KanbanCardBody card={activeCard} tagsById={tagsById} projectsById={projectsById} today={today} doneId={doneId} />
           </div>
         ) : null}

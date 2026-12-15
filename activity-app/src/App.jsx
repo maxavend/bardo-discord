@@ -2,8 +2,9 @@ import {parseRoute} from './app-route.js';
 import {ReaderOutline} from './reader/ReaderOutline.jsx';
 import {loadEditor, loadKanban, loadPlanner, listenForRouteIntent} from './route-modules.js';
 import { OverlayScrollArea } from "@/components/ui/scroll-area";
-import {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {LoadingSkeleton} from './loading/LoadingSkeleton.jsx';
+import {lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {LoadingSkeleton, ModuleSkeleton} from './loading/LoadingSkeleton.jsx';
+import {ModuleEntry} from './loading/ModuleEntry.jsx';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { IconButton } from '@/components/ui/icon-button.jsx';
@@ -36,12 +37,10 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from '@/components/ui/alert-dialog';
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  InputGroupButton,
-} from '@/components/ui/input-group';
+import {Collapsible} from '@animate-ui/react/primitives/base-ui/collapsible';
+import {useIsPresent} from 'motion/react';
+import {SearchField} from '@/components/search-field.jsx';
+import {ListItem, ListItemDate} from '@/components/list-item.jsx';
 import {
   Empty,
   EmptyHeader,
@@ -54,33 +53,31 @@ import { Field, FieldLabel } from '@/components/ui/field';
 import { toast } from '@/lib/toast';
 import { Toaster } from '@/components/ui/toaster';
 import { useTheme } from '@/lib/theme';
-import {MoonIcon, SunIcon, UploadIcon} from '@/components/ui/animated-icons';
+import {MoonIcon, SunIcon} from '@/components/ui/animated-icons';
 import {useIconAnimation} from '@/components/ui/animated-icons/use-icon-animation.js';
 import {
   Archive,
   ArrowDownToLine,
-  ExternalLink as ArrowUpRightFromSquare,
   ChevronLeft,
   ChevronRight,
   Copy,
-  EllipsisVertical,
   Eye,
   File,
-  FileUp as FileArrowUp,
+  FileArrowUp as FileArrowUp,
   FileText,
   Unlink as LinkSlash,
   Search as Magnifier,
-  Pencil,
   Plus,
-  Trash2 as TrashBin,
   TriangleAlert as TriangleExclamation,
-  X as Xmark,
   Link,
   Send as PaperPlane,
-  FolderOutput as FolderArrowRight,
+  FolderArrowRight as FolderArrowRight,
   Lock,
-  UsersRound as Persons,
-} from 'lucide-react';
+  Upload,
+  Users as Persons,
+} from '@keyline-icons/react';
+import {BookOpen as ReadingIcon, Pen as DraftIcon} from '@keyline-icons/react/duotone';
+import { ExternalLink as ArrowUpRightFromSquare, EllipsisVertical, Pencil, Trash2 as TrashBin } from '@keyline-icons/react/shadcn';
 import {convertDocumentFile} from './production-import-normalizer.js';
 import {htmlToMarkdown, markdownToHtml} from './editor/bardo-markdown.js';
 import {DOCS_KEYS, scopedDocsKey} from './docs-storage.js';
@@ -100,7 +97,6 @@ import {UserMenu} from './UserMenu.jsx';
 import {SegmentIndicator} from '@/components/ui/segment-indicator';
 import {isPlannerRemoteEnabled} from './planner/planner-sync.js';
 import {isVoiceNoteId} from './voice/document-voice-reference.js';
-import './voice/DocumentVoicePlayer.jsx';
 import {usePersonalRecorder} from './planner/use-personal-recorder.jsx';
 import {getStartModulePreference, lastModuleHash, rememberLastModule, reportDetectedTimeZone} from './settings/settings-client.js';
 
@@ -239,6 +235,10 @@ function prepareReader(html = '', {readOnly = false} = {}) {
 
 function changeActorName(doc) {
   return doc?.updatedByName || doc?.createdByName;
+}
+
+function documentAuthorName(doc) {
+  return doc.createdByName || doc.updatedByName;
 }
 
 const changeDateFormat = new Intl.DateTimeFormat('es-CL', {
@@ -552,6 +552,11 @@ function RichBody({html, onChecklistChange, className = ''}) {
   const ref = useRef(null);
   const readOnly = !onChecklistChange;
   const {markup, sections} = useMemo(() => prepareReader(html, {readOnly}), [html, readOnly]);
+  useEffect(() => {
+    if (ref.current?.querySelector('bardo-voice-note')) {
+      void import('./voice/DocumentVoicePlayer.jsx').catch(() => toast('No se pudo cargar el reproductor de voz. Vuelve a abrir el documento.'));
+    }
+  }, [markup]);
   const body = (
     <div
       ref={ref}
@@ -588,7 +593,7 @@ function RichBody({html, onChecklistChange, className = ''}) {
   ) : body;
 }
 
-function EmptyState({query, onClearSearch, onNewDoc, onUpload, onShowArchived, archivedCount = 0, isArchived = false, space = 'channel'}) {
+function EmptyState({query, onClearSearch, onNewDoc, onUpload, uploading = false, onShowArchived, archivedCount = 0, isArchived = false, space = 'channel'}) {
   const personal = space === 'personal';
   return (
     <Empty className="my-8">
@@ -598,7 +603,9 @@ function EmptyState({query, onClearSearch, onNewDoc, onUpload, onShowArchived, a
         ) : isArchived ? (
           <Archive width={20} height={20} className="text-muted-foreground" />
         ) : (
-          <Magnifier width={20} height={20} className="text-muted-foreground" />
+          query
+            ? <Magnifier width={20} height={20} aria-hidden="true" className="text-muted-foreground" />
+            : <FileText width={20} height={20} aria-hidden="true" className="text-muted-foreground" />
         )}
       </EmptyMedia>
       <EmptyHeader>
@@ -618,7 +625,7 @@ function EmptyState({query, onClearSearch, onNewDoc, onUpload, onShowArchived, a
                 ? `Ningún documento activo coincide con «${query}».`
                 : `Ningún documento coincide con «${query}».`)
               : personal
-                ? 'Lo que guardes aquí es solo tuyo y lo ves desde cualquier servidor. Puedes compartir su enlace cuando quieras.'
+                ? 'Guarda documentos para ti y compártelos por enlace cuando quieras.'
                 : 'Crea uno o sube un archivo Word, PDF o de texto.'}
           </EmptyDescription>
         )}
@@ -637,11 +644,10 @@ function EmptyState({query, onClearSearch, onNewDoc, onUpload, onShowArchived, a
           </div>
         ) : !isArchived ? (
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {/* The header's "Nuevo" (named "Nuevo documento") is this view's single primary action. */}
             <Button variant="secondary" size="sm" data-route-href="#new" onClick={onNewDoc}>
               <Plus width={16} height={16} /> Nuevo documento
             </Button>
-            <Button variant="secondary" size="sm" onClick={onUpload}>
+            <Button variant="secondary" size="sm" disabled={uploading} onClick={onUpload}>
               <File width={16} height={16} /> Subir archivo
             </Button>
           </div>
@@ -654,33 +660,17 @@ function EmptyState({query, onClearSearch, onNewDoc, onUpload, onShowArchived, a
 // Acciones del header: píldora de 32 px; bajo 480 px queda solo el ícono.
 const HEADER_BUTTON_CLASS = 'header-compact-button h-8 px-3 font-medium flex items-center gap-1.5';
 
-/** Botón del header con ícono animado: anima al pasar el cursor por el botón o con foco. */
-function HeaderButton({Icon, iconSize = 14, children, className, ...props}) {
-  const {iconRef, handlers} = useIconAnimation();
-  return (
-    <Button
-      size="sm"
-      className={cn(HEADER_BUTTON_CLASS, className)}
-      {...handlers}
-      {...props}
-    >
-      <Icon ref={iconRef} size={iconSize} aria-hidden="true" /> {children}
-    </Button>
-  );
-}
-
 /**
  * Header de las vistas de Bardo. Con `nav`, tres columnas: lo propio de la
  * vista a la izquierda, las pestañas del Hub centradas (no se mueven al
  * cambiar de vista) y las acciones con el perfil a la derecha.
  */
-function DocsHeader({children, nav = null, actions, className = '', onOpenSettings, recorderAction}) {
+function DocsHeader({children, nav = null, actions, className = '', onOpenSettings}) {
   return (
     <header className={cn('doc-topbar app-host-header', nav && 'has-hub-tabs', className)}>
       <div className="topbar-left">{children}</div>
       {nav}
       <div className="topbar-right">
-        {recorderAction}
         {actions}
         {/* Perfil: Ajustes por alcance y tema, en un solo lugar. */}
         <UserMenu onOpenSettings={onOpenSettings} />
@@ -717,8 +707,7 @@ function ThemeModeMenu() {
 
 const UPLOAD_ACCEPT = '.md,.markdown,.txt,.pdf,.docx,text/markdown,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-function PersistentHeader({route, doc, onBack, onEdit, onAction, onNew, onUpload, onNavigateModule, onPlannerNew, onKanbanNew, onOpenSettings, recorderAction, docReturn = null, uploading = false}) {
-  const fileInputRef = useRef(null);
+function PersistentHeader({route, doc, onBack, onEdit, onAction, onNavigateModule, onOpenSettings, docReturn = null}) {
   const isLibrary = route.type === 'library';
   const isPlanner = route.type === 'planner';
   const isKanban = route.type === 'kanban';
@@ -728,54 +717,9 @@ function PersistentHeader({route, doc, onBack, onEdit, onAction, onNew, onUpload
   return (
     <DocsHeader
       onOpenSettings={onOpenSettings}
-      recorderAction={recorderAction}
       className={isHome || isLibrary || isPlanner || isKanban || route.type === 'voice' ? 'library-header' : ''}
       nav={<ModuleTabs active={moduleForRoute(route)} onNavigate={onNavigateModule} />}
-      actions={isKanban ? (
-        <div key="kanban-actions" className="header-slot-enter flex items-center gap-2">
-          <Button variant="default" size="sm" onClick={onKanbanNew} aria-label="Nueva tarea" className={HEADER_BUTTON_CLASS}>
-            <Plus width={14} height={14} aria-hidden="true" /> <span className="header-label">Nueva tarea</span>
-          </Button>
-        </div>
-      ) : isPlanner ? (
-        <div key="planner-actions" className="header-slot-enter flex items-center gap-2">
-          {route.tab === 'home' && (
-            <Button variant="default" size="sm" onClick={onPlannerNew} aria-label="Nueva reunión" className={HEADER_BUTTON_CLASS}>
-              <Plus width={14} height={14} aria-hidden="true" /> <span className="header-label">Nueva reunión</span>
-            </Button>
-          )}
-        </div>
-      ) : isLibrary ? (
-        <div key="library-actions" className="header-slot-enter flex items-center gap-2">
-          {/* Lo abre el botón «Subir archivo»: fuera del orden de tabulación. */}
-          <input
-            ref={fileInputRef}
-            className="library-file-input"
-            type="file"
-            accept={UPLOAD_ACCEPT}
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={event => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (file) onUpload(file);
-            }}
-          />
-          <HeaderButton
-            Icon={UploadIcon}
-            variant="secondary"
-            className="header-secondary"
-            disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
-            aria-label={uploading ? 'Subiendo archivo…' : 'Subir archivo'}
-          >
-            <span className="header-label">{uploading ? 'Subiendo…' : 'Subir archivo'}</span>
-          </HeaderButton>
-          <Button variant="default" size="sm" data-route-href="#new" onClick={onNew} aria-label="Nuevo documento" className={HEADER_BUTTON_CLASS}>
-            <Plus width={15} height={15} aria-hidden="true" /> <span className="header-label">Nuevo</span>
-          </Button>
-        </div>
-      ) : doc ? (
+      actions={doc && !isLibrary && !isPlanner && !isKanban ? (
         <div key="document-actions" className="header-slot-enter flex items-center gap-1">
           {!isImportBlocked(doc) && (
             <>
@@ -791,7 +735,7 @@ function PersistentHeader({route, doc, onBack, onEdit, onAction, onNew, onUpload
                 </IconButton>
               )}
               {canEditDoc(doc) && (
-                <Button variant="default" size="sm" data-route-href={`#edit-${doc.id}`} onClick={onEdit} aria-label="Editar" className={cn(HEADER_BUTTON_CLASS, 'ml-1')}>
+                <Button variant="default" size="sm" data-route-href={`#edit-${doc.id}`} onClick={onEdit} aria-label="Editar" title="Editar" className={cn(HEADER_BUTTON_CLASS, 'ml-1')}>
                   <Pencil width={14} height={14} aria-hidden="true" /> <span className="header-label">Editar</span>
                 </Button>
               )}
@@ -825,6 +769,48 @@ function PersistentHeader({route, doc, onBack, onEdit, onAction, onNew, onUpload
   );
 }
 
+function DocsResumeCard({Icon, label, title, detail, onOpen, featured}) {
+  return (
+    <section className="docs-panel continue-section" data-featured={featured ? '' : undefined}>
+      <h2 className="section-title docs-panel-heading"><Icon size={18} aria-hidden="true" />{label}</h2>
+      <button className="continue-row" type="button" onClick={onOpen}>
+        <span className="continue-copy">
+          <strong>{title || 'Sin título'}</strong>
+          {detail && <span>{detail}</span>}
+        </span>
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
+    </section>
+  );
+}
+
+function DocsResumeGrid({children}) {
+  const isPresent = useIsPresent();
+  return <div className="docs-resume-grid" inert={!isPresent}>{children}</div>;
+}
+
+function documentListContext(doc) {
+  if (doc.archived) return 'Archivado';
+  if (doc.importStatus === 'failed') return 'No pudimos leer este archivo';
+  if (doc.importStatus === 'pending') return 'Procesando archivo…';
+  return docSpaceNote(doc) || (doc.origin === 'Creado en Bardo' ? '' : doc.origin);
+}
+
+const DocumentRow = memo(function DocumentRow({doc, onOpen, onDocAction}) {
+  return (
+    <ListItem className="doc-row" contentClassName="doc-row-main" onClick={() => onOpen(doc.id)}
+      icon={doc.archived ? <Archive size={18} /> : doc.importStatus === 'failed' ? <TriangleExclamation size={18} /> : isSharedWithMe(doc) ? <Persons size={18} /> : <File size={18} />}
+      title={doc.title || 'Sin título'}
+      detail={[documentAuthorName(doc), documentListContext(doc)].filter(Boolean).join(' · ')}
+      end={<ListItemDate date={doc.updatedAt || doc.createdAt} />}
+      actions={<DocActionMenu
+        doc={doc}
+        triggerLabel={`Más acciones de ${doc.title || 'este documento'}`}
+        onAction={(action) => onDocAction(action, doc.id)}
+      />} />
+  );
+});
+
 function Library({
   docs,
   query,
@@ -836,6 +822,7 @@ function Library({
   onOpen,
   onNew,
   onUpload,
+  uploading = false,
   onDocAction,
   activeTab = 'active',
   onTabChange,
@@ -850,6 +837,7 @@ function Library({
   historyPage = null,
 }) {
   const fileInputRef = useRef(null);
+  const searchRef = useRef(null);
   const listRef = useRef(null);
   const focusAfterPage = useRef(null);
   const fetchNext = event => {
@@ -868,14 +856,24 @@ function Library({
   const isArchivedTab = activeTab === 'archived';
   const waitingForFirstPage = historyPage?.state === 'loading' && docs.length === 0;
   const isPersonalSpace = space === 'personal';
+  const showDraft = draft && !query && !isArchivedTab && docSpace(draft) === space;
+  const showReading = continueDoc && !query && !isArchivedTab && docSpace(continueDoc) === space;
   const parkedNames = `${parkedChanges.slice(0, 3).map(item => `«${item.title}»`).join(', ')}${parkedChanges.length > 3 ? '…' : ''}`;
-  const tabClass = selected => `px-3 py-1 rounded-md font-medium transition-colors ${
-    selected ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-  }`;
 
   return (
-    <section className="library route-active">
+    <section className="library docs-library route-active" aria-labelledby="docs-title">
       <div className="library-inner">
+        <header className="docs-page-header">
+          <h1 id="docs-title">Documentos</h1>
+          <div className="docs-page-actions">
+            <Button variant="secondary" size="lg" disabled={uploading} onClick={() => fileInputRef.current?.click()}>
+              <Upload data-icon="inline-start" aria-hidden="true" /> {uploading ? 'Subiendo archivo…' : 'Subir archivo'}
+            </Button>
+            <Button size="lg" data-route-href="#new" onClick={onNew} aria-label="Nuevo documento">
+              <Plus data-icon="inline-start" aria-hidden="true" /> <span>Nuevo<span className="hidden sm:inline"> documento</span></span>
+            </Button>
+          </div>
+        </header>
         <input
           ref={fileInputRef}
           className="library-file-input"
@@ -891,55 +889,40 @@ function Library({
         />
         {/* Dos espacios: los del canal y los tuyos. Es navegación (cada uno tiene
             su dirección), así que son enlaces con aria-current. */}
-        <nav className="docs-spaces" aria-label="Espacio de documentos">
-          <SegmentIndicator />
-          {Object.values(SPACES).map(item => (
-            <a
-              key={item.id}
-              href={item.hash}
-              aria-current={space === item.id ? 'page' : undefined}
-              className="docs-space-tab"
-              onClick={event => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                onSpaceChange?.(item.id);
-              }}
-            >
-              {item.id === 'personal' ? <Lock width={14} height={14} aria-hidden="true" /> : <Persons width={14} height={14} aria-hidden="true" />}
-              <span>{item.label}</span>
-              {Number.isFinite(spaceCounts[item.id]) && <span className="docs-space-count">{spaceCounts[item.id]}</span>}
-            </a>
-          ))}
-        </nav>
-        {/* Sin documentos, el estado vacío ya lo explica: no repetirlo arriba. */}
-        {isPersonalSpace && !isArchivedTab && activeCount > 0 && (
-          <p className="docs-space-hint">Solo tú los ves, desde cualquier servidor. Comparte su enlace cuando quieras.</p>
-        )}
-
-        <InputGroup className="docs-search">
-          <InputGroupAddon align="inline-start">
-            <Magnifier width={15} height={15} className="text-muted-foreground" />
-          </InputGroupAddon>
-          <InputGroupInput
+        <div className="docs-library-tools">
+          <nav className="docs-spaces" aria-label="Espacio de documentos">
+            <SegmentIndicator />
+            {Object.values(SPACES).map(item => (
+              <a
+                key={item.id}
+                href={item.hash}
+                aria-current={space === item.id ? 'page' : undefined}
+                className="docs-space-tab"
+                onClick={event => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onSpaceChange?.(item.id);
+                }}
+              >
+                {item.id === 'personal' ? <Lock width={14} height={14} aria-hidden="true" /> : <Persons width={14} height={14} aria-hidden="true" />}
+                <span>{item.label}</span>
+                {Number.isFinite(spaceCounts[item.id]) && <span className="docs-space-count">{spaceCounts[item.id]}</span>}
+              </a>
+            ))}
+          </nav>
+          <SearchField
+            className="docs-search"
+            label="Buscar documentos"
             placeholder={isArchivedTab ? 'Buscar en archivados…' : isPersonalSpace ? 'Buscar en Personal…' : 'Buscar documentos…'}
             value={query}
             maxLength={200}
-            onChange={e => setQuery(e.target.value)}
-            aria-label="Buscar documentos"
+            onValueChange={setQuery}
+            inputRef={searchRef}
           />
-          {query && (
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton
-                size="icon-xs"
-                variant="ghost"
-                onClick={() => setQuery('')}
-                aria-label="Limpiar búsqueda"
-              >
-                <Xmark width={14} height={14} />
-              </InputGroupButton>
-            </InputGroupAddon>
-          )}
-        </InputGroup>
+        </div>
+        {isPersonalSpace && !isArchivedTab && activeCount > 0 && (
+          <p className="docs-space-hint">Solo tú los ves, desde cualquier servidor. Comparte su enlace cuando quieras.</p>
+        )}
 
         {parkedChanges.length > 0 && !isArchivedTab && !isPersonalSpace && (
           <section className="library-section continue-section">
@@ -959,120 +942,80 @@ function Library({
           </section>
         )}
 
-        {draft && !query && !isArchivedTab && docSpace(draft) === space && (
-          <section className="library-section continue-section">
-            <h2 className="section-title">Borrador sin terminar</h2>
-            <button className="continue-row" type="button" onClick={onContinueDraft}>
-              <span className="continue-accent" aria-hidden="true" />
-              <span className="continue-copy">
-                <strong>{draft.title || 'Sin título'}</strong>
-                <span>Solo tú lo ves, en este dispositivo</span>
-              </span>
-              <ChevronRight width={16} height={16} className="text-muted-foreground" />
-            </button>
-          </section>
-        )}
+        <Collapsible.Root open={Boolean(showDraft || showReading)}>
+          <Collapsible.Panel>
+            <DocsResumeGrid>
+              {showDraft && <DocsResumeCard Icon={DraftIcon} label="Borrador sin terminar" title={draft.title}
+                detail="Solo tú lo ves, en este dispositivo" onOpen={onContinueDraft} featured />}
+              {showReading && <DocsResumeCard Icon={ReadingIcon} label="Continuar lectura" title={continueDoc.title}
+                detail={[documentAuthorName(continueDoc), documentListContext(continueDoc), formatChangeTime(continueDoc)].filter(Boolean).join(' · ')}
+                onOpen={onContinue} featured={!showDraft} />}
+            </DocsResumeGrid>
+          </Collapsible.Panel>
 
-        {continueDoc && !query && !isArchivedTab && docSpace(continueDoc) === space && (
-          <section className="library-section continue-section">
-            <h2 className="section-title">Continuar lectura</h2>
-            <button className="continue-row" type="button" onClick={onContinue}>
-              <span className="continue-accent" aria-hidden="true" />
-              <span className="continue-copy">
-                <strong>{continueDoc.title || 'Sin título'}</strong>
-                <span>{[continueDoc.origin || 'Creado en Bardo', changeActorName(continueDoc), formatChangeTime(continueDoc)].filter(Boolean).join(' · ')}</span>
-              </span>
-              <ChevronRight width={16} height={16} className="text-muted-foreground" />
-            </button>
-          </section>
-        )}
-
-        <section className="library-section recent-section">
-          <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-            <div className="flex items-center gap-1.5 p-0.5 rounded-lg bg-muted/60 border border-border/40 text-xs" role="group" aria-label="Mostrar documentos">
-              <SegmentIndicator />
-              <button
-                type="button"
-                aria-pressed={activeTab === 'active'}
-                onClick={() => onTabChange?.('active')}
-                className={tabClass(activeTab === 'active')}
-              >
-                Activos{activeCount != null && ` (${activeCount})`}
-              </button>
-              <button
-                type="button"
-                aria-pressed={activeTab === 'archived'}
-                onClick={() => onTabChange?.('archived')}
-                className={tabClass(activeTab === 'archived')}
-              >
-                Archivados{archivedCount != null && ` (${archivedCount})`}
-              </button>
-            </div>
-            {query && (!historyPage || historyPage.state === 'ready') && (
-              <span className="text-xs text-muted-foreground" role="status">
-                {docs.length}{historyPage?.nextCursor ? '+' : ''} {docs.length === 1 ? 'resultado' : 'resultados'}
-              </span>
-            )}
-          </div>
-          {docs.length > 0 ? (
-            // La lista entra de nuevo al cambiar de pestaña o de espacio (no al buscar).
-            <div className="docs-list tab-swap" ref={listRef} key={`${space}:${activeTab}`}>
-              {docs.map(doc => (
-                <article className={`doc-row ${doc.archived ? 'opacity-85' : ''}`} key={doc.id}>
-                  <span className="doc-symbol">
-                    {doc.archived ? <Archive width={18} height={18} /> : doc.importStatus === 'failed' ? <TriangleExclamation width={18} height={18} /> : isSharedWithMe(doc) ? <Persons width={18} height={18} /> : <File width={18} height={18} />}
-                  </span>
-                  <button
-                    className="doc-row-main"
-                    type="button"
-                    onClick={() => onOpen(doc.id)}
-                  >
-                    <strong>{doc.title || 'Sin título'}</strong>
-                    <span>
-                      {doc.archived
-                        ? 'Archivado'
-                        : doc.importStatus === 'failed'
-                          ? 'No pudimos leer este archivo'
-                          : doc.importStatus === 'pending'
-                            ? 'Procesando archivo…'
-                            : docSpaceNote(doc) || (doc.origin || 'Creado en Bardo')} · {[changeActorName(doc), formatChangeTime(doc)].filter(Boolean).join(' · ')}
-                    </span>
-                  </button>
-                  <DocActionMenu
-                    doc={doc}
-                    triggerLabel={`Más acciones de ${doc.title || 'este documento'}`}
-                    onAction={(action) => onDocAction(action, doc.id)}
-                  />
-                </article>
-              ))}
-            </div>
-          ) : waitingForFirstPage ? (
-            <LoadingSkeleton variant="list" label="Cargando documentos…" />
-          ) : (!historyPage || historyPage.state === 'ready') && (
-            <EmptyState
-              query={query}
-              isArchived={isArchivedTab}
-              archivedCount={archivedCount}
-              onClearSearch={() => setQuery('')}
-              onShowArchived={() => onTabChange?.('archived')}
-              onNewDoc={onNew}
-              onUpload={() => fileInputRef.current?.click()}
-              space={space}
-            />
-          )}
-          {historyPage && !waitingForFirstPage && (
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-              <span role="status" className="text-sm text-muted-foreground">
-                {historyPage.state === 'loading' ? 'Cargando documentos…' : historyPage.error}
-              </span>
-              {(historyPage.nextCursor || historyPage.error) && (
-                <Button variant="secondary" size="sm" disabled={historyPage.state === 'loading'} onClick={fetchNext}>
-                  {historyPage.error ? 'Reintentar' : 'Cargar más documentos'}
-                </Button>
+          <section className="docs-panel" aria-label="Biblioteca de documentos">
+            <div className="docs-list-heading">
+              <div className="docs-filter" role="group" aria-label="Mostrar documentos">
+                <SegmentIndicator />
+                <button
+                  type="button"
+                  aria-pressed={activeTab === 'active'}
+                  onClick={() => onTabChange?.('active')}
+                >
+                  Activos{activeCount != null && ` (${activeCount})`}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={activeTab === 'archived'}
+                  onClick={() => onTabChange?.('archived')}
+                >
+                  Archivados{archivedCount != null && ` (${archivedCount})`}
+                </button>
+              </div>
+              {query && (!historyPage || historyPage.state === 'ready') && (
+                <span className="text-xs text-muted-foreground" role="status">
+                  {docs.length}{historyPage?.nextCursor ? '+' : ''} {docs.length === 1 ? 'resultado' : 'resultados'}
+                </span>
               )}
             </div>
-          )}
-        </section>
+            {waitingForFirstPage ? (
+              <LoadingSkeleton variant="library-rows" label="Cargando documentos…" />
+            ) : docs.length > 0 ? (
+              <ul className="docs-list" role="list" ref={listRef} key={`${space}:${activeTab}`}>
+                {docs.map(doc => (
+                  <DocumentRow key={doc.id} doc={doc} onOpen={onOpen} onDocAction={onDocAction} />
+                ))}
+              </ul>
+            ) : (!historyPage || historyPage.state === 'ready') && (
+              <EmptyState
+                query={query}
+                isArchived={isArchivedTab}
+                archivedCount={archivedCount}
+                onClearSearch={() => {
+                  setQuery('');
+                  searchRef.current?.focus();
+                }}
+                onShowArchived={() => onTabChange?.('archived')}
+                onNewDoc={onNew}
+                onUpload={() => fileInputRef.current?.click()}
+                uploading={uploading}
+                space={space}
+              />
+            )}
+            {historyPage && !waitingForFirstPage && (
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <span role="status" className={historyPage.error ? 'text-sm text-muted-foreground' : 'sr-only'}>
+                  {historyPage.state === 'loading' ? 'Cargando documentos…' : historyPage.error}
+                </span>
+                {(historyPage.nextCursor || historyPage.error) && (
+                  <Button variant="secondary" size="sm" disabled={historyPage.state === 'loading'} onClick={fetchNext}>
+                    {historyPage.error ? 'Reintentar' : 'Cargar más documentos'}
+                  </Button>
+                )}
+              </div>
+            )}
+          </section>
+        </Collapsible.Root>
       </div>
     </section>
   );
@@ -1262,9 +1205,10 @@ function DiscardParkedDialog({isOpen, count, onConfirm, onCancel}) {
 }
 
 function NewDocChoiceDialog({isOpen, draft, onContinue, onStartNew, onCancel}) {
+  const continueButton = useRef(null);
   return (
     <AlertDialog open={isOpen} onOpenChange={open => !open && onCancel()}>
-      <AlertDialogContent size="sm">
+      <AlertDialogContent initialFocus={continueButton}>
         <AlertDialogHeader>
           <AlertDialogTitle>Tienes un borrador sin terminar</AlertDialogTitle>
           <AlertDialogDescription>
@@ -1272,8 +1216,8 @@ function NewDocChoiceDialog({isOpen, draft, onContinue, onStartNew, onCancel}) {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={onStartNew}>Empezar otro</AlertDialogCancel>
-          <AlertDialogAction onClick={onContinue}>Continuar</AlertDialogAction>
+          <AlertDialogAction variant="destructive" onClick={onStartNew}>Descartar y empezar otro</AlertDialogAction>
+          <AlertDialogAction ref={continueButton} onClick={onContinue}>Continuar borrador</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -1405,12 +1349,12 @@ function App() {
   // Abrir un documento desde una tarea: "Volver" regresa a esa tarea.
   const [docReturn, setDocReturn] = useState(null);
   const [kanbanQuickAdd, setKanbanQuickAdd] = useState(0);
-  const [settingsTab, setSettingsTab] = useState(null);
+  const [settings, setSettings] = useState(null);
   const recorder = usePersonalRecorder(window.__BARDO_USER__?.id || (import.meta.env.DEV && !window.__BARDO_PRODUCTION__ && 'local'), route.type === 'voice');
   useEffect(() => {
     const name = HUB_MODULES.find(module => module.id === moduleForRoute(route))?.label;
-    document.title = settingsTab ? 'Ajustes · Bardo' : `${name} · Bardo`;
-  }, [route, settingsTab]);
+    document.title = settings?.open ? 'Ajustes · Bardo' : `${name} · Bardo`;
+  }, [route, settings?.open]);
   // Recuerda el último módulo (para «Al abrir Bardo: lo último que usaste»).
   useEffect(() => {
     const hash = {library: '#docs', doc: '#docs', planner: '#planner', kanban: '#kanban', voice: '#voice'}[route.type];
@@ -2431,25 +2375,22 @@ function App() {
           }}
           onEdit={() => currentDoc && go(`#edit-${currentDoc.id}`, {preserveBody: true})}
           onAction={docAction}
-          onNew={() => startNewDoc(librarySpace)}
-          onUpload={uploadDocument}
-          uploading={uploading}
-          onPlannerNew={() => go('#planner-new')}
-          onKanbanNew={() => setKanbanQuickAdd(value => value + 1)}
-          onOpenSettings={tab => setSettingsTab(tab || 'personal')}
-          recorderAction={moduleForRoute(route) === 'docs' || route.type === 'voice' ? null : recorder.trigger}
+          onOpenSettings={tab => setSettings({tab: tab || 'personal', open: true})}
           docReturn={route.type === 'doc' ? docReturn : null}
           onNavigateModule={href => go(href, {skipTransition: true})}
         />
       )}
       {recorder.panel}
-      {settingsTab && (
+      {settings && (
         <Suspense fallback={null}>
           <SettingsDialog
-            open
-            initialTab={settingsTab}
+            open={settings.open}
+            initialTab={settings.tab}
             remote={isPlannerRemoteEnabled()}
-            onClose={() => setSettingsTab(null)}
+            onClose={() => setSettings(current => current ? {...current, open: false} : null)}
+            onOpenChangeComplete={open => {
+              if (!open) setSettings(current => current?.open ? current : null);
+            }}
           />
         </Suspense>
       )}
@@ -2459,18 +2400,20 @@ function App() {
         onNavigate={href => go(href, {skipTransition: true})}
       />
       {route.type === 'kanban' && (
-        <Suspense fallback={<div className="kanban-inner pt-2"><LoadingSkeleton variant="board" label="Cargando tareas…" /></div>}>
-          <KanbanModule
-            cardId={route.cardId}
-            docs={channelActiveDocs}
-            go={go}
-            quickAddRequest={kanbanQuickAdd}
-            onOpenDoc={(docId, returnHash) => {
-              setDocReturn({hash: returnHash, label: 'Tarea'});
-              go(`#doc-${docId}`);
-            }}
-          />
-        </Suspense>
+        <ModuleEntry>
+          <Suspense fallback={<ModuleSkeleton variant="board" label="Cargando tareas…" />}>
+            <KanbanModule
+              cardId={route.cardId}
+              docs={channelActiveDocs}
+              go={go}
+              quickAddRequest={kanbanQuickAdd}
+              onOpenDoc={(docId, returnHash) => {
+                setDocReturn({hash: returnHash, label: 'Tarea'});
+                go(`#doc-${docId}`);
+              }}
+            />
+          </Suspense>
+        </ModuleEntry>
       )}
       {route.type === 'home' && (
         <Home
@@ -2486,21 +2429,25 @@ function App() {
         />
       )}
       {route.type === 'planner' && (
-        <Suspense fallback={<div className="mx-auto w-full max-w-2xl px-4 pt-2"><LoadingSkeleton variant={!route.tab || route.tab === 'home' ? 'list' : 'agenda'} label="Cargando reuniones…" /></div>}>
-        <PlannerModule
-          initialTab={route.tab || 'home'}
-          navigation={route}
-          onSwitchTab={(tab) => {
-            // An action URL is consumed once; Back must not create/open again.
-            const options = {replace: route.tab === 'new' || route.tab?.startsWith('session:')};
-            if (tab === 'home') go('#planner', options);
-            else if (tab === 'agenda') go('#planner-agenda', options);
-            else go(`#planner-${tab}`, options);
-          }}
-          onSaveDocToLibrary={(docData) => saveMinutesDoc(docData)}
-          onShareDocToChannel={shareMeetingDoc}
-        />
-        </Suspense>
+        <ModuleEntry>
+          <Suspense fallback={!route.tab || route.tab === 'home'
+              ? <ModuleSkeleton variant="meetings" label="Cargando reuniones…" />
+              : <div className="mx-auto w-full max-w-2xl px-4 pt-2"><LoadingSkeleton variant="agenda" label="Cargando reuniones…" /></div>}>
+            <PlannerModule
+              initialTab={route.tab || 'home'}
+              navigation={route}
+              onSwitchTab={(tab) => {
+                // An action URL is consumed once; Back must not create/open again.
+                const options = {replace: route.tab === 'new' || route.tab?.startsWith('session:')};
+                if (tab === 'home') go('#planner', options);
+                else if (tab === 'agenda') go('#planner-agenda', options);
+                else go(`#planner-${tab}`, options);
+              }}
+              onSaveDocToLibrary={(docData) => saveMinutesDoc(docData)}
+              onShareDocToChannel={shareMeetingDoc}
+            />
+          </Suspense>
+        </ModuleEntry>
       )}
       {route.type === 'library' && (
         <Library
@@ -2514,6 +2461,7 @@ function App() {
           onOpen={openDoc}
           onNew={() => startNewDoc(librarySpace)}
           onUpload={uploadDocument}
+          uploading={uploading}
           onDocAction={docAction}
           activeTab={libraryTab}
           onTabChange={setLibraryTab}

@@ -8,7 +8,7 @@ import {registerIpc} from './ipc.js';
 import {buildMenu} from './menu.js';
 import {SessionManager} from './session.js';
 import {createUpdater} from './updates.js';
-import {createMainWindow} from './window.js';
+import {createMainWindow, navigateBardo} from './window.js';
 import {deepLinkTarget} from './links.js';
 
 let mainWindow = null;
@@ -30,7 +30,7 @@ function openDeepLink(raw) {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
-  void mainWindow.loadURL(target);
+  void navigateBardo(mainWindow, target);
 }
 
 function registerProtocol() {
@@ -59,7 +59,7 @@ function start() {
     });
     if (response !== 0) return;
     await sessionManager.signOut();
-    void window?.loadURL(ORIGIN);
+    void navigateBardo(window, ORIGIN);
   }
 
   async function openWindow() {
@@ -67,7 +67,7 @@ function start() {
     mainWindow.on('closed', () => { mainWindow = null; });
     const target = pendingDeepLink || ORIGIN;
     pendingDeepLink = null;
-    await mainWindow.loadURL(target);
+    await navigateBardo(mainWindow, target);
   }
 
   app.on('second-instance', (event, argv) => {
@@ -94,7 +94,7 @@ function start() {
 
   // La sesión terminó en otro lado (revocada desde la web o caducada): vuelve al inicio de sesión.
   sessionManager.on('signed-out', reason => {
-    if (reason === 'expired') void getWindow()?.loadURL(`${ORIGIN}/?auth_error=session_ended`);
+    if (reason === 'expired') void navigateBardo(getWindow(), `${ORIGIN}/?auth_error=session_ended`);
   });
 
   app.whenReady().then(async () => {

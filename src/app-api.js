@@ -2,6 +2,7 @@
 // la app presenta un token de acceso OAuth de primera parte con el permiso
 // bardo:app. Las APIs de contenido no cambian: reciben el token de cada canal.
 import {authenticateMcpRequest, SCOPE_APP} from './mcp-oauth.js';
+import {handlePrivateSpaces, isPrivateSpacesPath} from './private-spaces-api.js';
 import {enforceUserRateLimit} from './request-security.js';
 import {discordUnavailableResponse, isDiscordUnavailableError} from './discord-permissions.js';
 import {handleChannelContent, handleChannelDirectory, handleChannelSession, principalUser} from './channel-access.js';
@@ -56,6 +57,7 @@ async function routeAppApi(request, url, env) {
   if (error) return error;
   const limited = await enforceUserRateLimit(env, principal.userId);
   if (limited) return limited;
+  if (isPrivateSpacesPath(path)) return handlePrivateSpaces(request, env, principal, path);
 
   if (path === 'me') {
     if (request.method !== 'GET') return methodNotAllowed();

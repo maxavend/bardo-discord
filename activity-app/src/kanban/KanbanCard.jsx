@@ -1,7 +1,7 @@
 import {memo} from 'react';
 import {useSortable} from '@dnd-kit/sortable';
 import {CSS} from '@dnd-kit/utilities';
-import {Archive, ArrowRightLeft, CheckSquare, GripVertical, Link, MessagesSquare, MoreHorizontal} from 'lucide-react';
+import {Archive, ArrowRightLeft, SquareCheck as CheckSquare, GripVertical, Link, MessagesSquare, MoreHorizontal} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -23,23 +23,23 @@ export function KanbanCardBody({card, tagsById, projectsById, today, doneId}) {
   const project = card.projectId ? projectsById.get(card.projectId) : null;
   return (
     <>
-      {/* La primera fila deja sitio al asa y al menú (esquina superior derecha). */}
-      {project && <ProjectChip project={project} className="pr-11" />}
-      {tags.length > 0 && (
-        <div className={cn('flex flex-wrap gap-1', !project && 'pr-11')}>
-          {tags.slice(0, 3).map(tag => <TagChip key={tag.id} tag={tag} />)}
-          {tags.length > 3 && <span className="text-[10.5px] text-muted-foreground">+{tags.length - 3}</span>}
-        </div>
-      )}
-      <p className={cn('text-[13px] font-medium leading-snug text-foreground break-words line-clamp-3', !project && tags.length === 0 && 'pr-11', card.columnId === doneId && 'text-muted-foreground')}>
+      {/* El título encabeza la tarjeta y deja espacio al asa y al menú. */}
+      <p className={cn('kanban-card-title min-h-5 pr-11 text-sm font-semibold leading-5 text-foreground wrap-anywhere line-clamp-3', card.columnId === doneId && 'text-muted-foreground')}>
         {card.title}
       </p>
-      <div className="flex items-center gap-2 min-h-6">
-          <span className="text-[11px] text-muted-foreground tabular-nums">#{card.number}</span>
+      {(project || tags.length > 0) && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {project && <ProjectChip project={project} className="text-xs" />}
+          {tags.slice(0, 3).map(tag => <TagChip key={tag.id} tag={tag} className="border-0 p-0 text-xs text-muted-foreground" />)}
+          {tags.length > 3 && <span className="text-xs text-muted-foreground">+{tags.length - 3}</span>}
+        </div>
+      )}
+      <div className="kanban-card-meta flex min-h-6 items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-xs text-muted-foreground tabular-nums">#{card.number}</span>
           <PriorityBadge priority={card.priority} />
-          <DueChip card={card} today={today} doneId={doneId} />
           {total > 0 && (
-            <span className={cn('inline-flex items-center gap-1 text-[11px] tabular-nums', done === total ? 'text-primary' : 'text-muted-foreground')}>
+            <span className={cn('inline-flex items-center gap-1 text-xs tabular-nums', done === total ? 'text-primary' : 'text-muted-foreground')}>
               <CheckSquare className="size-3" aria-hidden="true" />
               <span className="sr-only">Subtareas:</span>{done}/{total}
             </span>
@@ -49,9 +49,9 @@ export function KanbanCardBody({card, tagsById, projectsById, today, doneId}) {
               <MessagesSquare className="size-3" aria-hidden="true" /><span className="sr-only">Tiene hilo en Discord</span>
             </span>
           )}
-          <span className="ml-auto">
-            <AssigneeAvatar assignee={card.assignee} />
-          </span>
+        </div>
+        {card.assignee && <span className="shrink-0"><AssigneeAvatar assignee={card.assignee} /></span>}
+        <DueChip card={card} today={today} doneId={doneId} className="kanban-card-due shrink-0 text-right tabular-nums" />
       </div>
     </>
   );
@@ -128,8 +128,8 @@ function KanbanCardImpl({card, columns, tagsById, projectsById, today, doneId, o
       onMouseDown={listeners?.onMouseDown}
       data-card-id={card.id}
       className={cn(
-        'kanban-card group/card relative flex flex-col gap-2 rounded-xl border bg-card px-3 py-2.5 shadow-[0_1px_2px_0_oklch(0_0_0/0.04)]',
-        'border-border/60 transition-[border-color,background-color,box-shadow] duration-150 hover:border-primary/60',
+        'kanban-card group/card relative rounded-xl border border-transparent bg-card px-3 py-2.5 dark:bg-popover',
+        'transition-[border-color,background-color] duration-150 hover:border-border hover:bg-accent dark:hover:bg-accent',
         'has-[.kanban-card-open:focus-visible]:outline-2 has-[.kanban-card-open:focus-visible]:outline-ring',
         card.pending && 'kanban-card-pending',
         isDragging && 'opacity-40',
@@ -142,7 +142,7 @@ function KanbanCardImpl({card, columns, tagsById, projectsById, today, doneId, o
         onClick={() => onOpen(card.id)}
         aria-label={`Abrir tarea #${card.number}: ${card.title}`}
       />
-      <div className="pointer-events-none flex flex-col gap-2">
+      <div className="pointer-events-none flex flex-col gap-1.5">
         <KanbanCardBody card={card} tagsById={tagsById} projectsById={projectsById} today={today} doneId={doneId} />
       </div>
       <div className="absolute right-1.5 top-1.5 flex items-center">

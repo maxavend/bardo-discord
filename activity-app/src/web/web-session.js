@@ -201,6 +201,7 @@ export async function bootWebApp() {
   window.__BARDO_DESKTOP__ = desktop;
   window.__BARDO_USER__ = user;
   const params = new URLSearchParams(window.location.search);
+  if (params.has('private')) return {gate: 'private', user};
   const requested = params.get('guild') && params.get('channel')
     ? {guildId: params.get('guild'), channelId: params.get('channel')}
     : null;

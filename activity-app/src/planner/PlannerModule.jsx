@@ -1,7 +1,8 @@
+import {ModuleReveal} from '../loading/ModuleEntry.jsx';
 import {resolveMeetingTime} from '../../../src/meeting-time.js';
 import {currentTimeZone} from '../settings/settings-client.js';
 import {useState, useEffect, useRef, useCallback} from 'react';
-import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
+import {LoadingSkeleton, ModuleSkeleton} from '../loading/LoadingSkeleton.jsx';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/lib/toast';
 import { shareBardoLinkWithFeedback } from '../share-link.js';
@@ -9,7 +10,7 @@ import {
   Play,
   Check,
   FileText,
-} from 'lucide-react';
+} from '@keyline-icons/react';
 import {PlannerSessionHeader} from './PlannerSessionHeader.jsx';
 import {PlannerAgendaView} from './PlannerAgendaView.jsx';
 import {PlannerHomeView} from './PlannerHomeView.jsx';
@@ -114,6 +115,8 @@ import {
   hydrateRecordingBinary,
   createChunkSink,
   claimRecordingLock,
+  createRecordingStorage,
+  withRecordingRecovery,
   recoverInProgressRecordings,
 } from './recording-storage.js';
 
@@ -123,6 +126,7 @@ import {AudioSourcesDialog} from './AudioSourcesDialog.jsx';
 import {AGENDA_DOC_ORIGIN} from './minutes-doc.js';
 
 const REMOTE_POLL_MS = 4000;
+const LIST_POLL_MS = 20_000;
 
 function timeOf(iso) {
   const value = Date.parse(iso || '');
@@ -404,6 +408,9 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     }
   }, [replacePlannerLocally]);
 
+  const isLive = sessionState.status === SESSION_STATUS.RUNNING || sessionState.status === SESSION_STATUS.PAUSED;
+  const pollInterval = activeTab === 'home' && !isLive ? LIST_POLL_MS : REMOTE_POLL_MS;
+
   // Read the server copy as soon as an agenda is opened, then poll.
   const [pollError, setPollError] = useState('');
   useEffect(() => {
@@ -424,16 +431,21 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
         }
       } finally { busy = false; }
     };
-    const onVisible = () => { void poll(true); };
+    let interval;
+    const onVisible = () => {
+      clearInterval(interval);
+      if (document.visibilityState === 'hidden') return;
+      void poll(true);
+      interval = setInterval(() => { void poll(false); }, pollInterval);
+    };
     onVisible();
-    const interval = setInterval(() => { void poll(false); }, REMOTE_POLL_MS);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stopped = true;
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [plannerState?.id, verified, syncRemoteLive, syncRemotePlanner, denyAccess]);
+  }, [plannerState?.id, verified, syncRemoteLive, syncRemotePlanner, denyAccess, pollInterval]);
 
   // ── Recording ─────────────────────────────────────────────────────────────
 
@@ -578,27 +590,18 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     const key = `${plannerSessionId || ''}|${sessionId || ''}`;
     if ((!sessionId && !plannerSessionId) || recoveredSessionIdsRef.current.has(key)) return undefined;
     if (recordingControllerRef.current?.isActive()) return undefined;
-    let cancelled = false;
-    async function recover() {
-      await Promise.resolve();
-      if (cancelled) return null;
-      const release = await claimRecordingLock(recordingScope);
-      if (!release) return null;
-      try {
-        if (cancelled) return null;
-        return await recoverInProgressRecordings(sessionId, recordingStorage, {
-          plannerSessionId,
-          existingRecordingIds: (sessionStateRef.current.recordings || [])
-            .filter((recording) => recording.status === 'saved' || recording.binaryStorage === 'indexeddb')
-            .map((recording) => recording.id),
-        });
-      } finally {
-        release();
-      }
-    }
-    recover()
+    const pending = new AbortController();
+    // Fijar la base antes de esperar para no cambiar de cuenta a mitad de una recuperación.
+    const storage = createRecordingStorage(globalThis.indexedDB, getDocsStorageScope() || '');
+    withRecordingRecovery(recordingScope, pending.signal, () =>
+      recoverInProgressRecordings(sessionId, storage, {
+        plannerSessionId,
+        existingRecordingIds: (sessionStateRef.current.recordings || [])
+          .filter((recording) => recording.status === 'saved' || recording.binaryStorage === 'indexeddb')
+          .map((recording) => recording.id),
+      }))
       .then((recovered) => {
-        if (cancelled || !recovered) return;
+        if (pending.signal.aborted || !recovered) return;
         recoveredSessionIdsRef.current.add(key);
         if (recovered.length === 0) return;
         const current = sessionStateRef.current;
@@ -611,9 +614,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
           : `Se recuperaron ${recovered.length} grabaciones interrumpidas.`);
       })
       .catch((error) => console.warn('Bardo Planner: no se pudieron recuperar grabaciones', error));
-    return () => {
-      cancelled = true;
-    };
+    return () => pending.abort();
   }, [sessionState.sessionId, recoveryPlannerId, recordingScope, commitSessionState]);
 
   // MediaRecorder cannot survive reload. Chunks are already persisted every
@@ -926,7 +927,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   }, [releaseRecordingLock]);
 
   const handleSaveRecordingConfirmed = useCallback(async (finalizedEntity) => {
-    setSaveRecordingModal({isOpen: false, recordingEntity: null});
+    setSaveRecordingModal(previous => ({...previous, isOpen: false}));
     const persisted = await persistCapturedRecording(finalizedEntity);
     if (!persisted) return;
     const next = saveFinalizedRecording(sessionStateRef.current, persisted);
@@ -939,7 +940,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     if (entity?.blobUrl && typeof URL !== 'undefined') URL.revokeObjectURL(entity.blobUrl);
     if (entity?.id) void recordingStorage.clearInProgress(entity.id).catch(() => {}).finally(releaseRecordingLock);
     else releaseRecordingLock();
-    setSaveRecordingModal({isOpen: false, recordingEntity: null});
+    setSaveRecordingModal(previous => ({...previous, isOpen: false}));
     recordingControllerRef.current?.discardRecording();
     toast('Grabación descartada');
   }, [saveRecordingModal.recordingEntity, releaseRecordingLock]);
@@ -1546,7 +1547,6 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     });
   }, [updatePlanner]);
 
-  const isLive = sessionState.status === SESSION_STATUS.RUNNING || sessionState.status === SESSION_STATUS.PAUSED;
   // Not while editing: starting from the banner would leave the meeting live
   // but still in edit mode (no live controls).
   // Only announce a meeting that exists in the list: the blank placeholder
@@ -1559,6 +1559,16 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     sessionState.status === SESSION_STATUS.IDLE &&
     !dismissedUpcomingBanner &&
     assistantEvaluation.event === ASSISTANT_EVENT.SESSION_UPCOMING;
+  const upcomingBanner = showUpcomingBanner && (
+    <PlannerUpcomingBanner
+      plannerState={plannerState}
+      now={nowTimestamp}
+      onStartSession={handleStartSession}
+      onDismiss={() => setDismissedUpcomingBanner(true)}
+      showStartAction={activeTab !== 'agenda'}
+      inLibrary={activeTab === 'home'}
+    />
+  );
   const recordingContext = recordingControllerRef.current?.getCurrentContext();
   const elapsedMinutes = Math.round(getElapsedSessionMs(sessionState, nowTimestamp) / (60 * 1000));
   const recordingsCount = (sessionState.recordings || []).length;
@@ -1573,6 +1583,9 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     return Math.max(0, counts.pending + activeCountsAsPending);
   })();
 
+  if (!verified && !meetingHistory.error && initialTab === 'home') {
+    return <ModuleSkeleton variant="meetings" label="Verificando el acceso a Reuniones…" />;
+  }
   if (!verified) return (
     <section className="mx-auto w-full max-w-2xl p-5">
       {meetingHistory.error ? <>
@@ -1582,7 +1595,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     </section>
   );
   return (
-    <div className="planner-module-root w-full px-4 pt-2 relative min-h-[calc(100dvh-var(--bardo-topbar,52px))]">
+    <div className={`planner-module-root w-full relative min-h-[calc(100dvh-var(--bardo-topbar,52px))] ${activeTab === 'home' ? '' : 'px-4 pt-2'}`}>
       {pollError && <p role="status" className="mx-auto max-w-2xl py-2 text-sm text-muted-foreground">{pollError}</p>}
       {syncStatus && (syncStatus.state === 'error' || syncStatus.state === 'offline') && (
         <div
@@ -1594,18 +1607,10 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
         </div>
       )}
 
-      {showUpcomingBanner && (
-        <PlannerUpcomingBanner
-          plannerState={plannerState}
-          now={nowTimestamp}
-          onStartSession={handleStartSession}
-          onDismiss={() => setDismissedUpcomingBanner(true)}
-          showStartAction={activeTab !== 'agenda'}
-        />
-      )}
+      {activeTab !== 'home' && upcomingBanner}
 
       {/* Cada vista de Reuniones entra con la misma animación que los módulos. */}
-      <div key={activeTab} className="view-enter">
+      <ModuleReveal key={activeTab} className="view-enter">
       {activeTab.startsWith('session:') && (
         <div className="mx-auto max-w-2xl py-5">
           {linkError ? <p role="status" className="mb-3 text-sm text-muted-foreground">{linkError.message}</p>
@@ -1616,6 +1621,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
       {/* ── Home del Planner ──────────────────────────────────────────────── */}
       {activeTab === 'home' && (
         <PlannerHomeView
+          upcomingBanner={upcomingBanner}
           plannerState={plannerState}
           sessionState={sessionState}
           events={plannerEvents}
@@ -1730,7 +1736,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
           onTriageAgreements={handleTriageAgreements}
         />
       )}
-      </div>
+      </ModuleReveal>
 
       <PlannerCaptureModal
         isOpen={captureModal.isOpen}
@@ -1740,12 +1746,13 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
         blocks={plannerState.blocks}
       />
 
-      {choosingRecordingSources && <AudioSourcesDialog
+      <AudioSourcesDialog
+        open={choosingRecordingSources}
         title="Grabar la reunión"
         description="El audio quedará en el resumen de esta reunión, en este dispositivo."
         onClose={() => setChoosingRecordingSources(false)}
         onStart={capture => void handleStartRecording(capture)}
-      />}
+      />
 
       {recordingEnabled && <RecordingSaveModal
         isOpen={saveRecordingModal.isOpen}
@@ -1753,6 +1760,8 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
         onClose={handleSaveRecordingConfirmed}
         onSave={handleSaveRecordingConfirmed}
         onDiscard={handleDiscardRecording}
+        onClosed={() => setSaveRecordingModal(previous =>
+          previous.isOpen ? previous : {isOpen: false, recordingEntity: null})}
       />}
 
       <FinishMeetingDialog
@@ -1841,7 +1850,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
               onClick={fabAction}
               disabled={fabDisabled}
               title={fabDisabled ? 'Agrega al menos un bloque para poder iniciar la reunión' : undefined}
-              className="font-semibold text-xs rounded-full h-11 px-5 flex items-center gap-2 transition-all shadow-lg border border-white/10"
+              className="font-semibold text-xs rounded-full h-11 px-5 flex items-center gap-2 transition-colors motion-reduce:transition-none shadow-lg border border-white/10"
             >
               {fabIcon}
               <span>{fabLabel}</span>

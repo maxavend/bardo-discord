@@ -68,7 +68,7 @@ test('un cambio de espacio descarta una búsqueda que terminó más tarde', asyn
     };
   });
   await page.goto('/?theme=dark#docs');
-  await page.getByRole('textbox', {name: 'Buscar documentos'}).fill('acta');
+  await page.getByRole('searchbox', {name: 'Buscar documentos'}).fill('acta');
   await expect.poll(() => page.evaluate(() => typeof window.completeOldDocumentSearch)).toBe('function');
   await page.getByRole('link', {name: 'Personal'}).click();
   await expect(page.getByText('Resultado personal')).toBeVisible();

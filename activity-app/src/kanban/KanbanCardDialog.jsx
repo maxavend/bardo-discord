@@ -1,4 +1,4 @@
-import {useEffect, useId, useRef, useState} from 'react';
+import {useEffect, useId, useState} from 'react';
 import {
   Archive,
   CalendarDays,
@@ -13,9 +13,9 @@ import {
   Plus,
   RotateCcw,
   Tag,
-  UserRound,
+  User as UserRound,
   X,
-} from 'lucide-react';
+} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
@@ -424,6 +424,7 @@ function ThreadSection({card, board, capabilities, remote, onOpenThread, busy}) 
 }
 
 export function KanbanCardDialog({
+  open,
   card,
   board,
   docs,
@@ -443,8 +444,7 @@ export function KanbanCardDialog({
   const [threadBusy, setThreadBusy] = useState(false);
   const [dateOpen, setDateOpen] = useState(false);
   const descriptionId = useId();
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  useEffect(() => { if (!open) setDateOpen(false); }, [open]);
   const columns = board?.columns || [];
   const tags = board?.tags || [];
   const projects = board?.projects || [];
@@ -469,7 +469,7 @@ export function KanbanCardDialog({
   };
 
   return (
-    <Dialog open onOpenChange={open => { if (!open) closeRef.current(); }}>
+    <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
       <DialogContent
         scrollable={false}
         className={KANBAN_DIALOG_CLASS}

@@ -4,14 +4,14 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/lib/toast';
 import {
-  CheckCircle2,
   Clock,
   ListChecks,
   Mic,
   MoreVertical,
   Plus,
   RotateCcw,
-} from 'lucide-react';
+} from '@keyline-icons/react';
+import { CheckCircle2 } from '@keyline-icons/react/shadcn';
 import {
   DropdownMenu,
   DropdownMenuContent,

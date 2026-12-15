@@ -27,20 +27,19 @@ import {
 import { Kbd } from '@/components/ui/separator';
 import {
   RotateCcw as ArrowRotateLeft,
-  Undo2 as ArrowUturnCcwLeft,
-  Redo2 as ArrowUturnCwRight,
+  Undo as ArrowUturnCcwLeft,
+  Redo as ArrowUturnCwRight,
   Bold,
   ChevronDown,
   ChevronRight,
   Info as CircleInfo,
   Code,
   Copy,
-  EllipsisVertical,
   Heading1,
   Heading2,
   Heading3,
   Italic,
-  Table2 as LayoutCells,
+  Table as LayoutCells,
   Link,
   ListOrdered as ListOl,
   List as ListUl,
@@ -48,9 +47,10 @@ import {
   Quote as QuoteOpen,
   SquareCheck,
   Strikethrough,
-  Text,
+  TextAlignStart as Text,
   Underline,
-} from 'lucide-react';
+} from '@keyline-icons/react';
+import { EllipsisVertical } from '@keyline-icons/react/shadcn';
 
 const BLOCK_TYPES = [
   { id: 'p', label: BLOCK_LABELS.p, icon: Text, shortcut: '' },
@@ -122,14 +122,14 @@ function measureAvailableToolbarWidth(container) {
 
 /**
  * Barra adaptable medida de verdad: muestra el mayor prefijo de acciones
- * opcionales que cabe. Tras cada render compara el ancho natural real (con
+ * opcionales que cabe. Al cambiar el espacio o los controles compara el ancho real (con
  * huecos entre grupos, grupos que aparecen, menú de tabla, fuentes) con el
  * disponible: si desborda quita una; si sobra al menos un control más su hueco,
  * prueba con una más y, si desbordó, la recuerda como tope para ese ancho.
  */
 function useAdaptiveToolbar(containerRef, contentKey = '') {
   const [count, setCount] = useState(0);
-  const [, setMeasureTick] = useState(0);
+  const [measureTick, setMeasureTick] = useState(0);
   // Tope aprendido: {count, width, key} = con `count` acciones no cabe en
   // `width` px mientras los controles fijos (`key`: tabla, tipo de texto) no cambien.
   const ceilingRef = useRef(null);
@@ -154,28 +154,36 @@ function useAdaptiveToolbar(containerRef, contentKey = '') {
     const bold = toolbar.querySelector('[aria-label="Negrita"]');
     const step = (bold?.offsetWidth || 36) + gap;
     if (total + step + TOOLBAR_FIT_SAFETY_PX <= available) setCount(count + 1);
-  });
+  }, [containerRef, count, contentKey, measureTick]);
 
   // Cambios de ancho (rotación, panel lateral, fuentes que terminan de cargar).
   useLayoutEffect(() => {
     const container = containerRef.current;
     const host = container?.parentElement;
     if (!container || !host) return undefined;
+    let active = true;
     let lastWidth = host.clientWidth;
     const remeasure = () => {
-      if (host.clientWidth > lastWidth) ceilingRef.current = null;
-      lastWidth = host.clientWidth;
+      if (!active) return;
+      ceilingRef.current = null;
       setMeasureTick(tick => tick + 1);
     };
-    const observer = new ResizeObserver(remeasure);
+    const observer = new ResizeObserver(() => {
+      const width = host.clientWidth;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      remeasure();
+    });
     observer.observe(host);
-    const toolbar = container.querySelector('[role="toolbar"]');
-    if (toolbar) [...toolbar.children].forEach(child => observer.observe(child));
+    // Un breakpoint puede cambiar los controles aun si el host ya alcanzó su ancho máximo.
     window.addEventListener('resize', remeasure);
     document.fonts?.ready?.then?.(remeasure).catch?.(() => {});
+    document.fonts?.addEventListener?.('loadingdone', remeasure);
     return () => {
+      active = false;
       observer.disconnect();
       window.removeEventListener('resize', remeasure);
+      document.fonts?.removeEventListener?.('loadingdone', remeasure);
     };
   }, [containerRef]);
 

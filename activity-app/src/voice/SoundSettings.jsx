@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useId, useRef, useState} from 'react';
-import {Mic as Microphone} from 'lucide-react';
+import {Mic as Microphone} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {Field, FieldDescription, FieldGroup, FieldLabel} from '@/components/ui/field';
 import {VoiceSelect} from './VoiceSelect.jsx';
@@ -161,19 +161,19 @@ function SoundPanel({userId}) {
     }
   }
 
-  return <section aria-label="Ajustes de sonido" className="mx-auto flex w-full max-w-2xl min-w-0 flex-col gap-6">
+  return <section aria-label="Ajustes de sonido" data-open="true" className="t-panel-slide mx-auto flex w-full max-w-2xl min-w-0 flex-col gap-6">
     <FieldGroup className={groupClass}>
       <Field data-disabled={busy}>
         <FieldLabel htmlFor={controlId + 'device'}>Micrófono de entrada</FieldLabel>
         <VoiceSelect id={controlId + 'device'} className="w-full min-w-0" disabled={busy}
-          aria-describedby={!devices.length ? controlId + 'devices-help' : undefined}
+          aria-describedby={controlId + 'devices-help'}
           value={preferences.deviceId || 'default'} onValueChange={value => change('deviceId', value === 'default' ? '' : value)}
           items={[
             {value: 'default', label: 'Predeterminado del sistema'},
             ...(preferences.deviceId && !deviceListed ? [{value: preferences.deviceId, label: 'Micrófono guardado'}] : []),
             ...devices.map((device, index) => ({value: device.deviceId, label: device.label || 'Micrófono ' + (index + 1)})),
           ]} />
-        {!devices.length && <FieldDescription id={controlId + 'devices-help'}>Prueba el micrófono para ver las entradas disponibles.</FieldDescription>}
+        <FieldDescription id={controlId + 'devices-help'}>Usa Prueba de sonido para comprobar tu entrada.</FieldDescription>
       </Field>
       <Field data-disabled={busy}>
         <FieldLabel htmlFor={controlId + 'quality'}>Calidad de grabación</FieldLabel>

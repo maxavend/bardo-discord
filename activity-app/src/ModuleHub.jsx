@@ -2,6 +2,8 @@
 // Un solo lugar, siempre el mismo, para moverse entre Inicio, Documentos,
 // Reuniones y Tareas.
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {BottomNavigation, BottomNavigationItem, BottomNavigationLabel} from '@animate-ui/react/primitives/bottom-navigation';
+import {motionTokens, toCssTiming} from '@animate-ui/react/utils/motion';
 import {CalendarDaysIcon, Columns3Icon, FileTextIcon, HomeIcon, MicIcon} from '@/components/ui/animated-icons';
 import {useIconAnimation} from '@/components/ui/animated-icons/use-icon-animation.js';
 import {useNarrowScreen} from '@/lib/use-narrow-screen.js';
@@ -41,7 +43,7 @@ function navigate(event, href, onNavigate) {
  * Una pestaña del Hub. El ícono anima al pasar el cursor o con foco, y hace
  * una pasada completa cuando la pestaña queda activa.
  */
-function HubLink({module, active, onNavigate, className, iconClassName, ariaLabel, children}) {
+function HubLink({module, active, onNavigate, className, iconClassName, ariaLabel, title, children, bottom = false}) {
   const {iconRef, play, handlers} = useIconAnimation();
   const wasActive = useRef(active);
   useEffect(() => {
@@ -49,19 +51,21 @@ function HubLink({module, active, onNavigate, className, iconClassName, ariaLabe
     wasActive.current = active;
   }, [active, play]);
   const {Icon, href} = module;
+  const Link = bottom ? BottomNavigationItem : 'a';
   return (
-    <a
+    <Link
       href={href}
       draggable={false}
-      aria-current={active ? 'page' : undefined}
+      {...(bottom ? {value: module.id} : {'aria-current': active ? 'page' : undefined})}
       aria-label={ariaLabel}
+      title={title}
       onClick={event => navigate(event, href, onNavigate)}
       className={className}
       {...handlers}
     >
       <Icon ref={iconRef} className={iconClassName} aria-hidden="true" />
       {children}
-    </a>
+    </Link>
   );
 }
 
@@ -69,12 +73,14 @@ function HubLink({module, active, onNavigate, className, iconClassName, ariaLabe
 const DRAG_THRESHOLD = 6;
 
 function placeIndicator(nav, tab, left = tab.offsetLeft) {
+  // Leer la geometría antes de cambiar estilos durante el gesto o el scroll.
+  const width = tab.offsetWidth;
   nav.style.setProperty('--hub-tab-left', `${left}px`);
-  nav.style.setProperty('--hub-tab-width', `${tab.offsetWidth}px`);
+  nav.style.setProperty('--hub-tab-width', `${width}px`);
   for (const other of nav.querySelectorAll('[data-hub-target]')) {
     if (other !== tab) delete other.dataset.hubTarget;
   }
-  tab.dataset.hubTarget = '';
+  if (!tab.hasAttribute('data-hub-target')) tab.dataset.hubTarget = '';
 }
 
 function nearestTab(tabs, clientX) {
@@ -329,6 +335,7 @@ function DesktopTabs({active, onNavigate}) {
           onNavigate={onNavigate}
           className="module-hub-tab"
           iconClassName="size-3.5"
+          title={module.label}
         >
           <span>{module.label}</span>
         </HubLink>
@@ -352,33 +359,12 @@ function useKeyboardOpen() {
   return open;
 }
 
-// Como la barra nativa de iOS 26: al bajar se compacta (solo íconos) y al
-// subir o volver arriba recupera los textos.
-function useMinimizeOnScroll(enabled) {
-  const [minimized, setMinimized] = useState(false);
-  useEffect(() => {
-    if (!enabled) return undefined;
-    let last = window.scrollY;
-    let frame = 0;
-    const onScroll = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const y = window.scrollY;
-        const delta = y - last;
-        if (y < 24) setMinimized(false);
-        else if (delta > 12) setMinimized(true);
-        else if (delta < -12) setMinimized(false);
-        if (Math.abs(delta) > 12 || y < 24) last = y;
-      });
-    };
-    window.addEventListener('scroll', onScroll, {passive: true});
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('scroll', onScroll);
-    };
-  }, [enabled]);
-  return enabled && minimized;
-}
+const tabSpring = toCssTiming(motionTokens.spring.selection);
+const resizeSpring = toCssTiming(motionTokens.spring.slide);
+const mobileBarTiming = {
+  '--hub-tab-transition': `${tabSpring.duration}ms ${tabSpring.easing}`,
+  '--hub-resize-transition': `${resizeSpring.duration}ms ${resizeSpring.easing}`,
+};
 
 // El lente de la barra crece 8 px a cada lado y 3 px arriba y abajo de la cápsula.
 const barLensSize = (tab, nav) => [tab.offsetWidth + 16, nav.clientHeight + 6];
@@ -425,7 +411,6 @@ export function ModuleBar({active, visible, onNavigate}) {
 function MobileBar({active, onNavigate}) {
   const keyboardOpen = useKeyboardOpen();
   const shown = !keyboardOpen;
-  const minimized = useMinimizeOnScroll(shown);
   const {navRef, lensHandlers} = useHubLens({active, enabled: shown, tabSelector: '.module-hub-bar-item', liftedSize: barLensSize, onNavigate});
   useGlassSurface(navRef, shown);
   useLayoutEffect(() => {
@@ -437,12 +422,13 @@ function MobileBar({active, onNavigate}) {
   if (!shown) return null;
   const activeIndex = Math.max(0, HUB_MODULES.findIndex(module => module.id === active));
   return (
-    <nav
+    <BottomNavigation
       ref={navRef}
       aria-label="Módulos de Bardo"
       className="module-hub-bar"
-      data-minimized={minimized || undefined}
-      style={{'--hub-index': activeIndex}}
+      value={active}
+      scrollBehavior="minimize"
+      style={{...mobileBarTiming, '--hub-index': activeIndex}}
       {...lensHandlers}
     >
       <span className="module-hub-bar-indicator" aria-hidden="true" />
@@ -453,12 +439,13 @@ function MobileBar({active, onNavigate}) {
           active={active === module.id}
           onNavigate={onNavigate}
           ariaLabel={module.label}
+          bottom
           className="module-hub-bar-item"
           iconClassName="size-[22px]"
         >
-          <span className="module-hub-bar-label" aria-hidden="true">{module.shortLabel || module.label}</span>
+          <BottomNavigationLabel className="module-hub-bar-label" aria-hidden="true">{module.shortLabel || module.label}</BottomNavigationLabel>
         </HubLink>
       ))}
-    </nav>
+    </BottomNavigation>
   );
 }

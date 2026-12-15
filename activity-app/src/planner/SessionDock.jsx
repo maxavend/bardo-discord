@@ -17,10 +17,10 @@ import {
   FastForward,
   Timer,
   Infinity as InfinityIcon,
-  Handshake,
+  HeartHandshake as Handshake,
   Flag,
   X,
-} from 'lucide-react';
+} from '@keyline-icons/react';
 import { MicIcon } from '@/components/ui/animated-icons';
 import { IconButton } from '@/components/ui/icon-button.jsx';
 import { SESSION_STATUS, getElapsedSessionMs } from './session-runner.js';
@@ -109,7 +109,7 @@ export function SessionDock({
     >
       {/* Phones: grid of 3 aligned rows — [estado … ⋮] / [Pausar | Grabar] / [acción principal].
           sm+: one row — estado … Grabar · Pausar · principal · ⋮. Same edges, same heights. */}
-      <div className="w-full max-w-4xl mx-auto rounded-3xl sm:rounded-full bg-card/95 border border-border/80 shadow-xs backdrop-blur-md p-2.5 sm:p-1.5 sm:pl-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:items-center sm:gap-2 transition-all duration-150">
+      <div className="w-full max-w-4xl mx-auto rounded-3xl sm:rounded-full bg-card/95 border border-border/80 shadow-xs backdrop-blur-md p-2.5 sm:p-1.5 sm:pl-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:items-center sm:gap-2">
         {/* Tiempo del bloque + tema/bloque activo */}
         <div className="col-start-1 row-start-1 flex items-center gap-2.5 min-w-0 sm:flex-1 sm:order-1">
           <span

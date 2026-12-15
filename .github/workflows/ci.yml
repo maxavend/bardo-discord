@@ -65,11 +65,11 @@ jobs:
       - name: Test
         run: npm test
 
-      # E2E de la Activity con Playwright (solo Chromium, 3 vistas representativas).
+      # E2E de la Activity en tres vistas de Chromium y recorridos críticos en otros motores.
       # `npm test` ya construyó la Activity en ./activity, que `vite preview` sirve.
-      - name: Install Playwright Chromium and WebKit
+      - name: Install Playwright Chromium, WebKit and Firefox
         working-directory: activity-app
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install --with-deps chromium webkit firefox
 
       - name: E2E (laptop, mobile-narrow, mobile-standard)
         working-directory: activity-app
@@ -81,6 +81,11 @@ jobs:
         timeout-minutes: 3
         run: npx playwright test --project=iphone-webkit --grep 'cinco áreas|el Hub lleva|gesto de cambiar' --forbid-only
 
+      - name: Critical flows (WebKit mobile and Firefox desktop)
+        working-directory: activity-app
+        timeout-minutes: 8
+        run: npx playwright test --config playwright.release.config.js --project=webkit-mobile --project=firefox-desktop --forbid-only
+
       - name: Upload Playwright traces
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -89,3 +94,31 @@ jobs:
           path: activity-app/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  desktop-smoke:
+    name: Electron recovery (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            activity-app/package-lock.json
+            apps/desktop/package-lock.json
+      - run: npm --prefix activity-app ci --no-audit --no-fund
+      - run: npm --prefix apps/desktop ci --no-audit --no-fund
+      - run: npm --prefix apps/desktop run check
+      - run: npm --prefix apps/desktop test
+      - run: npm --prefix activity-app run build -- --outDir ../rc-web
+      - name: Render sign-in, offline and recovery screens
+        env:
+          BARDO_RC_DIR: ${{ github.workspace }}/rc-web
+          BARDO_SMOKE_CYCLES: '3'
+        run: node apps/desktop/scripts/smoke-title-bar.cjs

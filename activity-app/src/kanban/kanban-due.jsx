@@ -16,7 +16,7 @@ export function DueChip({card, today, doneId, className}) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 text-[11px] font-medium',
+        'inline-flex items-center gap-1 text-xs font-medium',
         state === 'overdue' ? 'text-destructive' : state === 'today' ? 'text-foreground' : 'text-muted-foreground',
         className,
       )}

@@ -21,10 +21,10 @@ import {
   Pause,
   MoreVertical,
   FileAudio,
-  Pencil,
   Info,
   Download,
-} from 'lucide-react';
+} from '@keyline-icons/react';
+import { Pencil } from '@keyline-icons/react/shadcn';
 import { DeleteIcon as TrashIcon } from '@/components/ui/animated-icons';
 import {createRecordingStorage} from './recording-storage.js';
 import { downloadPointAudio, getRecordingBlob } from './audio-exporter.js';

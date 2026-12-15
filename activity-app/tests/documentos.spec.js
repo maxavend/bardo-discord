@@ -236,12 +236,12 @@ test('una tarea marcada en el lector sigue marcada tras recargar y se lee bien',
 test('la búsqueda ignora tildes y no encuentra "bardo" en todos los documentos', async ({page}) => {
   const errors = collectRuntimeErrors(page);
   await seedDocs(page, [
-    makeDoc({title: 'Reunión de equipo', body: '<p>Temas de la semana.</p>'}),
-    makeDoc({title: 'Plan de marketing', body: '<p>Campaña de otoño.</p>'}),
+    makeDoc({title: 'Reunión de equipo', body: '<p>Camp<strong>aña</strong> de oto&ntilde;o.</p><p>Acuerdos pendientes.</p>'}),
+    makeDoc({title: 'Plan de marketing', body: '<p>Camp<strong>aña</strong> de oto&ntilde;o.</p><p>Acuerdos pendientes.</p>'}),
     makeDoc({title: 'Guía rápida', body: '<p>Cómo usar Bardo en el servidor.</p>'}),
   ]);
   await expectLibrary(page, 3);
-  const search = page.getByRole('textbox', {name: 'Buscar documentos'});
+  const search = page.getByRole('searchbox', {name: 'Buscar documentos'});
 
   await search.fill('reunion');
   await expect(page.getByText('1 resultado', {exact: true})).toBeVisible();
@@ -250,6 +250,13 @@ test('la búsqueda ignora tildes y no encuentra "bardo" en todos los documentos'
 
   await search.fill('REUNIÓN equipo');
   await expect(page.locator('.doc-row')).toHaveCount(1);
+
+  await search.fill('campana otono acuerdos');
+  await expect(page.locator('.doc-row')).toHaveCount(2);
+
+  await search.fill('marketing campana');
+  await expect(page.locator('.doc-row')).toHaveCount(1);
+  await expect(page.locator('.doc-row')).toContainText('Plan de marketing');
 
   // Todos dicen "Creado en Bardo": eso no es contenido y no debe coincidir.
   await search.fill('bardo');
@@ -260,6 +267,7 @@ test('la búsqueda ignora tildes y no encuentra "bardo" en todos los documentos'
   await search.fill('presupuesto inexistente');
   await expect(page.getByText('Sin resultados')).toBeVisible();
   await page.getByRole('button', {name: 'Limpiar búsqueda'}).first().click();
+  await expect(search).toBeFocused();
   await expect(search).toHaveValue('');
   await expect(page.locator('.doc-row')).toHaveCount(3);
   expect(errors).toEqual([]);
@@ -322,10 +330,10 @@ test('"Nuevo documento" con un borrador sin terminar pregunta si continuarlo o e
   const choice = page.getByRole('alertdialog', {name: 'Tienes un borrador sin terminar'});
   await expect(choice).toBeVisible();
   await expect(choice).toContainText('Borrador pendiente');
-  await expect(choice.getByRole('button', {name: 'Continuar', exact: true})).toBeVisible();
-  await expect(choice.getByRole('button', {name: 'Empezar otro'})).toBeVisible();
+  await expect(choice.getByRole('button', {name: 'Continuar borrador', exact: true})).toBeFocused();
+  await expect(choice.getByRole('button', {name: 'Descartar y empezar otro'})).toBeVisible();
 
-  await choice.getByRole('button', {name: 'Continuar', exact: true}).click();
+  await choice.getByRole('button', {name: 'Continuar borrador', exact: true}).click();
   await expect(page.getByLabel('Título', {exact: true})).toHaveValue('Borrador pendiente');
   await expect(page.locator('.editable-body')).toContainText('Ideas a medio escribir');
   await page.getByRole('button', {name: 'Volver a Documentos'}).click();
@@ -333,7 +341,7 @@ test('"Nuevo documento" con un borrador sin terminar pregunta si continuarlo o e
 
   await page.getByRole('button', {name: 'Nuevo documento'}).first().click();
   await page.getByRole('alertdialog', {name: 'Tienes un borrador sin terminar'})
-    .getByRole('button', {name: 'Empezar otro'}).click();
+    .getByRole('button', {name: 'Descartar y empezar otro'}).click();
   await expect(page.getByLabel('Título', {exact: true})).toHaveValue('');
   await expect(page.locator('.editable-body')).not.toContainText('Ideas a medio escribir');
   await page.getByRole('button', {name: 'Volver a Documentos'}).click();

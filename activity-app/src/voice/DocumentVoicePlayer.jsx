@@ -1,20 +1,14 @@
-import {Play, Pause, Volume2, VolumeX, Download} from 'lucide-react';
+import {Play, Pause, VolumeX, Download} from '@keyline-icons/react';
+import { Volume2 } from '@keyline-icons/react/shadcn';
 import {createPortal} from 'react-dom';
 import {createRoot} from 'react-dom/client';
-import {createRecordingStorage} from '../planner/recording-storage.js';
+import {currentUserId, currentVoiceStorage} from './voice-storage.js';
 import {formatMsToClock} from '../planner/session-assistant-engine.js';
 import {downloadBlob, extensionForMimeType, sanitizeFileName} from '../planner/audio-exporter.js';
+import {getDocsStorageScope} from '../docs-storage.js';
+import {loadWaveform} from './waveform-cache.js';
 import {waveformPeaks} from './audio-excerpt.js';
 import {isVoiceNoteId, voiceNoteName} from './document-voice-reference.js';
-
-function currentUserId() {
-  return window.__BARDO_USER__?.id || (import.meta.env.DEV && !window.__BARDO_PRODUCTION__ && 'local');
-}
-
-export function currentVoiceStorage() {
-  const user = currentUserId();
-  return user ? createRecordingStorage(globalThis.indexedDB, `personal:${user}`) : null;
-}
 
 // The reader renders sanitized HTML, while Plate renders React. A custom
 // element lets both use the same player. Its controls and temporary blob URL
@@ -84,6 +78,10 @@ class DocumentVoicePlayer extends HTMLElement {
           .actions { gap:1px; }
           .actions button:not(.speed) { width:32px; }
         }
+        :host([data-compact]) { margin:0; }
+        :host([data-compact]) section { padding:8px 0; background:transparent; border:0; border-radius:0; }
+        :host([data-compact]) strong { font-weight:600; line-height:1.25rem; }
+        :host([data-compact]) small, :host([data-compact]) .times { font-size:.75rem; line-height:1rem; }
       </style>
       <section aria-label="Nota de voz">
         <strong><slot></slot></strong>
@@ -143,6 +141,7 @@ class DocumentVoicePlayer extends HTMLElement {
       this.syncTime();
     });
     this.seek.addEventListener('keydown', event => {
+      if (!Number.isFinite(this.audio.duration)) return;
       if (event.key === 'Home' || event.key === 'End') {
         event.stopPropagation();
         return;
@@ -189,12 +188,17 @@ class DocumentVoicePlayer extends HTMLElement {
     this.status.textContent = 'No se pudo reproducir este archivo de audio.';
   }
 
-  async drawWaveform(blob, token) {
+  async drawWaveform(blob, token, identity) {
     const Decoder = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!Decoder || blob.size > 12 * 1024 * 1024) return;
-    const buffer = await new Decoder(1, 1, 8000).decodeAudioData(await blob.arrayBuffer());
-    if (this.loadToken !== token) return;
-    const path = waveformPeaks(buffer).map((peak, index) => {
+    const isCurrent = () => this.loadToken === token && identity.user === currentUserId()
+      && identity.scope === getDocsStorageScope();
+    const peaks = await loadWaveform(identity, isCurrent, async () => {
+      const buffer = await new Decoder(1, 1, 8000).decodeAudioData(await blob.arrayBuffer());
+      return waveformPeaks(buffer);
+    });
+    if (!peaks || !isCurrent()) return;
+    const path = peaks.map((peak, index) => {
       const height = Math.max(0.6, peak * 14);
       return `M${index * 4 + 2} ${16 - height}v${height * 2}`;
     }).join('');
@@ -232,6 +236,7 @@ class DocumentVoicePlayer extends HTMLElement {
 
   cancel() {
     this.loadToken = null;
+    this.blob = null;
     this.observer?.disconnect();
     if (this.objectUrl) {
       this.audio.pause();
@@ -245,7 +250,6 @@ class DocumentVoicePlayer extends HTMLElement {
   start() {
     this.cancel();
     this.player.hidden = true;
-    this.blob = null;
     this.wave.removeAttribute('data-ready');
     for (const line of this.wave.querySelectorAll('path')) line.removeAttribute('d');
     this.status.textContent = 'Cargando nota de voz…';
@@ -256,8 +260,10 @@ class DocumentVoicePlayer extends HTMLElement {
       const id = this.getAttribute('data-note-id');
       const user = currentUserId();
       try {
-        const blob = isVoiceNoteId(id) ? await currentVoiceStorage()?.get(id) : null;
-        if (this.loadToken !== token || currentUserId() !== user) return;
+        const scope = getDocsStorageScope();
+        const entry = isVoiceNoteId(id) ? await currentVoiceStorage()?.getAudioEntry(id) : null;
+        if (this.loadToken !== token || currentUserId() !== user || getDocsStorageScope() !== scope) return;
+        const blob = entry?.blob;
         if (!blob) {
           this.status.textContent = 'Esta nota no está disponible en esta cuenta o dispositivo.';
           return;
@@ -268,7 +274,19 @@ class DocumentVoicePlayer extends HTMLElement {
         this.mountIcons();
         this.player.hidden = false;
         this.syncTime();
-        void this.drawWaveform(blob, token).catch(() => {});
+        // Preparar los controles cerca del viewport, pero decodificar solo
+        // cuando la onda sea visible. Así se puede enfocar la nota recién insertada.
+        const draw = () => this.drawWaveform(blob, token, {user, scope, id, revision: entry.revision ?? null});
+        if (globalThis.IntersectionObserver) {
+          this.observer = new IntersectionObserver(entries => {
+            if (this.loadToken !== token || !entries.some(entry => entry.isIntersecting)) return;
+            this.observer.disconnect();
+            void draw().catch(() => {});
+          });
+          this.observer.observe(this.wave);
+        } else {
+          void draw().catch(() => {});
+        }
         this.status.textContent = '';
       } catch {
         if (this.loadToken === token) this.status.textContent = 'No pudimos leer el audio de este dispositivo.';

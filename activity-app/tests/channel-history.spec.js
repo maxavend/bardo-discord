@@ -4,6 +4,8 @@ import {routeToWorker} from './support/channel-access.js';
 import {CHANNEL, GUILD, USER, insertDocument} from '../../test/helpers/sqlite-d1.js';
 import {createBrowser, createWebEnv} from '../../test/helpers/web-fixtures.js';
 
+test.use({timezoneId: 'America/Santiago'});
+
 // Exercise the production web bridge and the SQL behind each list, including
 // the document and meeting that are outside the old 150/25 item windows.
 async function channelWithHistory(page) {
@@ -49,7 +51,13 @@ test('carga la reunión 26 y la abre desde una búsqueda por título', async ({p
   await page.getByRole('button', {name: 'Cargar más reuniones'}).click();
   await expect(open).toBeVisible();
   await page.getByRole('searchbox', {name: 'Buscar reuniones por título'}).fill('retrospectiva');
-  await expect(page.locator('.meeting-row')).toHaveCount(1);
+  const row = page.locator('.meeting-row');
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('time')).toHaveAttribute('datetime', '2026-01-01');
+  await expect(row.locator('time')).toHaveText('1 ene');
+  const date = await row.locator('time').boundingBox();
+  const options = await row.getByRole('button', {name: 'Opciones de la reunión Primera retrospectiva'}).boundingBox();
+  expect(date.x + date.width).toBeLessThan(options.x);
   await open.click();
   await expect(page.getByRole('heading', {name: 'Primera retrospectiva', exact: true})).toBeVisible();
 });
@@ -101,4 +109,47 @@ test('una edición personal pendiente queda oculta tras revocar el enlace y se r
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect.poll(() => db.row('SELECT original_markdown FROM documents WHERE id = ?', id).original_markdown).toContain('Cambio local pendiente');
   await expect.poll(queuedBody).toBeUndefined();
+});
+
+test('Reuniones limita el sondeo del listado, lo pausa al ocultar y acelera con agenda abierta', async ({page}) => {
+  await channelWithHistory(page);
+  await page.clock.install();
+  const requests = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && /^\/api\/planner\/sessions\/history-meeting-\d+(\/live)?$/.test(path)) requests.push(path);
+  });
+  await page.goto(channel + '#planner');
+  const open = page.locator('.meeting-row').getByRole('button', {name: 'Abrir la reunión Reunión 25', exact: true});
+  await expect(open).toBeVisible();
+  await open.click();
+  await expect(page.getByRole('heading', {name: 'Reunión 25', exact: true})).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const advanceToPoll = async milliseconds => {
+    const before = requests.length;
+    await page.clock.fastForward(milliseconds);
+    await expect.poll(() => requests.length - before).toBe(2);
+    await page.waitForLoadState('networkidle');
+  };
+  await advanceToPoll(4000);
+  await page.evaluate(() => { location.hash = '#planner'; });
+  await expect(open).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const before = requests.length;
+  for (let i = 0; i < 3; i++) {
+    await page.clock.fastForward(10000);
+    expect(requests.length - before).toBe(i * 2);
+    await advanceToPoll(10000);
+  }
+  expect(requests.length - before).toBe(6);
+  const visibility = state => page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', {value, configurable: true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  await visibility('hidden');
+  const hidden = requests.length;
+  await page.clock.fastForward(60000);
+  expect(requests.length).toBe(hidden);
+  await visibility('visible');
+  await expect.poll(() => requests.length - hidden).toBe(2);
 });

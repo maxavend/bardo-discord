@@ -26,13 +26,50 @@ test('Inicio anticipa únicamente el módulo elegido al enfocar su enlace', asyn
   await expect(page).toHaveURL(/#planner$/);
 });
 
+test('Hoy y Documentos reservan el encabezado durante el arranque', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  const app = /\/assets\/App[.-].*\.js$/;
+  const cases = [
+    ['home', 'home', '.home-header', '#home-title'],
+    ['docs', 'documents', '.docs-page-header', '#docs-title'],
+  ];
+  for (const [hash, variant, header, heading] of cases) {
+    const download = Promise.withResolvers();
+    await page.route(app, async route => {
+      await download.promise;
+      await route.continue();
+    });
+    try {
+      await page.goto(`/?theme=dark&boot=${hash}#${hash}`);
+      const skeleton = page.locator(`.boot-skeleton .sk-module[data-variant="${variant}"] ${header}`);
+      await expect(skeleton).toBeVisible();
+      await expect(page.locator('.boot-skeleton .sk-workspace-name')).toBeVisible();
+      await expect(page.locator('.boot-skeleton .sk-identity [role="status"]')).toHaveClass('sr-only');
+      const before = await skeleton.boundingBox();
+      download.resolve();
+      const loaded = page.locator(header).filter({has: page.locator(heading)});
+      await expect(loaded).toBeVisible();
+      const after = await loaded.boundingBox();
+      for (const dimension of ['x', 'y', 'width', 'height']) {
+        expect(Math.abs(before[dimension] - after[dimension]), `${hash} · ${dimension}`).toBeLessThanOrEqual(2);
+      }
+    } finally {
+      download.resolve();
+      await page.unroute(app);
+    }
+  }
+});
+
 test('el ahorro de datos aplaza el editor hasta abrir el documento nuevo', async ({page}) => {
   const modules = await openHome(page, true);
-  const create = page.getByRole('button', {name: 'Nuevo documento del canal'});
+  const create = page.getByRole('button', {name: 'Crear', exact: true});
   await create.focus();
+  await create.press('Enter');
+  const documentItem = page.getByRole('menuitem', {name: 'Documento del canal'});
+  await expect(documentItem).toBeFocused();
   await page.waitForLoadState('networkidle');
   expect([...modules]).toEqual([]);
-  await create.press('Enter');
+  await documentItem.press('Enter');
   await expect(page.locator('.editable-body')).toBeVisible();
   expect([...modules]).toEqual(['BardoEditor']);
 });

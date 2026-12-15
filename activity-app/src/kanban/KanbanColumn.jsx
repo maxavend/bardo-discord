@@ -1,7 +1,8 @@
-import {memo, useEffect, useRef, useState} from 'react';
+import {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useDroppable} from '@dnd-kit/core';
 import {SortableContext, verticalListSortingStrategy} from '@dnd-kit/sortable';
-import {ArrowLeft, ArrowRight, CheckCircle2, MoreHorizontal, Pencil, Plus, Trash2} from 'lucide-react';
+import {ArrowLeft, ArrowRight, MoreHorizontal, Plus} from '@keyline-icons/react';
+import { CheckCircle2, Pencil, Trash2 } from '@keyline-icons/react/shadcn';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {
@@ -145,6 +146,11 @@ function KanbanColumnImpl({
   index,
   columnCount,
   cardIds,
+  visibleCount,
+  activeCardId,
+  revealedCardIds,
+  onShowThrough,
+  batchSize,
   cardsById,
   totalCount,
   columns,
@@ -166,11 +172,48 @@ function KanbanColumnImpl({
 }) {
   const {setNodeRef, isOver} = useDroppable({id: `column:${column.id}`, data: {type: 'column', columnId: column.id}});
   const listRef = useRef(null);
-  const setListRef = node => {
+  const setListRef = useCallback(node => {
     listRef.current = node;
     setNodeRef(node);
-  };
+  }, [setNodeRef]);
   const headingId = `kanban-col-${column.id}`;
+  const focusAfterReveal = useRef(null);
+  const visibleIds = useMemo(() => {
+    if (cardIds.length <= visibleCount) return cardIds;
+    const shown = cardIds.slice(0, visibleCount);
+    // Las altas y los movimientos al final se ven sin montar toda la columna.
+    if (!activeCardId && !revealedCardIds.length) return shown;
+    for (let i = visibleCount; i < cardIds.length; i++) {
+      const id = cardIds[i];
+      if (id === activeCardId || revealedCardIds.includes(id)) shown.push(id);
+    }
+    return shown;
+  }, [cardIds, visibleCount, activeCardId, revealedCardIds]);
+  const remainingCount = cardIds.length - visibleIds.length;
+
+  useEffect(() => {
+    if (focusAfterReveal.current === null) return;
+    const firstRevealed = listRef.current?.children[focusAfterReveal.current];
+    focusAfterReveal.current = null;
+    firstRevealed?.querySelector('.kanban-card-open')?.focus();
+  }, [visibleCount]);
+
+  const renderCard = id => cardsById[id] && (
+    <KanbanCard
+      key={id}
+      card={cardsById[id]}
+      columns={columns}
+      tagsById={tagsById}
+      projectsById={projectsById}
+      today={today}
+      doneId={doneId}
+      onOpen={onOpenCard}
+      onMove={onMoveCard}
+      onArchive={onArchiveCard}
+      onOpenThread={onOpenThread}
+      dragDisabled={dragDisabled}
+    />
+  );
 
   return (
     <section
@@ -183,7 +226,7 @@ function KanbanColumnImpl({
     >
       {!hideHeader && (
         <header className="flex items-center gap-1.5 px-1.5 pt-0.5 min-h-8">
-          <h2 id={headingId} className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-foreground">
+          <h2 id={headingId} className="flex min-w-0 items-center gap-1.5 font-heading text-base font-semibold text-foreground">
             {column.isDone && <CheckCircle2 className="size-3.5 shrink-0 text-primary" aria-label="Columna «Hecho»" />}
             <span className="truncate">{column.name}</span>
           </h2>
@@ -193,29 +236,31 @@ function KanbanColumnImpl({
           </span>
         </header>
       )}
-      <SortableContext id={column.id} items={cardIds} strategy={verticalListSortingStrategy}>
+      <SortableContext id={column.id} items={visibleIds} strategy={verticalListSortingStrategy}>
         <ul ref={setListRef} className="kanban-column-list scroll-fade flex min-h-12 flex-col gap-2" aria-label={`Tareas en ${column.name}`}>
-          {cardIds.map(id => cardsById[id] && (
-            <KanbanCard
-              key={id}
-              card={cardsById[id]}
-              columns={columns}
-              tagsById={tagsById}
-              projectsById={projectsById}
-              today={today}
-              doneId={doneId}
-              onOpen={onOpenCard}
-              onMove={onMoveCard}
-              onArchive={onArchiveCard}
-              onOpenThread={onOpenThread}
-              dragDisabled={dragDisabled}
-            />
-          ))}
+          {visibleIds.slice(0, visibleCount).map(renderCard)}
           {cardIds.length === 0 && (
             <li className="kanban-column-empty rounded-xl border border-dashed border-border/70 px-3 py-4 text-center text-xs text-muted-foreground">
-              {filtered && totalCount > 0 ? 'Ninguna tarea coincide con el filtro.' : column.isDone ? 'Arrastra aquí las tareas terminadas.' : 'Sin tareas por ahora.'}
+              {filtered && totalCount > 0 ? 'Ninguna tarea coincide con los filtros.' : column.isDone ? 'Aquí aparecen las tareas que muevas a esta columna.' : 'Todavía no hay tareas en esta columna.'}
             </li>
           )}
+          {remainingCount > 0 && (
+            <li>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={Boolean(activeCardId)}
+                className="h-8 w-full justify-start px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  focusAfterReveal.current = visibleCount;
+                  onShowThrough(column.id, visibleCount + batchSize);
+                }}
+              >
+                Mostrar más tareas ({remainingCount})
+              </Button>
+            </li>
+          )}
+          {visibleIds.slice(visibleCount).map(renderCard)}
         </ul>
       </SortableContext>
       {!column.isDone && (

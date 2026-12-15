@@ -1,9 +1,9 @@
 // Pantallas previas a un canal en la web: entrar con Discord y elegir dónde
 // trabajar. Usan el mismo lenguaje visual que el arranque de Bardo.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {ArrowLeft, ArrowUpRight, RotateCw as ArrowRotateRight, ChevronRight, Search as Magnifier, Plus, Server} from 'lucide-react';
+import {ArrowLeft, ArrowUpRight, RotateCw as ArrowRotateRight, ChevronRight, Mic, Plus, Server} from '@keyline-icons/react';
 import {Button, buttonVariants} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
+import {SearchField} from '@/components/search-field.jsx';
 import {UserMenu} from '../UserMenu.jsx';
 import {Empty, EmptyHeader, EmptyDescription, EmptyMedia, EmptyContent} from '@/components/ui/empty';
 import {channelPickerHref, goToChannel, readRecentChannels, signInUrl} from './web-session.js';
@@ -14,6 +14,7 @@ import {DesktopWelcome} from '../desktop/DesktopWelcome.jsx';
 import {ChannelRow, ServerChannels} from './ServerChannels.jsx';
 import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
 import {usePersonalRecorder} from '../planner/use-personal-recorder.jsx';
+import {PrivateSpaces, privateSpacesHref} from './PrivateSpaces.jsx';
 import {Toaster} from '@/components/ui/toaster';
 
 const INSTALL_URL = 'https://discord.com/oauth2/authorize?client_id=1539704001535156254';
@@ -32,7 +33,7 @@ function SignIn({message}) {
       <section className="web-gate-card" aria-labelledby="web-gate-title">
         <span className="workspace-mark web-gate-mark" aria-hidden="true" />
         <h1 id="web-gate-title">Entra a Bardo</h1>
-        <p>Tus documentos, reuniones y tareas de cada canal de Discord, ahora también en el navegador.</p>
+        <p>Abre tus espacios privados o entra a los canales de Discord donde usas Bardo.</p>
         {message && <p className="web-gate-alert" role="alert">{message}</p>}
         <Button size="lg" className="web-gate-primary" nativeButton={false} render={<a href={signInUrl()} />}>
           <DiscordMark /> Continuar con Discord
@@ -64,17 +65,6 @@ function EmptyState({title, children, action, icon: Icon = Server}) {
       </EmptyHeader>
       {action && <EmptyContent>{action}</EmptyContent>}
     </Empty>
-  );
-}
-
-function Search({query, setQuery, server}) {
-  return (
-    <div className="web-gate-search">
-      <Magnifier width={18} height={18} aria-hidden="true" />
-      <Input type="search" value={query} onChange={event => setQuery(event.target.value)}
-        placeholder={server ? 'Buscar canal' : 'Buscar servidor'}
-        aria-label={server ? 'Buscar canal' : 'Buscar servidor'} autoComplete="off" />
-    </div>
   );
 }
 
@@ -191,20 +181,24 @@ function ChannelPicker({user, message}) {
           {voiceOpen ? <nav aria-label="Ubicación"><a className="web-home-back" href="#home"><ArrowLeft width={16} height={16} aria-hidden="true" />Mis servidores</a></nav> : serverId ? <nav aria-label="Ubicación"><a href="/" onClick={event => navigate(event, null)} className="web-home-back"><ArrowLeft width={16} height={16} aria-hidden="true" />Mis servidores</a></nav> : <a href="/" onClick={event => navigate(event, null)} className="web-home-brand" aria-label="Bardo, inicio de tu cuenta">
             <span className="workspace-mark" aria-hidden="true" /><span>Bardo</span><span className="web-home-beta">Beta</span>
           </a>}
-          <div className="web-home-account"><span>{user.global_name || user.username || 'Tu cuenta'}</span>{recorder.trigger}<UserMenu /></div>
+          <div className="web-home-account"><span>{user.global_name || user.username || 'Tu cuenta'}</span><UserMenu /></div>
         </header>
         {!voiceOpen && <div className="web-home-content">
           <div className="web-home-intro">
             <div className="web-home-heading">
               {server && <ServerIcon key={server.id} guild={server} />}
               <div>
-                <p className="web-home-eyebrow">{serverId ? 'Tu servidor' : 'Tu cuenta de Bardo'}</p>
                 <h1 ref={heading} tabIndex={-1}>{serverId ? server?.name || 'Canales del servidor' : 'Mis servidores'}</h1>
-                <p>{serverId ? 'Elige un canal para abrir sus documentos, reuniones y tareas.' : 'Un lugar para trabajar con tus comunidades de Discord. Elige dónde quieres entrar.'}</p>
+                <p>{serverId ? 'Elige un canal para abrir sus documentos, reuniones y tareas.' : 'Elige un servidor de Discord para ver sus canales con Bardo.'}</p>
               </div>
             </div>
+            <div className="flex flex-wrap gap-2">
+              <a href={privateSpacesHref()} className={buttonVariants({variant: 'secondary'})}>Espacios privados</a>
+              <a href="#voice" data-slot="button" className={buttonVariants({variant: 'outline'})}>
+                <Mic aria-hidden="true" /> Notas de voz
+              </a>
+            </div>
           </div>
-          <div><a href="#voice" className={buttonVariants({variant: 'outline'})}>Notas de voz</a></div>
           {message && <p className="web-gate-alert" role="alert">{message}</p>}
           {(state.message || state.partial) && <div className="web-gate-alert web-home-notice" role="alert"><p>{state.message || 'No pudimos consultar todos tus servidores. Puedes entrar a los disponibles o intentar de nuevo.'}</p>{retry}</div>}
           {state.truncated && <p className="web-home-notice web-gate-note">Mostramos una parte de tus servidores con Bardo. Para llegar a otro, abre Bardo desde ese canal en Discord.</p>}
@@ -212,24 +206,25 @@ function ChannelPicker({user, message}) {
           {state.status === 'ready' && state.scope === serverId && <>
             <section className="web-home-directory" aria-label={serverId ? 'Canales disponibles' : 'Servidores disponibles'}>
               <div className={`web-home-toolbar${serverId ? ' web-home-toolbar--sticky' : ''}`}>
-                <Search query={query} setQuery={setQuery} server={Boolean(serverId)} />
+                <SearchField className="web-gate-search"
+                  label={serverId ? 'Buscar canal' : 'Buscar servidor'} value={query} onValueChange={setQuery} />
                 <Button variant="outline" className="web-home-refresh" aria-label={state.refreshing ? 'Actualizando…' : 'Actualizar'} onClick={load} disabled={state.refreshing}><ArrowRotateRight aria-hidden="true" /><span className="web-home-refresh-label">{state.refreshing ? 'Actualizando…' : 'Actualizar'}</span></Button>
               </div>
-              {state.refreshing && <p className="sr-only" role="status">Actualizando tus servidores…</p>}
-              {!serverId && state.guilds.length > 0 && <>
-                <p className="web-home-count">{state.guilds.length === 1 ? '1 servidor con Bardo' : `${state.guilds.length} servidores con Bardo`}</p>
+              {state.refreshing && <p className="sr-only" role="status">{serverId ? 'Actualizando canales…' : 'Actualizando servidores…'}</p>}
+              {!serverId && guilds.length > 0 && <>
+                <p className="web-home-count">{guilds.length === 1 ? '1 servidor con Bardo' : `${guilds.length} servidores con Bardo`}</p>
                 <ul className="web-home-servers">{guilds.map(guild => <li key={guild.id}>
                   <a id={`web-server-${guild.id}`} className="web-home-server" href={`/?server=${guild.id}`} onClick={event => navigate(event, guild.id)}>
                     <ServerIcon guild={guild} /><span className="web-home-server-copy"><span className="web-home-server-name">{guild.name}</span><span className="web-home-server-meta">{guild.channels === null ? 'Ver canales' : guild.channels.length === 1 ? '1 canal disponible' : `${guild.channels.length} canales disponibles`}</span></span><ChevronRight width={18} height={18} aria-hidden="true" />
                   </a>
                 </li>)}</ul>
               </>}
-              {!serverId && !state.guilds.length && <EmptyState title="No encontramos servidores con Bardo">Aquí aparecen los servidores donde estás tú y está instalado Bardo. Agrégalo a un servidor que administres o pide a su administrador que lo instale. Después, pulsa Actualizar; puede tardar un minuto en aparecer.</EmptyState>}
+              {!serverId && !state.guilds.length && <EmptyState title="No encontramos servidores con Bardo" action={install}>Agrega Bardo a un servidor que administres o pide a su administrador que lo instale. Luego actualiza la lista.</EmptyState>}
               {serverId && !server && <EmptyState title="Este servidor no está disponible" action={retry}>Comprueba que sigues en el servidor y que Bardo está instalado. También puedes volver a Mis servidores y elegir otro.</EmptyState>}
               {server && !server.channels?.length && <EmptyState title="No hay canales disponibles">Bardo está en este servidor, pero no encontramos canales a los que tengas acceso. Pide a su administrador que revise tus permisos y los de Bardo; después, pulsa Actualizar.</EmptyState>}
               {server?.channels?.length > 0 && <ServerChannels key={server.id} server={server} channels={channels} onOpen={open} opening={opening} onExpired={setExpired} />}
               {normalized && (serverId ? server?.channels?.length > 0 && !channels.length : state.guilds.length > 0 && !guilds.length) && <div className="web-home-no-results">
-                <p role="status">{serverId ? 'Ningún canal coincide' : 'Ningún servidor coincide'} con «{query.trim()}».</p><Button variant="outline" onClick={() => setQuery('')}>Limpiar búsqueda</Button>
+                <p role="status">{serverId ? `Ningún canal coincide con «${query.trim()}».` : `Ningún servidor coincide con «${query.trim()}».`}</p>
               </div>}
             </section>
             {!serverId && recents.length > 0 && !query && <section className="web-gate-group web-home-recents" aria-labelledby="web-home-recent">
@@ -237,7 +232,7 @@ function ChannelPicker({user, message}) {
               <ul>{recents.map(({channel, guild}) => <ChannelRow key={channel.id} channel={channel} guild={guild} showGuild onOpen={open} opening={opening} />)}</ul>
             </section>}
           </>}
-          {!serverId && <div className="web-home-install">{install}</div>}
+          {!serverId && (state.status !== 'ready' || state.guilds.length > 0) && <div className="web-home-install">{install}</div>}
           <footer className="web-home-footer"><Server width={16} height={16} aria-hidden="true" /><p>Solo ves los servidores donde estás tú y Bardo, y los canales a los que tienes acceso en Discord.</p></footer>
         </div>}
       </div>
@@ -265,6 +260,7 @@ export function WebGate({gate, onRetry}) {
   const [welcomeDone, setWelcomeDone] = useState(false);
   if (gate.gate === 'signin') return isDesktopApp() ? <DesktopSignIn message={gate.message} onSignedIn={onRetry} /> : <SignIn message={gate.message} />;
   if (gate.gate === 'welcome' && !welcomeDone) return <DesktopWelcome user={gate.user} onDone={() => setWelcomeDone(true)} />;
+  if (gate.gate === 'private') return <PrivateSpaces user={gate.user} />;
   if (gate.gate === 'picker' || gate.gate === 'welcome') return <ChannelPicker user={gate.user} message={gate.message} />;
   return <GateError message={gate.message} onRetry={onRetry} canPickChannel={gate.canPickChannel} />;
 }

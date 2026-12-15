@@ -1,19 +1,26 @@
+import {ModuleReveal} from '../loading/ModuleEntry.jsx';
 import {useCallback, lazy, Suspense, useEffect, useMemo, useRef, useState} from 'react';
-import {Pause, Play, Square} from 'lucide-react';
+import {Pause, Play, Square} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
 import {Field, FieldLabel} from '@/components/ui/field';
 import {Input} from '@/components/ui/input';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {toast} from '@/lib/toast';
+import {LoadingSkeleton, ModuleSkeleton} from '../loading/LoadingSkeleton.jsx';
 import {AudioSourcesDialog} from './AudioSourcesDialog.jsx';
 import {downloadBlob, extensionForMimeType, sanitizeFileName} from './audio-exporter.js';
 import {RecordingController, RECORDING_STATUS} from './recording-controller.js';
-import {claimRecordingLock, createChunkSink, createRecordingStorage} from './recording-storage.js';
+import {claimRecordingLock, createChunkSink, createRecordingStorage, withRecordingRecovery} from './recording-storage.js';
 import {formatMsToClock} from './session-assistant-engine.js';
 
 const PERSONAL_SESSION = 'personal-audio';
 const VoiceLibrary = lazy(() => import('../voice/VoiceLibrary.jsx'));
-const SoundSettings = lazy(() => import('../voice/SoundSettings.jsx'));
+const loadSoundSettings = () => import('../voice/SoundSettings.jsx');
+const SoundSettings = lazy(loadSoundSettings);
+
+function warmSoundSettings() {
+  if (!navigator.connection?.saveData) void loadSoundSettings().catch(() => {});
+}
 
 async function recoverPersonal(storage) {
   const rows = await storage.listInProgress();
@@ -38,6 +45,7 @@ export default function PersonalRecorder({userId, view, onViewChange, finalFocus
   const [status, setStatus] = useState(RECORDING_STATUS.IDLE);
   const [elapsed, setElapsed] = useState(0);
   const [review, setReview] = useState(null);
+  const [reviewPreview, setReviewPreview] = useState(null);
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -60,6 +68,7 @@ export default function PersonalRecorder({userId, view, onViewChange, finalFocus
     }
     pendingAudio.current = recording;
     setReview(recording);
+    setReviewPreview({blobUrl: recording.blobUrl, durationMs: recording.durationMs, sourcesLabel: recording.sourcesLabel});
     setName(recording.name);
     setMessage(recording.interrupted ? `${recording.interruptionReason} Puedes guardar lo que se grabó.` : '');
     onViewChange('review');
@@ -67,6 +76,8 @@ export default function PersonalRecorder({userId, view, onViewChange, finalFocus
 
   useEffect(() => {
     const controller = new RecordingController({
+      // Las notas breves necesitan un primer fragmento antes de la recarga.
+      timesliceMs: 500,
       onStatusChange: setStatus,
       onAutoFinalized: reviewRecording,
       chunkSink: createChunkSink(storage, () => {
@@ -99,19 +110,11 @@ export default function PersonalRecorder({userId, view, onViewChange, finalFocus
 
   useEffect(() => {
     if ((!workspace && view !== 'pick') || active || review) return undefined;
-    let mounted = true;
-    async function recover() {
-      const release = await claimRecordingLock(scope);
-      if (!release) return;
-      try {
-        await recoverPersonal(storage);
-        if (mounted) setRevision(value => value + 1);
-      } finally {
-        release();
-      }
-    }
-    void recover().catch(() => { if (mounted) toast('No pudimos recuperar las grabaciones interrumpidas.'); });
-    return () => { mounted = false; };
+    const pending = new AbortController();
+    void withRecordingRecovery(scope, pending.signal, () => recoverPersonal(storage))
+      .then(() => { if (!pending.signal.aborted) setRevision(value => value + 1); })
+      .catch(() => { if (!pending.signal.aborted) toast('No pudimos recuperar las grabaciones interrumpidas.'); });
+    return () => pending.abort();
   }, [workspace, view, active, review, scope, storage]);
 
   async function start(capture) {
@@ -222,16 +225,19 @@ export default function PersonalRecorder({userId, view, onViewChange, finalFocus
   const libraryProps = {storage, revision, onRecord: canRecord && !active && !review ? onRecord : undefined};
 
   return <>
-    {workspace && <section className="library route-active">
-        <Suspense fallback={<p role="status">Cargando notas…</p>}>
-          <VoiceLibrary {...libraryProps} onSoundSettings={canRecord ? () => onViewChange('sound') : undefined} />
-        </Suspense>
-    </section>}
+    {workspace && (
+      <Suspense fallback={<ModuleSkeleton variant="voice" label="Cargando notas de voz…" canRecord={canRecord} />}>
+        <ModuleReveal as="section" className="library route-active">
+          <VoiceLibrary {...libraryProps} onSoundSettings={canRecord ? () => onViewChange('sound') : undefined}
+            onSoundSettingsIntent={warmSoundSettings} />
+        </ModuleReveal>
+      </Suspense>
+    )}
     <Dialog open={view === 'pick'} onOpenChange={open => { if (!open) close(); }}>
       <DialogContent className="sm:max-w-3xl" finalFocus={finalFocus}>
         <DialogHeader><DialogTitle>Insertar nota de voz</DialogTitle>
           <DialogDescription>El audio solo se reproduce en esta cuenta y dispositivo.</DialogDescription></DialogHeader>
-        <Suspense fallback={<p role="status">Cargando notas…</p>}>
+        <Suspense fallback={<LoadingSkeleton variant="library-rows" label="Cargando notas de voz…" />}>
           <VoiceLibrary storage={storage} revision={revision} onPick={note => {
             const insert = session.current.afterPick;
             session.current.afterPick = null;
@@ -242,12 +248,14 @@ export default function PersonalRecorder({userId, view, onViewChange, finalFocus
       </DialogContent>
     </Dialog>
     <Dialog open={view === 'sound'} onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent className="sm:max-w-xl" aria-describedby={undefined}>
+      <DialogContent className="sm:max-w-xl [&>[data-slot=scroll-area]]:h-[min(48rem,calc(100dvh-2rem))]" aria-describedby={undefined}>
         <DialogHeader><DialogTitle>Ajustes de sonido</DialogTitle></DialogHeader>
-        <Suspense fallback={<p role="status">Cargando ajustes…</p>}><SoundSettings userId={userId} /></Suspense>
+        <Suspense fallback={<LoadingSkeleton variant="sound-settings" label="Cargando ajustes de sonido…" />}>
+          <SoundSettings userId={userId} />
+        </Suspense>
       </DialogContent>
     </Dialog>
-    {showSource && <AudioSourcesDialog userId={userId} finalFocus={finalFocus} onClose={close} onStart={capture => void start(capture)} onLibrary={openLibrary} />}
+    <AudioSourcesDialog open={showSource} userId={userId} finalFocus={finalFocus} onClose={close} onStart={capture => void start(capture)} onLibrary={openLibrary} />
     {active && <section aria-label="Grabación en curso"
       data-open="true" className="t-panel-slide personal-recorder-dock fixed inset-x-3 z-40 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-2xl border border-border bg-popover px-3 py-2 shadow-lg">
       <span className="inline-flex items-center gap-2 text-sm font-medium" role="status">
@@ -268,14 +276,14 @@ export default function PersonalRecorder({userId, view, onViewChange, finalFocus
     {!showReview && review && !view && <Button
       className="personal-recorder-dock fixed right-3 z-40 shadow-lg"
       onClick={() => onViewChange('review')}>Revisar grabación</Button>}
-    {showReview && <Dialog open onOpenChange={open => { if (!open && !saving) close(); }}>
+    {reviewPreview && <Dialog open={showReview} onOpenChange={open => { if (!open && !saving) close(); }}>
       <DialogContent finalFocus={finalFocus} showCloseButton={!saving}>
         <DialogHeader>
           <DialogTitle>Revisar grabación</DialogTitle>
-          <DialogDescription>{review.sourcesLabel} · {formatMsToClock(review.durationMs)}</DialogDescription>
+          <DialogDescription>{reviewPreview.sourcesLabel} · {formatMsToClock(reviewPreview.durationMs)}</DialogDescription>
         </DialogHeader>
         {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
-        <audio controls src={review.blobUrl} className="w-full" aria-label="Escuchar grabación" />
+        <audio controls src={reviewPreview.blobUrl} className="w-full" aria-label="Escuchar grabación" />
         <Field>
           <FieldLabel htmlFor="personal-recording-name">Nombre</FieldLabel>
           <Input id="personal-recording-name" value={name} maxLength={120} onChange={event => setName(event.target.value)} />

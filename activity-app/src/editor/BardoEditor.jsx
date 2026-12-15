@@ -5,11 +5,12 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { Plate, PlateContainer } from 'platejs/react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Check, Clock, ChevronLeft } from 'lucide-react';
+import { Check, Clock, ChevronLeft } from '@keyline-icons/react';
 import { toast } from '@/lib/toast';
 
 import { createBardoEditor } from './bardo-editor-kit.js';
@@ -22,7 +23,8 @@ import { DOCS_KEYS, scopedDocsKey } from '../docs-storage.js';
 import { flattenPastedTitle, htmlToPlainText } from '../docs-text.js';
 import { copyTextToClipboard } from '../docs-clipboard.js';
 import {isVoiceNoteId, voiceNoteIdFromClipboard, voiceNoteName, voiceNoteNode} from '../voice/document-voice-reference.js';
-import {currentVoiceStorage} from '../voice/DocumentVoicePlayer.jsx';
+import {currentVoiceStorage} from '../voice/voice-storage.js';
+import '../voice/DocumentVoicePlayer.jsx';
 
 const AUTOSAVE_DELAY_MS = 1500;
 // Copia local de seguridad mientras se escribe: no depende de que el navegador
@@ -43,6 +45,55 @@ const SYNC_HINTS = {
   offline: 'Tus cambios se enviarán cuando vuelva la conexión.',
 };
 
+
+// La navegación necesita consultar el estado de inmediato. Solo el indicador
+// se suscribe para que la primera tecla no vuelva a renderizar todo Plate.
+function createDirtyState() {
+  let dirty = false;
+  const listeners = new Set();
+  return {
+    get: () => dirty,
+    set(value) {
+      if (dirty === value) return;
+      dirty = value;
+      listeners.forEach(notify => notify());
+    },
+    subscribe(notify) {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+  };
+}
+
+function SaveIndicator({dirty, localSaveFailed, syncState, remoteSync, personal, isNew, readOnly, readOnlyMessage}) {
+  const isDirty = useSyncExternalStore(dirty.subscribe, dirty.get);
+  const syncKey = isDirty ? 'saving' : remoteSync ? (syncState?.state || 'saved') : 'saved';
+  const saveState = readOnly
+    ? (readOnlyMessage ? 'Solo lectura' : 'Procesando…')
+    : localSaveFailed
+      ? 'No se guardó'
+    : isNew
+      ? (isDirty ? 'Guardando…' : 'Borrador')
+      : (SYNC_LABELS[syncKey] || 'Guardado');
+  const saveStateTitle = localSaveFailed
+    ? 'No pudimos guardar en este dispositivo. Mantén esta página abierta y vuelve a pulsar Listo.'
+    : isNew
+    ? (personal ? 'Al pulsar Listo se guarda en tu espacio personal. Solo tú lo ves.' : 'Solo tú lo ves hasta que pulses Listo.')
+    : (!isDirty && remoteSync && syncState?.message) || SYNC_HINTS[syncKey] || undefined;
+
+  return (
+    <span
+      className="save-state text-xs"
+      data-dirty={isDirty ? 'true' : 'false'}
+      data-sync-state={localSaveFailed ? 'error' : isDirty ? 'dirty' : syncState?.state || 'saved'}
+      title={saveStateTitle}
+      aria-live="polite"
+    >
+      {!readOnly && !localSaveFailed && (saveState === 'Guardando…' ? <Clock width={14} height={14} aria-hidden="true" /> : saveState === 'Guardado' ? <Check width={14} height={14} aria-hidden="true" /> : null)}
+      <span className="save-state-label">{saveState}</span>
+    </span>
+  );
+}
 
 function initialSyncState(docId, remoteSync) {
   if (!remoteSync || !docId) return {state: 'saved'};
@@ -136,7 +187,7 @@ export function BardoEditor({
   const initialTitle = doc ? (doc.title === UNTITLED ? '' : doc.title ?? '') : initialDraft?.title ?? '';
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(doc?.description ?? initialDraft?.description ?? '');
-  const [isDirty, setIsDirty] = useState(false);
+  const [dirty] = useState(createDirtyState);
   const [localSaveFailed, setLocalSaveFailed] = useState(false);
   const [syncState, setSyncState] = useState(() => initialSyncState(doc?.id, remoteSync && !isNew));
   const docId = doc?.id;
@@ -156,7 +207,6 @@ export function BardoEditor({
   const saveTimer = useRef(null);
   const journalTimer = useRef(null);
   const exitTimer = useRef(null);
-  const dirtyRef = useRef(false);
 
   const titleRef = useRef(title);
   const descriptionRef = useRef(description);
@@ -195,33 +245,30 @@ export function BardoEditor({
       // Keep both the editor and its freshest recovery snapshot alive. A quota
       // error must not clear dirty state or navigate away from the only copy.
       try { onJournalRef.current?.(snap); } catch {}
-      dirtyRef.current = true;
-      setIsDirty(true);
+      dirty.set(true);
       setLocalSaveFailed(true);
       return null;
     }
     setLocalSaveFailed(false);
-    dirtyRef.current = false;
-    setIsDirty(false);
+    dirty.set(false);
     if (remoteSync && !isNew && docId) {
       setSyncState(initialSyncState(docId, true));
     }
     return snap;
-  }, [currentSnapshot, docId, isNew, readOnly, remoteSync]);
+  }, [dirty, currentSnapshot, docId, isNew, readOnly, remoteSync]);
 
   const flushRef = useRef(flushSave);
   flushRef.current = flushSave;
 
   const markDirty = useCallback(() => {
     if (readOnly) return;
-    dirtyRef.current = true;
-    setIsDirty(true);
+    dirty.set(true);
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => flushRef.current(), AUTOSAVE_DELAY_MS);
     if (!journalTimer.current) {
       journalTimer.current = setTimeout(() => {
         journalTimer.current = null;
-        if (!dirtyRef.current) return;
+        if (!dirty.get()) return;
         try {
           onJournalRef.current?.(currentSnapshot());
         } catch (error) {
@@ -229,17 +276,17 @@ export function BardoEditor({
         }
       }, JOURNAL_DELAY_MS);
     }
-  }, [currentSnapshot, readOnly]);
+  }, [dirty, currentSnapshot, readOnly]);
 
   // Guardar siempre antes de perder el editor: al ocultar/cerrar la página,
   // al cambiar de ruta y al desmontar.
   useEffect(() => {
     const flushIfDirty = () => {
-      if (dirtyRef.current) flushRef.current();
+      if (dirty.get()) flushRef.current();
     };
     // The router invokes this before changing the mounted route (including
     // browser history). A hashchange listener alone runs too late to stop it.
-    const beforeNavigate = () => !dirtyRef.current || flushRef.current() !== null;
+    const beforeNavigate = () => !dirty.get() || flushRef.current() !== null;
     const previousBeforeNavigate = window.__bardoBeforeNavigate;
     window.__bardoBeforeNavigate = beforeNavigate;
     // Al cerrar u ocultar: encolar el último snapshot y enviarlo de inmediato con
@@ -247,7 +294,7 @@ export function BardoEditor({
     // del bridge (que se registraron antes y envían la cola con keepalive).
     const flushForUnload = (event) => {
       flushIfDirty();
-      if (event?.type === 'beforeunload' && dirtyRef.current) {
+      if (event?.type === 'beforeunload' && dirty.get()) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -273,7 +320,7 @@ export function BardoEditor({
       document.removeEventListener('visibilitychange', onVisibility, {capture: true});
       flushIfDirty();
     };
-  }, []);
+  }, [dirty]);
 
   // Estado real de sincronización con el servidor (modo Discord).
   useEffect(() => {
@@ -286,20 +333,6 @@ export function BardoEditor({
     window.addEventListener('bardo-sync-status', onStatus);
     return () => window.removeEventListener('bardo-sync-status', onStatus);
   }, [docId, isNew, remoteSync]);
-
-  const syncKey = isDirty ? 'saving' : remoteSync ? (syncState?.state || 'saved') : 'saved';
-  const saveState = readOnly
-    ? (readOnlyMessage ? 'Solo lectura' : 'Procesando…')
-    : localSaveFailed
-      ? 'No se guardó'
-    : isNew
-      ? (isDirty ? 'Guardando…' : 'Borrador')
-      : (SYNC_LABELS[syncKey] || 'Guardado');
-  const saveStateTitle = localSaveFailed
-    ? 'No pudimos guardar en este dispositivo. Mantén esta página abierta y vuelve a pulsar Listo.'
-    : isNew
-    ? (personal ? 'Al pulsar Listo se guarda en tu espacio personal. Solo tú lo ves.' : 'Solo tú lo ves hasta que pulses Listo.')
-    : (!isDirty && remoteSync && syncState?.message) || SYNC_HINTS[syncKey] || undefined;
 
   const leaveEditor = useCallback((callback) => {
     if (exitTimer.current) return;
@@ -316,12 +349,11 @@ export function BardoEditor({
         // Publishing a draft can fail after its own autosave succeeded.
         // Restore the editor so another press of Listo can retry that write.
         setIsExiting(false);
-        dirtyRef.current = true;
-        setIsDirty(true);
+        dirty.set(true);
         setLocalSaveFailed(true);
       }
     }, 150);
-  }, []);
+  }, [dirty]);
 
   const finish = () => {
     if (isExiting) return;
@@ -479,6 +511,18 @@ export function BardoEditor({
     record: voiceNotes?.record && (() => openVoiceCommand('record')),
   };
 
+  // Al empezar a componer justo después del foco, Firefox puede entregar
+  // compositionstart antes de selectionchange. Slate necesita el rango para
+  // confirmar el texto en el modelo, incluso al autoguardar de inmediato.
+  const syncCompositionSelection = event => {
+    if (readOnly || editor.selection || event.target !== event.currentTarget) return;
+    const selection = event.currentTarget.ownerDocument.getSelection();
+    if (!selection?.rangeCount || !event.currentTarget.contains(selection.anchorNode) ||
+        !event.currentTarget.contains(selection.focusNode)) return;
+    const range = editor.api.toSlateRange(selection, {exactMatch: false, suppressThrow: true});
+    if (range) editor.tf.select(range);
+  };
+
   const onBodyPaste = event => {
     if (readOnly || !voiceNotes?.pick) return;
     const id = voiceNoteIdFromClipboard(event.clipboardData?.getData('text/plain'));
@@ -515,16 +559,8 @@ export function BardoEditor({
 
         </div>
         <div className="topbar-right flex items-center gap-2">
-          <span
-            className="save-state text-xs"
-            data-dirty={isDirty ? 'true' : 'false'}
-            data-sync-state={localSaveFailed ? 'error' : isDirty ? 'dirty' : syncState?.state || 'saved'}
-            title={saveStateTitle}
-            aria-live="polite"
-          >
-            {!readOnly && !localSaveFailed && (saveState === 'Guardando…' ? <Clock width={14} height={14} aria-hidden="true" /> : saveState === 'Guardado' ? <Check width={14} height={14} aria-hidden="true" /> : null)}
-            <span className="save-state-label">{saveState}</span>
-          </span>
+          <SaveIndicator dirty={dirty} localSaveFailed={localSaveFailed} syncState={syncState}
+            remoteSync={remoteSync} personal={personal} isNew={isNew} readOnly={readOnly} readOnlyMessage={readOnlyMessage} />
           {/* Un solo botón: el contenido ya se guarda solo; "Listo" vuelve al lector.
               El tema va último, igual que en el resto de las barras. */}
           <Button variant="default" size="sm" onClick={finish} className="save-action-button">
@@ -620,7 +656,8 @@ export function BardoEditor({
               </div>
             )}
 
-            <BardoEditorSurface ref={bodyRef} readOnly={readOnly} onPaste={onBodyPaste} />
+            <BardoEditorSurface ref={bodyRef} readOnly={readOnly} onPaste={onBodyPaste}
+              onCompositionStartCapture={syncCompositionSelection} />
 
             {!readOnly && <BardoSlashMenu voiceActions={voiceActions} />}
           </article>

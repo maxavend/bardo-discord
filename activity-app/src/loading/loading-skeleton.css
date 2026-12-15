@@ -1,6 +1,6 @@
 .loading-shell, .loading-skeleton {
-  --sk-ink: color-mix(in oklab, var(--foreground) 15%, var(--background));
-  --sk-fill: color-mix(in oklab, var(--foreground) 9%, var(--background));
+  --sk-ink: color-mix(in oklab, var(--foreground) 15%, transparent);
+  --sk-fill: color-mix(in oklab, var(--foreground) 9%, transparent);
   --sk-edge: color-mix(in oklab, var(--border) 75%, transparent);
   min-width: 0;
 }
@@ -27,6 +27,7 @@
 }
 .sk-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .sk-status { color: var(--muted-foreground); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.sk-line.sk-workspace-name { width: 96px; }
 .sk-tabs { display: flex; align-items: center; gap: 22px; }
 .sk-tabs > .sk-line { width: 50px; height: 8px; }
 .sk-tabs > :nth-child(2) { width: 72px; }
@@ -37,7 +38,6 @@
 .sk-content, .loading-skeleton { pointer-events: none; }
 .loading-shell[data-variant="reader"] .sk-content { width: min(var(--bardo-content), calc(100% - 32px)); padding-inline: 0; }
 .loading-shell[data-variant="agenda"] .sk-content { max-width: 44rem; }
-.loading-shell[data-variant="board"] .sk-content { max-width: 1480px; width: 100%; }
 .loading-shell[data-variant="gate"] .sk-header { grid-template-columns: minmax(0, 1fr); }
 .loading-shell[data-variant="gate"] .sk-content { max-width: 400px; padding-top: clamp(48px, 24vh, 210px); }
 .sk-gate { display: grid; gap: 12px; }
@@ -57,15 +57,46 @@
 .sk-row:nth-child(3n) .sk-copy > :first-child { width: 59%; }
 .sk-symbol { flex: none; width: 28px; height: 32px; border-radius: var(--radius-sm); background: var(--sk-fill); }
 
-.sk-intro { display: grid; gap: 15px; padding-block: 8px; }
-.sk-home-header { display: grid; gap: 18px; }
-.sk-actions { display: flex; gap: 8px; }
-.sk-actions i { display: block; height: 32px; width: 104px; max-width: 100%; border-radius: var(--radius); background: var(--sk-fill); }
-.sk-actions i:nth-child(2) { width: 132px; }
-.sk-actions i:nth-child(4) { width: 74px; }
-.sk-home-grid { display: grid; gap: 32px; margin-top: 36px; }
-.sk-home-grid > div { display: grid; align-content: start; gap: 32px; min-width: 0; }
-.sk-section > .sk-section-title { margin-bottom: 14px; }
+.sk-page-title { display: grid; align-items: center; width: min(100%, var(--sk-page-title-width, 10.5ch)); min-height: 1lh; }
+.sk-page-title > .sk-title { width: 100%; height: .67em; }
+.sk-module[data-variant="home"] { --sk-page-title-width: 3.4ch; }
+.sk-module[data-variant="documents"] { --sk-page-title-width: 9.3ch; }
+.sk-module[data-variant="board"] { --sk-page-title-width: 5.6ch; }
+.sk-module[data-variant="meetings"] { --sk-page-title-width: 8.6ch; }
+.sk-home-date { color: transparent; background: var(--sk-fill); border-radius: var(--radius-sm); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.sk-page-action { flex: none; width: 128px; height: 40px; border-radius: var(--radius-4xl); }
+.sk-create-action { width: 106px; }
+.docs-page-actions > .sk-page-action:first-child:not(:only-child) { width: 136px; }
+.sk-library-action { width: 172px; }
+.sk-icon-action { width: 40px; }
+.sk-search, .sk-library-tabs, .sk-toolbar-menu { height: 36px; border-radius: var(--radius-4xl); }
+.sk-library-tabs { width: 216px; }
+.voice-list-pane > .sk-search { width: 100%; }
+.sk-voice-rows { margin-top: 12px; }
+.sk-voice-meta { width: 9rem; margin-top: 10px; }
+.sk-row-date { width: 4ch; flex: none; }
+:is(.sk-module, [data-variant="library-rows"], [data-variant="voice-content"], [data-variant="home-tasks"]) .sk-row { min-height: 56px; padding: 8px 0; }
+[data-variant="home-tasks"] .sk-section-title { margin-bottom: 6px; }
+.sk-audio-player { padding-block: 18px 22px; }
+.sk-audio-wave { width: 100%; height: clamp(44px, 5vw, 58px); margin-block-end: 12px; }
+.sk-audio-control-row { display: flex; gap: 8px; align-items: center; }
+.sk-audio-play { width: 44px; height: 44px; flex: none; border-radius: 50%; }
+.sk-audio-compact .sk-audio-wave { height: 16px; margin-block: 8px; }
+.sk-audio-compact .sk-audio-play { width: 36px; height: 36px; }
+.sk-board-shell { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.loading-shell > .kanban-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--bardo-topbar, 52px) - var(--bardo-safe-top, 0px) - var(--bardo-safe-bottom, 0px));
+  padding-bottom: 0;
+}
+.sk-board-shell .kanban-board { overflow: hidden; }
+.sk-kanban-toolbar, .sk-column-heading { display: flex; align-items: center; justify-content: space-between; }
+.sk-kanban-toolbar > *, .sk-column-heading { height: 32px; }
+.sk-toolbar-menu { width: 32px; }
+.sk-column-heading { padding-inline: 6px; }
+.sk-task { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-xl); background: var(--card); }
+.sk-task > .sk-row-date { justify-self: end; }
 .sk-filter { display: grid; gap: 14px; margin-bottom: 16px; }
 .sk-filter > :last-child { height: 44px; border: 1px solid var(--sk-edge); border-radius: var(--radius); }
 .sk-article { min-width: 0; }
@@ -77,23 +108,28 @@
 .sk-paragraph > .sk-line:last-child { width: 66%; }
 .sk-paragraph + .sk-paragraph { margin-top: 24px; }
 .sk-meeting { display: grid; gap: 14px; padding: 20px; margin-bottom: 24px; border-radius: var(--radius-2xl); border: 1px solid var(--sk-edge); }
-.sk-board { display: flex; gap: 12px; overflow: hidden; margin-top: 20px; }
-.sk-column { display: grid; align-content: start; gap: 10px; flex: 0 0 min(272px, 85%); }
-.sk-task { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--sk-edge); border-radius: var(--radius); }
+.sk-sound-settings, .sk-sound-group, .sk-sound-field { display: grid; }
+.sk-sound-settings { gap: 24px; }
+.sk-sound-group:not(:last-child) { padding-bottom: 24px; border-bottom: 1px solid var(--sk-edge); }
+.sk-sound-group, .sk-sound-field { gap: 12px; }
+.sk-sound-row { display: flex; align-items: center; gap: 16px; min-height: 36px; }
+.sk-sound-select, .sk-sound-switch, .sk-sound-button { border-radius: var(--radius-4xl); }
+.sk-sound-select { width: 100%; height: 36px; }
+.sk-sound-switch { flex: none; width: 32px; height: 20px; }
+.sk-sound-button { width: 144px; height: 36px; }
 
 @media (min-width: 760px) {
   .sk-content { padding-inline: 24px; }
   .loading-shell[data-variant="reader"] .sk-content { padding-top: 32px; }
 }
 @media (min-width: 64rem) {
-  .loading-shell[data-variant="home"] .sk-content { width: min(100%, 68rem); padding-inline: 32px; }
-  .sk-home-header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px; padding-block: 12px 24px; border-bottom: 1px solid var(--sk-edge); }
-  .sk-home-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 64px); }
+  :is(.sk-module, [data-variant="library-rows"], [data-variant="home-tasks"]) .sk-row { min-height: 48px; padding-block: 5px; }
 }
 @media (max-width: 767px) {
   .sk-header { grid-template-columns: minmax(0, 1fr) auto; }
   .sk-tabs { display: none; }
   .sk-content { padding-bottom: calc(90px + var(--bardo-safe-bottom)); }
+  .loading-shell > .kanban-page { padding-bottom: calc(62px + 10px + var(--bardo-safe-bottom, 0px) + 4px); }
   .sk-mobile-bar {
     position: fixed;
     inset-inline: calc(16px + var(--bardo-safe-left)) calc(16px + var(--bardo-safe-right));
@@ -109,12 +145,13 @@
   }
   .sk-mobile-bar i { width: 17px; height: 17px; border-radius: var(--radius-sm); background: var(--sk-fill); }
 }
-@media (max-width: 479px) {
-  .sk-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sk-actions i:nth-child(n) { width: 100%; }
+@media (max-width: 39.99rem) {
+  .docs-page-actions .sk-library-action { width: 93px; }
+  .voice-create .sk-page-action { width: 119px; }
 }
-@media (pointer: coarse), (max-width: 479px) {
-  .sk-actions i { min-height: 44px; }
+@media (pointer: coarse), (max-width: 39.99rem) {
+  .sk-page-action { height: 44px; }
+  .sk-icon-action { width: 44px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .sk-shapes { animation: sk-breathe 1.6s ease-in-out 200ms 3; }
