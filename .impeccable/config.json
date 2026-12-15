@@ -60,6 +60,15 @@
         ],
         "createdAt": "2026-11-16T15:41:35.006Z",
         "reason": "Agent review: existing intentional mobile navigation compaction in ModuleHub.jsx (scroll direction, 12px threshold, passive listener and requestAnimationFrame). The fixed .module-hub-bar changes height and .module-hub-bar-label collapses over 260ms without changing document flow. Both transitions are disabled by prefers-reduced-motion. styles.css is generated from styles.source.css. Preserve this established interaction; this is an intentional-motion exception, not a claim of zero layout cost."
+      },
+      {
+        "rule": "layout-transition",
+        "value": "*",
+        "files": [
+          "activity-app/src/planner/planner-calendar.css"
+        ],
+        "createdAt": "2026-12-15T13:33:23.974Z",
+        "reason": "Codex conservó el cambio de altura de 300 ms solicitado para el calendario siguiendo .t-resize de las tarjetas de portada. Se mide el contenido interior y se anima solo el contenedor exterior para desplazar el pie sin deformar la grilla. Se desactiva con teclado y movimiento reducido."
       }
     ]
   }

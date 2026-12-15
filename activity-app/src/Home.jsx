@@ -1,9 +1,11 @@
 import {memo, useEffect, useState} from 'react';
 import {LoadingSkeleton} from './loading/LoadingSkeleton.jsx';
-import {Button} from '@/components/ui/button';
+import {Button, buttonVariants} from '@/components/ui/button';
+import {cn} from '@/lib/utils';
+import {Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle} from '@/components/ui/empty';
 import {ListItem, ListItemDate} from '@/components/list-item.jsx';
 import {DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
-import {Calendar, ChevronDown, ChevronRight, FileText, Columns3 as LayoutColumns3, Lock, Users as Persons, Plus} from '@keyline-icons/react';
+import {Calendar, Check, ChevronDown, ChevronRight, FileText, Columns3 as LayoutColumns3, Lock, Users as Persons, Plus} from '@keyline-icons/react';
 import {BookOpen, Calendar as CalendarDuotone, Columns3 as ColumnsDuotone, FileText as FileTextDuotone, Mic, Pen} from '@keyline-icons/react/duotone';
 import {loadPlannerEvents, loadPlannerState, loadLiveSessionState, isDefaultEmptySession, isDemoPlannerState, shouldLoadDemoFixture} from './planner/planner-store.js';
 import {currentUserId, reloadKanban, useKanbanPolling, useKanbanSnapshot} from './kanban/kanban-runtime.js';
@@ -119,7 +121,26 @@ function HomeResume({draft, continueDoc, onOpenDoc, featured}) {
   );
 }
 
-const HomeTasks = memo(function HomeTasks({today}) {
+function EmptyTasks({openCount, hasCards, onNewTask}) {
+  return (
+    <Empty className="gap-3 rounded-none border-0 px-0 py-2 sm:px-0 sm:py-2 lg:gap-4 lg:py-6">
+      <EmptyHeader className="gap-1">
+        <EmptyMedia aria-hidden="true" className="isolate hidden lg:flex">
+          <div className="home-task-preview"><Check /><span /></div>
+        </EmptyMedia>
+        <EmptyTitle>{openCount ? 'No tienes tareas asignadas' : hasCards ? 'Todas las tareas están completadas' : 'Todavía no hay tareas'}</EmptyTitle>
+        {openCount > 0 && <EmptyDescription>
+          {openCount === 1 ? 'Hay 1 tarea abierta' : `Hay ${openCount} tareas abiertas`} en el canal.
+        </EmptyDescription>}
+      </EmptyHeader>
+      <Button variant="secondary" className="pointer-coarse:min-h-11" onClick={onNewTask}>
+        <Plus data-icon="inline-start" aria-hidden="true" /> Crear tarea
+      </Button>
+    </Empty>
+  );
+}
+
+const HomeTasks = memo(function HomeTasks({today, onNewTask}) {
   const {view, loaded, loadError} = useKanbanSnapshot();
   const [retrying, setRetrying] = useState(false);
   useKanbanPolling(true, 30_000);
@@ -173,10 +194,7 @@ const HomeTasks = memo(function HomeTasks({today}) {
         </div>
       )) : !loaded && !loadError ? (
         <LoadingSkeleton variant="home-tasks" rows={2} label="Cargando tareas…" />
-      ) : !loadError && <p className="home-empty">{userId && open.length
-          ? `No tienes tareas asignadas. Hay ${open.length === 1 ? '1 tarea abierta' : `${open.length} tareas abiertas`} en el canal.`
-          : cards.length ? 'Todas las tareas están completadas.'
-          : 'Todavía no hay tareas. Crea una para empezar.'}</p>}
+      ) : !loadError && <EmptyTasks openCount={open.length} hasCards={cards.length > 0} onNewTask={onNewTask} />}
     </section>
   );
 });
@@ -239,7 +257,14 @@ function HomeMeetings({meetings, now, focus, unavailable}) {
         <h3 className="home-group-title" id="home-meetings-past"><span>Recientes</span></h3>
         <ul className="home-list" aria-labelledby="home-meetings-past">{past.map(row)}</ul>
       </div>}
-      {!focus && !upcoming.length && !past.length && !unavailable && <p className="home-empty">Todavía no hay reuniones.</p>}
+      {!focus && !upcoming.length && !past.length && !unavailable && (
+        <Empty className="flex-row flex-wrap justify-between gap-x-3 gap-y-2 rounded-none border-0 p-0 text-start sm:p-0">
+          <EmptyDescription className="text-base">Todavía no hay reuniones.</EmptyDescription>
+          <a href="#planner-new" className={cn(buttonVariants({variant: 'secondary'}), 'pointer-coarse:min-h-11')}>
+            <Plus data-icon="inline-start" aria-hidden="true" /> Nueva reunión
+          </a>
+        </Empty>
+      )}
     </section>
   );
 }
@@ -350,7 +375,7 @@ export function Home({docs, draft, continueDoc = null, onNewDoc, onNewTask, onOp
         <div className="home-overview">
           <HomeMeetings meetings={meetings} now={now} focus={focus} unavailable={status.planner === 'error'} />
           <HomeResume draft={draft} continueDoc={resume} onOpenDoc={onOpenDoc} featured={!focus} />
-          <HomeTasks today={todayIso()} />
+          <HomeTasks today={todayIso()} onNewTask={onNewTask} />
           <div className="home-recent">
             <HomeDocs docs={docs} onOpenDoc={onOpenDoc} unavailable={status.docs === 'error'} />
             <HomeVoice />

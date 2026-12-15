@@ -67,6 +67,18 @@ test('los cinco módulos comparten la entrada de Hoy y respetan movimiento reduc
   }
 });
 
+test('el teclado cambia de módulo al instante y un clic recupera la transición', async ({page}) => {
+  await page.emulateMedia({reducedMotion: 'no-preference'});
+  const hub = page.getByRole('navigation', {name: 'Módulos de Bardo'});
+  await hub.getByRole('link', {name: 'Reuniones'}).press('Enter');
+  await expect(page.getByRole('button', {name: 'Calendario', exact: true})).toBeVisible();
+  const meetings = page.locator('.view-enter .meetings-library > .library-inner');
+  await expect(meetings).toHaveCSS('animation-duration', '0s');
+  await expect(meetings).toHaveCSS('transform', 'none');
+  await hub.getByRole('link', {name: 'Inicio'}).click();
+  await expect(page.locator('.home.route-active > .library-inner')).toHaveCSS('animation-duration', '0.25s');
+});
+
 for (const preference of ['reduce', 'no-preference']) {
   test(`las descargas de módulos conservan estructura y entrada · ${preference}`, async ({page}) => {
     await page.addInitScript(() => { window.__BARDO_USER__ = {id: 'loading-test', username: 'pruebas'}; });
@@ -93,10 +105,14 @@ for (const preference of ['reduce', 'no-preference']) {
         const expected = preference === 'reduce' ? 'none' : 'module-content-enter';
         await expect(pendingHeader.locator('..')).toHaveCSS('animation-name', expected);
         await expect(pendingHeader.locator('..')).toHaveCSS('transform', 'none');
+        const geometry = el => [getComputedStyle(el).borderRadius, el.offsetHeight];
+        const pendingViews = variant === 'meetings' && await skeleton.locator('.sk-meeting-views').evaluate(geometry);
+        if (pendingViews) await expect(pendingHeader).toHaveCSS('animation-name', preference === 'reduce' ? 'none' : 'pulse');
         const before = await visibleHeaderRect(pendingHeader);
         download.resolve();
         const loadedHeader = page.locator(header).filter({has: page.getByRole('heading', {name: label, level: 1})});
         await expect(loadedHeader).toBeVisible();
+        if (pendingViews) expect(await loadedHeader.locator('.docs-filter').evaluate(geometry)).toEqual(pendingViews);
         const revealed = page.locator('[data-module-reveal]').filter({has: loadedHeader});
         await expect(revealed).toHaveCSS('animation-name', 'none');
         await expect(revealed).toHaveCSS('opacity', '1');
@@ -152,7 +168,7 @@ test('la biblioteca separa navegación y acciones al estrechar la ventana', asyn
   }
 });
 
-test('la barra móvil conserva cinco áreas iguales y textos de 12px regular', async ({page}) => {
+test('la barra móvil conserva cinco áreas iguales y textos de 10px regular', async ({page}) => {
   test.skip(!isNarrow(page), 'barra inferior solo en móvil');
   const bar = page.locator('.module-hub-bar');
   await expect(bar).toBeVisible();
@@ -170,7 +186,7 @@ test('la barra móvil conserva cinco áreas iguales y textos de 12px regular', a
     expect(Math.abs(item.height - geometry[0].height)).toBeLessThan(1);
     expect(Math.abs(item.textWidth - geometry[0].textWidth)).toBeLessThan(1);
     expect(item.textHeight).toBe(14);
-    expect(item.fontSize).toBe('12px');
+    expect(item.fontSize).toBe('10px');
     expect(item.fontWeight).toBe('400');
     expect(item.fits).toBe(true);
   }

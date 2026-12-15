@@ -182,6 +182,18 @@ async function handleCollection(request, url, env, session) {
     const query = (url.searchParams.get('q') || '').trim();
     if (query.length > 100) return apiError(400, 'invalid_query', 'Busca por un título de hasta 100 caracteres.');
     const scope = ['meetings', session.guildId, session.channelId, session.userId, archived, query];
+    // A calendar fetch covers the visible interval, independently of history pagination.
+    let range = null;
+    if (url.searchParams.has('from') || url.searchParams.has('until')) {
+      const from = Date.parse(url.searchParams.get('from'));
+      const until = Date.parse(url.searchParams.get('until'));
+      if (archived || query || !Number.isFinite(from) || !Number.isFinite(until) ||
+          until <= from || until - from > 45 * 86400_000) {
+        return apiError(400, 'invalid_range', 'Elige un período válido de hasta 45 días.');
+      }
+      range = {from: new Date(from).toISOString(), until: new Date(until).toISOString()};
+      scope.push(range.from, range.until);
+    }
     let before = null;
     try {
       const cursor = decodeHistoryCursor(url.searchParams.get('cursor'), scope);
@@ -201,7 +213,7 @@ async function handleCollection(request, url, env, session) {
       return apiError(400, 'invalid_limit', 'El tamaño de página debe ser de 1 a 25 reuniones.');
     }
     const list = archived ? listArchivedPlannerSessionsForChannel : listPlannerSessionsForChannel;
-    const rows = await list(env.DB, session.guildId, session.channelId, pageSize + 1, {query, before});
+    const rows = await list(env.DB, session.guildId, session.channelId, pageSize + 1, {query, before, range});
     const sessions = rows.slice(0, pageSize);
     const last = sessions.at(-1);
     const nextCursor = rows.length > pageSize
@@ -488,7 +500,10 @@ async function handleSingle(request, env, session, route) {
       updatedAt: nextUpdatedAt(existing.updatedAt),
     };
 
-    const written = await updatePlannerSession(env.DB, updated, { baseUpdatedAt: baseUpdatedAt || existing.updatedAt });
+    const written = await updatePlannerSession(env.DB, updated, {
+      baseUpdatedAt: baseUpdatedAt || existing.updatedAt,
+      scheduledOnly: payload.reschedule === true,
+    });
     const refreshed = await loadPlannerSession(env.DB, sessionId, session.guildId, session.channelId);
     if (!written) {
       if (!refreshed) return notFound();

@@ -2358,7 +2358,14 @@ function App() {
     : '';
 
   return (
-    <main className="app-root">
+    <main className="app-root"
+      onKeyDownCapture={event => {
+        if (!('keyboardNav' in event.currentTarget.dataset)) event.currentTarget.dataset.keyboardNav = '';
+      }}
+      onPointerDownCapture={event => {
+        // Base UI controls can synthesize pointerdown on Enter.
+        if (event.isTrusted) delete event.currentTarget.dataset.keyboardNav;
+      }}>
       {(route.type === 'home' || route.type === 'library' || route.type === 'planner' || route.type === 'kanban' || route.type === 'voice' || (route.type === 'doc' && currentDoc)) && (
         <PersistentHeader
           route={route}

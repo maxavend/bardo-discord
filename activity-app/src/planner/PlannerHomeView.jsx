@@ -1,10 +1,12 @@
 import {displayMeetingTime} from './date-utils.js';
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { SearchField } from '@/components/search-field.jsx';
 import { ListItem, ListItemDate } from '@/components/list-item.jsx';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { Card } from '@/components/ui/card';
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Separator } from '@/components/ui/separator';
+import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import {
   DropdownMenu,
@@ -16,6 +18,7 @@ import {
 import {
   FileText,
   Clock,
+  List,
   Calendar,
   Mic,
   ChevronRight,
@@ -30,7 +33,8 @@ import { SESSION_STATUS, getPointCounts } from './session-runner.js';
 import { getPlannedSchedule } from './time-engine.js';
 import { getHomeTopSection } from './planner-store.js';
 import { MemberAvatar, getAllDiscordEntities } from './PlannerMemberPicker.jsx';
-import { SegmentIndicator } from '@/components/ui/segment-indicator';
+import { ToggleGroupItem } from '@/components/ui/toggle-group';
+import { MeetingOptions } from './MeetingOptions.jsx';
 import {LoadingSkeleton} from '../loading/LoadingSkeleton.jsx';
 import {
   eventStatusLabel,
@@ -42,6 +46,16 @@ import {
   liveStatusLabel,
 } from './copy-tokens.js';
 
+
+const PlannerCalendar = lazy(() => import('./PlannerCalendar.jsx'));
+
+function MeetingPages({page, switched, children}) {
+  return (
+    <div className="t-page-slide meeting-pages" data-page={page} data-switched={switched}>
+      <div className="t-page" data-page-id={page} key={page}>{children}</div>
+    </div>
+  );
+}
 
 function parseMentions(mentionsStr = '') {
   if (!mentionsStr) return [];
@@ -97,6 +111,7 @@ export function PlannerHomeView({
   onDeleteSession,
   events = [],
   history,
+  calendar, setCalendar, onCalendarSave, hasPendingEdit,
   selectedEventId = null,
   onSelectEvent,
   onRestoreSession,
@@ -105,6 +120,11 @@ export function PlannerHomeView({
   const {tab: eventsTab, setTab: setEventsTab, visible} = history;
   const archived = eventsTab === 'archived';
   const listRef = useRef(null);
+  const [switchedView, setSwitchedView] = useState(false);
+  const [draft, setDraft] = useState(null);
+  // A second click can open another meeting while the previous dialog exits.
+  const edit = fields => setDraft({...fields, key: crypto.randomUUID()});
+  const page = calendar.open ? '2' : '1';
   const moveFocusAfter = useRef(null);
   const fetchPage = (event) => {
     moveFocusAfter.current = {count: visible.length, button: event.currentTarget, tab: eventsTab, query: history.query};
@@ -168,11 +188,32 @@ export function PlannerHomeView({
       <div className="library-inner">
         <header className="meetings-page-header">
           <h1 id="meetings-heading">Reuniones</h1>
-          <Button size="lg" onClick={onNewCleanSession} aria-label="Nueva reunión">
-            <Plus data-icon="inline-start" aria-hidden="true" /> Nueva reunión
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">
+            <MeetingOptions segmented aria-label="Vista de reuniones" value={calendar.open ? 'calendar' : 'list'}
+              onChange={view => {
+                setSwitchedView(true);
+                setDraft(null);
+                setCalendar(previous => ({...previous, open: view === 'calendar'}));
+              }}>
+              <ToggleGroupItem value="list"><List data-icon="inline-start" aria-hidden="true" />Lista</ToggleGroupItem>
+              <ToggleGroupItem value="calendar"><Calendar data-icon="inline-start" aria-hidden="true" />Calendario</ToggleGroupItem>
+            </MeetingOptions>
+            <Button size="lg" className="max-sm:size-11 max-sm:p-0 max-sm:has-data-[icon=inline-start]:pl-0"
+              onClick={() => calendar.open ? edit({}) : onNewCleanSession()} aria-label="Nueva reunión">
+              <Plus data-icon="inline-start" aria-hidden="true" /> <span className="max-sm:sr-only">Nueva reunión</span>
+            </Button>
+          </div>
         </header>
         {upcomingBanner}
+        <MeetingPages page={page} switched={switchedView}>
+        {calendar.open ? (
+          <Suspense fallback={<LoadingSkeleton variant="library-rows" label="Cargando calendario…" />}>
+            <PlannerCalendar navigation={calendar} setNavigation={setCalendar}
+              draft={draft} edit={edit} close={() => setDraft(current => current === draft ? null : current)}
+              history={history} events={events} onOpen={onSelectEvent} onSave={onCalendarSave}
+              hasPendingEdit={hasPendingEdit} activeId={plannerState?.id} activeStatus={status} />
+          </Suspense>
+        ) : <>
 
         {/* ── Reunión actual / Empty state ─────────────────────────────────────── */}
         {topSection === 'empty' && !history.remote && (
@@ -187,13 +228,10 @@ export function PlannerHomeView({
 
         {topSection === 'current' && !history.denied && history.activeCount !== null && (
           <section className="flex flex-col gap-2">
-            <Card
-              className={`relative p-4 sm:p-5 flex flex-col gap-3 rounded-2xl shadow-[0_1px_3px_0_oklch(0_0_0/0.04)] bg-card border transition-[color,background-color,border-color] motion-reduce:transition-none duration-[var(--duration-quick,150ms)] ease-[var(--ease-smooth-out,cubic-bezier(0.22,1,0.36,1))] hover:border-primary hover:bg-[color-mix(in_oklch,var(--card),var(--primary)_2%)] has-[.home-card-open:focus-visible]:outline-2 has-[.home-card-open:focus-visible]:outline-ring ${
-                isLive
-                  ? 'border-primary/60 ring-1 ring-primary/20'
-                  : 'border-border/60'
-              }`}
-            >
+            <Card className={cn(
+              'relative hover:border-primary has-[.home-card-open:focus-visible]:outline-2 has-[.home-card-open:focus-visible]:outline-ring',
+              isLive && 'border-primary/60 ring-1 ring-primary/20'
+            )}>
               {/* Whole-card hit area: a real button, so the ⋮ menu is not nested inside another button. */}
               <button
                 type="button"
@@ -202,49 +240,40 @@ export function PlannerHomeView({
                 className="home-card-open absolute inset-0 rounded-2xl cursor-pointer focus-visible:outline-none"
               />
 
-              {/* Status + fecha + horario */}
-              <div className="pointer-events-none flex items-center justify-between gap-2 flex-wrap">
-                {formattedDate && (
-                  <span className="text-xs text-muted-foreground flex items-center gap-1">
-                    <Calendar className="size-3 shrink-0" />
-                    {formattedDate}
-                  </span>
-                )}
-                {startTime && totalMinutes > 0 && (
-                  <span className="text-xs text-muted-foreground flex items-center gap-1">
-                    <Clock className="size-3 shrink-0" />
-                    {displayMeetingTime(plannerState, {endTime: estimatedEnd})} · {formatMeetingDuration(totalMinutes)}
-                  </span>
-                )}
-                <span className="ml-auto">
-                  <Badge variant={statusBadgeVariant} className={`text-[10.5px] font-semibold ${statusBadgeVariant === 'outline' ? 'text-muted-foreground' : ''}`}>
-                    {liveStatusLabel(status)}
-                  </Badge>
-                </span>
-              </div>
-
-              {/* Título y acciones */}
-              <div className="flex items-start justify-between gap-2">
-                <div className="pointer-events-none flex-1 min-w-0">
-                  <h2 className="text-base font-bold tracking-tight text-foreground leading-tight">
-                    {title}
-                  </h2>
-                  {description && (
-                    <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2 mt-0.5">{description}</p>
+              <CardHeader className="gap-2 px-0">
+                <div className="pointer-events-none col-span-full flex flex-wrap items-center gap-2">
+                  {formattedDate && (
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <Calendar size={12} aria-hidden="true" />
+                      {formattedDate}
+                    </span>
                   )}
+                  {startTime && totalMinutes > 0 && (
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <Clock size={12} aria-hidden="true" />
+                      {displayMeetingTime(plannerState, {endTime: estimatedEnd})} · {formatMeetingDuration(totalMinutes)}
+                    </span>
+                  )}
+                  <Badge variant={statusBadgeVariant} className="ml-auto">{liveStatusLabel(status)}</Badge>
                 </div>
+                <CardTitle className="pointer-events-none col-start-1 min-w-0 wrap-anywhere">
+                  <h2>{title}</h2>
+                </CardTitle>
+                {description && <CardDescription className="pointer-events-none col-start-1 line-clamp-2 wrap-anywhere">
+                  {description}
+                </CardDescription>}
                 {onDeleteSession && (
-                  <div className="meeting-card-actions relative z-10">
+                  <CardAction className="meeting-card-actions relative row-start-2">
                     <MeetingRowMenu title={title} onArchive={() => onDeleteSession(plannerState, 'archive')} />
-                  </div>
+                  </CardAction>
                 )}
-              </div>
+              </CardHeader>
 
               {/* Participantes */}
               {(participantsList.length > 0 || host) && (
-                <div className="pointer-events-none flex items-center gap-1.5 flex-wrap">
+                <CardContent className="pointer-events-none flex flex-wrap items-center gap-1.5 px-0">
                   {participantsList.length > 0 && (
-                    <div className="flex items-center -space-x-1.5">
+                    <div className="flex items-center [&>*+*]:-ml-1.5">
                       {participantsList.slice(0, 6).map((tag) => {
                         const matched = members.find(
                           (m) => m.globalName.toLowerCase() === tag.toLowerCase().replace(/^@/, '') ||
@@ -262,12 +291,13 @@ export function PlannerHomeView({
                     <span className="text-xs text-muted-foreground font-medium">+{participantsList.length - 6}</span>
                   )}
                   {host && <span className="text-xs text-muted-foreground">{facilitatorsText(host, ': ')}</span>}
-                </div>
+                </CardContent>
               )}
 
               {/* Métricas en vivo / al terminar */}
               {(isLive || isCompleted || isInterrupted) && (pointCounts.total > 0 || agreements.length > 0 || recordings.length > 0) && (
-                <div className="pointer-events-none flex items-center gap-3 flex-wrap pt-1 border-t border-border/40">
+                <CardFooter className="pointer-events-none flex-wrap gap-3 px-0">
+                  <Separator />
                   {pointCounts.total > 0 && (
                     <span className="flex items-center gap-1 text-xs text-muted-foreground">
                       <CheckCircle2 className="size-3.5 text-primary shrink-0" />
@@ -286,7 +316,7 @@ export function PlannerHomeView({
                       <strong className="text-foreground">{formatRecordingsCountLabel(recordings.length)}</strong>
                     </span>
                   )}
-                </div>
+                </CardFooter>
               )}
             </Card>
           </section>
@@ -296,30 +326,21 @@ export function PlannerHomeView({
         {(history.remote || events.length > 0 || Number(history.archivedCount) > 0) && (
           <section className="meetings-panel" aria-label="Historial de reuniones" ref={listRef}>
             <div className="docs-list-heading">
-              <div className="docs-filter" role="group" aria-label="Mostrar reuniones">
-                <SegmentIndicator />
-                <button
-                  type="button"
-                  onClick={() => setEventsTab('active')}
-                  aria-pressed={eventsTab === 'active'}
-                >
+              <MeetingOptions segmented aria-label="Mostrar reuniones" value={eventsTab} onChange={setEventsTab}>
+                <ToggleGroupItem value="active">
                   Reuniones{history.activeCount !== null && ` (${history.activeCount})`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEventsTab('archived')}
-                  aria-pressed={eventsTab === 'archived'}
-                >
+                </ToggleGroupItem>
+                <ToggleGroupItem value="archived">
                   Archivadas{history.archivedCount !== null && ` (${history.archivedCount})`}
-                </button>
-              </div>
+                </ToggleGroupItem>
+              </MeetingOptions>
               <SearchField className="docs-search" label="Buscar reuniones por título"
                 placeholder="Buscar por título" maxLength={100} value={history.input}
                 onValueChange={history.setInput} />
             </div>
 
             {visible.length > 0 && (
-              <ul className="docs-list tab-swap" role="list" key={eventsTab}>
+              <ul className="docs-list" role="list" key={eventsTab}>
                 {visible.map(event => {
                   const selected = !archived && selectedEventId === event.eventId;
                   const hasLiveStatus = selected && status !== SESSION_STATUS.IDLE;
@@ -336,7 +357,7 @@ export function PlannerHomeView({
                   ].filter(Boolean).join(' · ');
                   return (
                     <ListItem key={event.eventId || event.id}
-                      className={`doc-row meeting-row${selected ? ' event-row-selected' : ''}`}
+                      className={cn('doc-row meeting-row', selected && 'event-row-selected')}
                       contentClassName="doc-row-main"
                       onClick={() => onSelectEvent?.(event)}
                       label={`Abrir la reunión ${archived ? 'archivada ' : ''}${event.title}`}
@@ -368,7 +389,8 @@ export function PlannerHomeView({
             )}
           </section>
         )}
-
+        </>}
+        </MeetingPages>
       </div>
     </section>
   );

@@ -68,9 +68,13 @@
 .sk-create-action { width: 106px; }
 .docs-page-actions > .sk-page-action:first-child:not(:only-child) { width: 136px; }
 .sk-library-action { width: 172px; }
+.sk-meeting-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sk-meeting-actions .sk-page-action { width: 143px; }
+.sk-meeting-views { width: 205px; height: 42px; border-radius: var(--radius-3xl); }
 .sk-icon-action { width: 40px; }
-.sk-search, .sk-library-tabs, .sk-toolbar-menu { height: 36px; border-radius: var(--radius-4xl); }
-.sk-library-tabs { width: 216px; }
+.sk-search, .sk-toolbar-menu { height: 36px; border-radius: var(--radius-4xl); }
+.sk-library-tabs { width: 216px; height: 38px; border-radius: var(--radius-3xl); }
+.meetings-panel .sk-library-tabs { height: 42px; }
 .voice-list-pane > .sk-search { width: 100%; }
 .sk-voice-rows { margin-top: 12px; }
 .sk-voice-meta { width: 9rem; margin-top: 10px; }
@@ -113,10 +117,9 @@
 .sk-sound-group:not(:last-child) { padding-bottom: 24px; border-bottom: 1px solid var(--sk-edge); }
 .sk-sound-group, .sk-sound-field { gap: 12px; }
 .sk-sound-row { display: flex; align-items: center; gap: 16px; min-height: 36px; }
-.sk-sound-select, .sk-sound-switch, .sk-sound-button { border-radius: var(--radius-4xl); }
-.sk-sound-select { width: 100%; height: 36px; }
-.sk-sound-switch { flex: none; width: 32px; height: 20px; }
-.sk-sound-button { width: 144px; height: 36px; }
+.sk-sound-select { width: 100%; height: 36px; border-radius: var(--radius-3xl); }
+.sk-sound-switch { flex: none; width: 32px; height: 20px; border-radius: 9999px; }
+.sk-sound-button { width: 144px; height: 36px; border-radius: var(--radius-4xl); }
 
 @media (min-width: 760px) {
   .sk-content { padding-inline: 24px; }
@@ -139,23 +142,33 @@
     justify-content: space-around;
     height: 62px;
     border: 1px solid var(--sk-edge);
-    border-radius: 32px;
+    border-radius: 9999px;
     background: var(--background);
     pointer-events: none;
   }
   .sk-mobile-bar i { width: 17px; height: 17px; border-radius: var(--radius-sm); background: var(--sk-fill); }
 }
 @media (max-width: 39.99rem) {
+  .sk-meeting-actions { width: 100%; }
+  .sk-meeting-actions .sk-page-action { width: 44px; }
   .docs-page-actions .sk-library-action { width: 93px; }
   .voice-create .sk-page-action { width: 119px; }
 }
+@media (pointer: coarse), (max-width: 767px) {
+  .sk-search { height: 44px; }
+}
 @media (pointer: coarse), (max-width: 39.99rem) {
   .sk-page-action { height: 44px; }
+  .sk-meeting-views, .library .sk-library-tabs { height: 50px; }
   .sk-icon-action { width: 44px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .sk-shapes { animation: sk-breathe 1.6s ease-in-out 200ms 3; }
-  @keyframes sk-breathe { 50% { opacity: .68; } }
+  /* El pulso de Skeleton va en los hijos si la biblioteca ya anima su entrada. */
+  .sk-shapes:not(.library-inner), .library-inner.sk-shapes > * {
+    animation: var(--animate-pulse);
+    animation-delay: 200ms;
+    animation-iteration-count: 2;
+  }
 }
 @media (forced-colors: active) {
   .sk-shapes, .sk-tabs, .sk-mobile-bar, .sk-avatar { --sk-fill: GrayText; --sk-ink: GrayText; --sk-edge: GrayText; forced-color-adjust: none; }

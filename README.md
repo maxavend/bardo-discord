@@ -167,6 +167,14 @@ Y consultar las reuniones del canal con:
 /reus
 ```
 
+### Calendario del canal
+
+En **Reuniones → Calendario** puedes cambiar entre mes, semana y día. Selecciona una fecha y pulsa **Programar reunión**, o elige una franja en la vista semanal o diaria. En escritorio puedes arrastrar una reunión o ajustar su término desde el borde inferior. Revisa el horario y confirma los cambios en el formulario. También puedes editarlo con teclado o en móvil.
+
+- **Buscar horario libre en el canal** sugiere horas entre las 09:00 y las 18:00 según las reuniones del canal. No consulta calendarios personales. Si coinciden reuniones, puedes guardar de todos modos.
+- El calendario usa la zona del espacio y permite elegir la del dispositivo si difiere. Las reuniones antiguas sin zona confirmada siguen en **Lista**. Abre su agenda y confirma la zona para ubicarlas en el calendario.
+- Desde una reunión puedes abrir su agenda o descargar una copia `.ics` con el título y el horario. La copia no se actualiza automáticamente.
+
 ### Planificación
 
 Cada reunión puede contener:

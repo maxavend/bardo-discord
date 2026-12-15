@@ -804,7 +804,7 @@ function mapPlannerSessionRow(row) {
     targetDuration: Number(row.target_duration || 60),
     description: row.description || '',
     mentions: row.mentions || '',
-    blocks: parseJsonSafe(row.blocks_json, []),
+    ...(row.blocks_minutes != null ? {blocksMinutes: row.blocks_minutes} : {blocks: parseJsonSafe(row.blocks_json, [])}),
     status: row.status || 'scheduled',
     createdAt: row.created_at,
     createdBy: row.created_by,
@@ -930,7 +930,7 @@ export async function savePlannerSession(db, session) {
  * the row is only written when nobody saved in between. Returns true when the
  * row was written.
  */
-export async function updatePlannerSession(db, session, {baseUpdatedAt = null} = {}) {
+export async function updatePlannerSession(db, session, {baseUpdatedAt = null, scheduledOnly = false} = {}) {
   const now = new Date().toISOString();
   const result = await db
     .prepare(
@@ -939,7 +939,8 @@ export async function updatePlannerSession(db, session, {baseUpdatedAt = null} =
            description = ?, mentions = ?, blocks_json = ?, status = ?, updated_at = ?, updated_by = ?,
            time_zone = ?, scheduled_at = ?
        WHERE id = ? AND guild_id = ? AND channel_id = ?
-         AND (? IS NULL OR updated_at = ?)`,
+         AND (? IS NULL OR updated_at = ?)
+         ${scheduledOnly ? "AND status = 'scheduled'" : ''}`,
     )
     .bind(
       session.title || 'Nueva sesión',
@@ -987,11 +988,23 @@ export async function loadPlannerSession(db, sessionId, guildId, channelId) {
   return mapPlannerSessionRow(row);
 }
 
-function listPlannerHistory(db, guildId, channelId, limit, archived, {query = '', before = null} = {}) {
+function listPlannerHistory(db, guildId, channelId, limit, archived, {query = '', before = null, range = null} = {}) {
   const keys = archived ? 'updated_at, date, id' : 'date, created_at, id';
   const order = archived ? 'updated_at DESC, date DESC, id DESC' : 'date DESC, created_at DESC, id DESC';
   const conditions = ['guild_id = ?', 'channel_id = ?', archived ? "status = 'archived'" : "(status IS NULL OR status != 'archived')"];
   const values = [guildId, channelId];
+  let fields = '*';
+  if (range) {
+    // Do not send agenda contents to the grid. A long agenda can extend a reservation
+    // into the next day, including when its start is outside the visible interval.
+    const minutes = `COALESCE((SELECT SUM(json_extract(value, '$.durationMinutes'))
+      FROM json_each(blocks_json) WHERE type = 'object'), 0)`;
+    fields = `id, title, date, start_time, time_zone, scheduled_at, target_duration,
+      status, created_at, updated_at, ${minutes} AS blocks_minutes`;
+    conditions.push(`scheduled_at < ? AND (scheduled_at >= ? OR
+      unixepoch(scheduled_at) + 60 * MAX(COALESCE(target_duration, 60), ${minutes}) > unixepoch(?))`);
+    values.push(range.until, range.from, range.from);
+  }
   if (query) {
     conditions.push('NOT EXISTS (SELECT 1 FROM json_each(?) term WHERE title NOT GLOB term.value)');
     values.push(searchPatterns(query));
@@ -1000,7 +1013,7 @@ function listPlannerHistory(db, guildId, channelId, limit, archived, {query = ''
     conditions.push(`(${keys}) < (?, ?, ?)`);
     values.push(...before);
   }
-  return db.prepare(`SELECT * FROM planner_sessions WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ?`)
+  return db.prepare(`SELECT ${fields} FROM planner_sessions WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ?`)
     .bind(...values, limit).all();
 }
 

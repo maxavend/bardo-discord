@@ -27,6 +27,19 @@ test('Inicio conecta módulos, documentos recientes y borrador sin perder el his
   expect(errors).toEqual([]);
 });
 
+test('los estados vacíos de Inicio llevan a la creación y mantienen la voz compacta', async ({page}) => {
+  await seedDocs(page, [], {hash: '#home'});
+  const tasks = page.locator('[aria-labelledby="home-tasks"]');
+  await expect(tasks.getByText('Todavía no hay tareas')).toBeVisible();
+  await expect(page.locator('.home-voice [data-slot=empty]')).toHaveCount(0);
+  await tasks.getByRole('button', {name: 'Crear tarea'}).press('Enter');
+  await expect(page.getByPlaceholder('¿Qué hay que hacer?')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.getByRole('navigation', {name: 'Módulos de Bardo'}).getByRole('link', {name: 'Inicio'}).click();
+  await page.getByRole('link', {name: 'Nueva reunión'}).click();
+  await expect(page.getByPlaceholder('Nombre de la reunión')).toBeVisible();
+});
+
 test('Inicio muestra la reunión creada y abre su agenda correcta', async ({page}) => {
   await seedDocs(page, [], {hash: '#home'});
   await page.getByRole('button', {name: 'Crear', exact: true}).click();

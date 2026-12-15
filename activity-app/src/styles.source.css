@@ -63,6 +63,15 @@
   --blur-small: 2px;
   --blur-medium: 3px;
   --blur-large: 8px;
+
+  --page-slide-dur: var(--duration-fast);
+  --page-fade-dur: var(--duration-quick);
+  --page-slide-distance: var(--distance-base);
+  --page-blur: 0px;
+  --page-stagger: 0ms;
+  --page-exit-enabled: 1;
+  --page-slide-ease: var(--ease-smooth-out);
+  --page-fade-ease: var(--ease-smooth-out);
   --bardo-container-radius: var(--radius-4xl);
   /* Sombra de papel: un borde de luz y una caída corta teñida de tinta. */
   --bardo-card-shadow: 0 1px 2px oklch(0.3 0.06 300 / 5%), 0 8px 24px -14px oklch(0.3 0.08 300 / 22%);
@@ -473,6 +482,46 @@ html:has(.app-host-header ~ .kanban-page) { overflow-y: hidden; }
 .home-context { margin: 4px 0 0; font-size: 0.875rem; }
 .home .home-context { font-size: 0.75rem; line-height: 1rem; }
 .home-empty { margin-block: 4px 0; }
+.home-task-preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  padding: .875rem 1rem;
+  margin-block: .75rem .25rem;
+  color: var(--primary);
+  background: var(--card);
+  border: 1px solid color-mix(in oklab, var(--primary) 36%, var(--border));
+  border-radius: var(--radius-xl);
+}
+.home-task-preview::before {
+  content: "";
+  position: absolute;
+  inset: -.5rem .375rem .5rem -.375rem;
+  z-index: -1;
+  transform: rotate(-9deg);
+  background: color-mix(in oklab, var(--primary) 14%, transparent);
+  border-radius: inherit;
+}
+.home-task-preview svg { width: 1.25rem; height: 1.25rem; }
+.home-task-preview span {
+  width: 3rem;
+  height: .25rem;
+  margin-bottom: .5rem;
+  border-radius: var(--radius-sm);
+  background: currentColor;
+  opacity: .65;
+}
+.home-task-preview span::after {
+  content: "";
+  display: block;
+  width: 65%;
+  height: 100%;
+  transform: translateY(.5rem);
+  background: inherit;
+  border-radius: inherit;
+  opacity: .6;
+}
 .home-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .home-tile, .docs-panel, .meetings-panel {
   display: flex;
@@ -1120,7 +1169,7 @@ html:has(.app-host-header ~ .kanban-page) { overflow-y: hidden; }
   height: var(--segment-height, 0px);
   transform: translate(var(--segment-left, 0px), var(--segment-top, 0px));
   border: 1px solid var(--segment-border, transparent);
-  border-radius: var(--segment-radius, 9999px);
+  border-radius: 9999px;
   background: var(--segment-bg, var(--background));
   box-shadow: var(--segment-shadow, 0 1px 2px oklch(0 0 0 / 0.06));
   opacity: 0;
@@ -1138,11 +1187,10 @@ html:has(.app-host-header ~ .kanban-page) { overflow-y: hidden; }
   --segment-height: var(--active-tab-height, 0px);
   opacity: 1;
 }
-:is([data-segment-animate] > .segment-indicator, [data-slot="tabs-indicator"]) {
-  transition:
-    transform var(--hub-tab-transition),
-    width var(--hub-tab-transition),
-    height var(--duration-medium) var(--ease-bounce);
+[data-segment-ready] > .segment-indicator { transform-origin: top left; }
+[data-segment-animate] > .segment-indicator,
+[data-slot="tabs-indicator"] {
+  transition: transform var(--duration-fast) var(--ease-smooth-out);
 }
 :is(.docs-spaces, .docs-filter, [data-slot="tabs-list"]:where([data-variant="default"])) > :not(.segment-indicator) { position: relative; z-index: 1; }
 [data-segment-ready] > :is([aria-pressed="true"], [aria-selected="true"]),
@@ -1151,13 +1199,77 @@ html:has(.app-host-header ~ .kanban-page) { overflow-y: hidden; }
   background: transparent !important;
   box-shadow: none !important;
 }
-/* Los filtros cambian de lista en el mismo lugar. Tabs anima sus propios paneles. */
-@media (prefers-reduced-motion: no-preference) {
-  .tab-swap { animation: tab-swap-fade var(--duration-quick) var(--ease-smooth-out) both; }
+/* Transitions.dev · Page side-by-side */
+.t-page-slide {
+  position: relative;
 }
-@keyframes tab-swap-fade { from { opacity: .75; } to { opacity: 1; } }
+.t-page-slide .t-page[data-page-id="1"] {
+  --t-page-from-x: calc(var(--page-slide-distance) * -1);
+}
+.t-page-slide .t-page[data-page-id="2"] {
+  --t-page-from-x: var(--page-slide-distance);
+}
+.t-page-slide .t-page {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(calc(var(--t-page-from-x, 0px) * var(--page-exit-enabled)));
+  filter: blur(calc(var(--page-blur) * var(--page-exit-enabled)));
+  transition:
+    opacity   var(--page-fade-dur)  var(--page-fade-ease),
+    transform var(--page-slide-dur) var(--page-slide-ease),
+    filter    var(--page-slide-dur) var(--page-slide-ease);
+  will-change: opacity, transform, filter;
+}
+.t-page-slide[data-page="1"] .t-page[data-page-id="1"],
+.t-page-slide[data-page="2"] .t-page[data-page-id="2"] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+  filter: blur(0);
+  transition-delay: var(--page-stagger);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :is([data-segment-animate] > .segment-indicator, [data-slot="tabs-indicator"]) { transition: none; }
+  .t-page-slide .t-page { transition: none !important; }
+}
+
+/* Only the active page is mounted. Keep its natural height and release the
+   compositing layer at rest, including when the calendar is loaded lazily. */
+.meeting-pages, .meeting-pages > .t-page { min-width: 0; }
+.meeting-pages.t-page-slide[data-page] > .t-page[data-page-id] {
+  position: relative;
+  display: grid;
+  gap: var(--library-gap);
+  grid-template-columns: minmax(0, 1fr);
+  transform: none;
+  filter: none;
+  will-change: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .meetings-library .docs-list {
+    transition: opacity var(--duration-quick) var(--ease-smooth-out);
+  }
+  @starting-style {
+    .meeting-pages.t-page-slide[data-switched="true"] > .t-page[data-page-id] {
+      opacity: .75;
+      transform: translateX(var(--t-page-from-x));
+    }
+    .meetings-library .docs-list { opacity: .75; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segment-indicator { transition: none !important; }
+}
+
+/* Keyboard navigation should put the focused target in its final position immediately. */
+.app-root[data-keyboard-nav] :is(.route-active, .view-enter, .library-inner, .kanban-inner, .kanban-board-region, .header-slot-enter) {
+  animation-duration: 0s !important;
+}
+.app-root[data-keyboard-nav] :is(.segment-indicator, .module-hub-bar-indicator, .meeting-pages > .t-page, .meetings-library .docs-list) {
+  transition: none !important;
 }
 
 /* ── Motivos de marca: onda, renglón y punto ─────────────────────────── */
@@ -1327,7 +1439,7 @@ html:has(.app-host-header ~ .kanban-page) { overflow-y: hidden; }
   padding: 0;
   border-radius: 9999px;
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 400;
   letter-spacing: 0;
   text-decoration: none;

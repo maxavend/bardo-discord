@@ -331,6 +331,13 @@ export function toPlannerEvent(s) {
   };
 }
 
+const LOCAL_EVENTS_KEY = 'bardo-planner-events-v1';
+
+export function saveLocalPlannerEvents(events) {
+  if (isPlannerRemoteEnabled() || isProductionActivity() || shouldLoadDemoFixture()) return;
+  localStorage.setItem(scopedDocsKey(LOCAL_EVENTS_KEY), JSON.stringify(events));
+}
+
 export function loadPlannerEvents() {
   if (typeof window !== 'undefined') {
     const channelSessions = window.__bardoChannelSessions || [];
@@ -339,6 +346,12 @@ export function loadPlannerEvents() {
       return shouldLoadDemoFixture() ? events : events.filter((event) => !isDemoPlannerState(event));
     }
     if (!shouldLoadDemoFixture()) {
+      if (!isPlannerRemoteEnabled() && !isProductionActivity()) {
+        try {
+          const saved = JSON.parse(localStorage.getItem(scopedDocsKey(LOCAL_EVENTS_KEY)));
+          if (Array.isArray(saved)) return saved.filter(event => event?.eventId && !isDemoPlannerState(event));
+        } catch { /* No local history available. */ }
+      }
       return [];
     }
   }
@@ -373,7 +386,7 @@ export function nextHalfHourSlot(now = new Date(), timeZone = currentTimeZone())
  * A new, untouched meeting: next half hour today, 60 min booked, one bloque.
  * Pure (no storage); callers decide whether to persist it.
  */
-export function createCleanPlannerSession({now = new Date(), host = '', timeZone = currentTimeZone()} = {}) {
+export function createCleanPlannerSession({now = new Date(), host = currentUserName(), timeZone = currentTimeZone()} = {}) {
   const instant = nextHalfHourInstant(now, timeZone);
   const slot = civilMeetingTime(instant, timeZone);
   const time = new Date(now instanceof Date ? now.getTime() : now).getTime();

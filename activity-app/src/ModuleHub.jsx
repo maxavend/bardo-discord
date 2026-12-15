@@ -47,7 +47,7 @@ function HubLink({module, active, onNavigate, className, iconClassName, ariaLabe
   const {iconRef, play, handlers} = useIconAnimation();
   const wasActive = useRef(active);
   useEffect(() => {
-    if (active && !wasActive.current) play();
+    if (active && !wasActive.current && !document.querySelector('.app-root[data-keyboard-nav]')) play();
     wasActive.current = active;
   }, [active, play]);
   const {Icon, href} = module;
@@ -62,6 +62,7 @@ function HubLink({module, active, onNavigate, className, iconClassName, ariaLabe
       onClick={event => navigate(event, href, onNavigate)}
       className={className}
       {...handlers}
+      onFocus={event => { if (!event.currentTarget.closest('[data-keyboard-nav]')) handlers.onFocus(); }}
     >
       <Icon ref={iconRef} className={iconClassName} aria-hidden="true" />
       {children}
@@ -310,7 +311,7 @@ function DesktopTabs({active, onNavigate}) {
       nav.style.setProperty('--hub-dot-x', `${center - DOT / 2}px`);
       nav.dataset.ready = '';
       lastCenter.current = center;
-      if (animate && from !== null && Math.abs(from - center) > 1 && dot?.animate && !prefersReducedMotion()) {
+      if (animate && !nav.closest('[data-keyboard-nav]') && from !== null && Math.abs(from - center) > 1 && dot?.animate && !prefersReducedMotion()) {
         // Un segundo cambio parte del punto que se está viendo, incluso si
         // todavía está estirado hacia la pestaña anterior.
         const start = currentBox ? currentBox.left - nav.getBoundingClientRect().left : from - DOT / 2;

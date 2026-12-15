@@ -36,6 +36,7 @@ import {
   savePlannerState,
   loadLiveSessionState,
   loadPlannerEvents,
+  saveLocalPlannerEvents,
   saveLiveSessionState,
   resetToDemoFixture,
   resetToCleanSession,
@@ -152,12 +153,18 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   const [sessionState, setSessionState] = useState(() => loadLiveSessionState(plannerState));
   const [plannerEvents, setPlannerEvents] = useState(loadPlannerEvents);
   const [archivedPlannerEvents, setArchivedPlannerEvents] = useState([]);
+  const [calendar, setCalendar] = useState({open: false, view: 'month'});
   const meetingHistory = usePlannerHistory(plannerEvents, archivedPlannerEvents, setPlannerEvents, setArchivedPlannerEvents);
   const {refreshSearch, denyAccess, confirmAccess} = meetingHistory;
   const {verified} = meetingHistory;
   // Keep Home and a remounted module on the latest channel list, including
   // meetings created/archived since the initial Discord bootstrap.
   useEffect(() => {
+    try {
+      saveLocalPlannerEvents(plannerEvents);
+    } catch {
+      toast('No hay espacio para guardar la lista de reuniones en este dispositivo.');
+    }
     window.__bardoChannelSessions = plannerEvents.map(event => ({...event,
       id: event.id || event.eventId,
       status: event.eventStatus === 'in_progress' ? 'live' : event.eventStatus,
@@ -323,6 +330,26 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
       return [entry, ...previous];
     });
   }, []);
+
+  const openMeetingId = plannerState?.id || plannerState?.eventId || plannerState?.sessionId;
+  const openMeetingIsSaved = Boolean(openMeetingId) && plannerEvents.some(event => eventIdOf(event) === openMeetingId);
+  // Local edits have no server acknowledgement to update the history row.
+  useEffect(() => {
+    if (activeTab === 'home' && !isPlannerRemoteEnabled() && !shouldLoadDemoFixture() && plannerState.id &&
+        openMeetingIsSaved && !plannerState.archived) {
+      upsertPlannerEvent(plannerState);
+    }
+  }, [activeTab, openMeetingIsSaved, plannerState, upsertPlannerEvent]);
+
+  function acceptCalendarSave(saved) {
+    const engine = syncEngineRef.current;
+    if (window.__bardoPlannerAccessError || window.__bardoChannelAccessFailure) return;
+    if (engine?.hasPendingPlanner(saved.id)) return;
+    engine?.setBaseVersion(saved.id, saved.updatedAt);
+    if (plannerStateRef.current?.id === saved.id) replacePlannerLocally(normalizeServerSession(saved));
+    upsertPlannerEvent(saved);
+    refreshSearch();
+  }
 
   savedHandlerRef.current = (saved) => {
     if (!saved?.id) return;
@@ -1551,8 +1578,6 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   // but still in edit mode (no live controls).
   // Only announce a meeting that exists in the list: the blank placeholder
   // agenda (no meetings yet) must not say "empieza en 16 min".
-  const openMeetingId = plannerState?.id || plannerState?.eventId || plannerState?.sessionId;
-  const openMeetingIsSaved = Boolean(openMeetingId) && plannerEvents.some((ev) => eventIdOf(ev) === openMeetingId);
   const showUpcomingBanner = !isLive &&
     openMeetingIsSaved &&
     !isEditing &&
@@ -1626,6 +1651,10 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
           sessionState={sessionState}
           events={plannerEvents}
           history={meetingHistory}
+          calendar={calendar}
+          setCalendar={setCalendar}
+          onCalendarSave={acceptCalendarSave}
+          hasPendingEdit={id => syncEngineRef.current?.hasPendingPlanner(id)}
           selectedEventId={selectedEventId}
           onSelectEvent={openListedEvent}
           onDeleteSession={handleDeleteSessionPrompt}

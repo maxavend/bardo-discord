@@ -52,10 +52,13 @@ function LibraryShape({meetings}) {
   return <>
     <header className={meetings ? 'meetings-page-header' : 'docs-page-header'}>
       <PageTitle />
-      <div className="docs-page-actions">
-        {!meetings && <Line className="sk-page-action" />}
+      {meetings ? <div className="sk-meeting-actions">
+        <Line className="sk-meeting-views" />
+        <Line className="sk-page-action" />
+      </div> : <div className="docs-page-actions">
+        <Line className="sk-page-action" />
         <Line className="sk-page-action sk-library-action" />
-      </div>
+      </div>}
     </header>
     {!meetings && <div className="docs-library-tools">
       <Line className="sk-library-tabs" />
