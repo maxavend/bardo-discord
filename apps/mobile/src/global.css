@@ -1,0 +1,254 @@
+/*
+ * Bardo para iPhone: tokens de la web (activity-app/src/styles.css) para Uniwind.
+ * Identidad «tinta, papel y punto». Los oklch() y color-mix() de la web están
+ * precalculados a hex/rgba (sRGB, recorte de gama igual que el fallback de
+ * Tailwind: #8200DB, #E7000B…). Los mismos valores viven en src/theme/tokens.ts
+ * para Reanimated, SVG y componentes nativos: si cambias uno, cambia el otro
+ * (tests/theme/tokens.test.ts los compara).
+ *
+ * Familias por peso (iOS no sintetiza pesos con una sola familia):
+ *   font-sans / font-sans-medium / font-sans-semibold / font-sans-bold  → Inter
+ *   font-heading / font-heading-medium / font-heading-semibold / font-heading-bold → Lexend
+ * Usa la familia del peso en vez de font-medium/font-semibold sueltos.
+ *
+ * Colores derivados de la web (bg-input/50, bg-primary/80, color-mix…) están
+ * como tokens con sufijo: bg-input-50, bg-primary-80, bg-secondary-hover…
+ */
+@import 'tailwindcss';
+@import 'uniwind';
+
+/* Uniwind escanea desde la carpeta de este archivo (src/). Las rutas viven en app/. */
+@source '../app';
+
+@theme {
+  --font-sans: 'Inter-Regular';
+  --font-sans-medium: 'Inter-Medium';
+  --font-sans-semibold: 'Inter-SemiBold';
+  --font-sans-bold: 'Inter-Bold';
+  --font-mono: 'Inter-Regular';
+  --font-heading: 'Lexend-Regular';
+  --font-heading-medium: 'Lexend-Medium';
+  --font-heading-semibold: 'Lexend-SemiBold';
+  --font-heading-bold: 'Lexend-Bold';
+
+  /* --radius 0.625rem = 10px; escala 0.6x–2.6x de la web */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+  --radius-3xl: 22px;
+  --radius-4xl: 26px;
+
+  /* Tamaños usados por la web además de la escala de Tailwind */
+  --text-2xs: 10px;
+  --text-2xs--line-height: 14px;
+  --text-11: 11px;
+  --text-11--line-height: 14px;
+  --text-13: 13px;
+  --text-13--line-height: 18px;
+  --text-15: 15px;
+  --text-15--line-height: 22px;
+  --text-17: 17px;
+  --text-17--line-height: 24px;
+  --text-19: 19px;
+  --text-19--line-height: 26px;
+  --text-20: 20px;
+  --text-20--line-height: 28px;
+  --text-24: 24px;
+  --text-24--line-height: 30px;
+
+  /* Sombras de la web (styles.css). En oscuro la tarjeta no lleva sombra. */
+  --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+  --shadow-header: 0 1px 3px rgba(0, 0, 0, 0.04);
+  --shadow-hub: 0 10px 30px -8px rgba(0, 0, 0, 0.45);
+  --shadow-lens: 0 8px 22px -6px rgba(0, 0, 0, 0.5);
+  --shadow-dock: 0 8px 32px -4px rgba(0, 0, 0, 0.12), 0 2px 8px -2px rgba(0, 0, 0, 0.06);
+  --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.06);
+
+  /* Capas (z-index) de la web: header 40; diálogos, popovers, tooltips, hub y
+     toasts 50; dock de sesión 35; toolbar del editor con teclado 90. Usa
+     z-40/z-50 de Tailwind; los nombres quedan como referencia. */
+  --z-index-header: 40;
+  --z-index-dock: 35;
+  --z-index-overlay: 50;
+  --z-index-keyboard-toolbar: 90;
+}
+
+@layer theme {
+  :root {
+    @variant dark {
+      --color-background: #16151C;
+      --color-foreground: #F4F2F7;
+      --color-card: #1F1E26;
+      --color-card-foreground: #F4F2F7;
+      --color-popover: #24232C;
+      --color-popover-foreground: #F4F2F7;
+      --color-primary: #C084FC;
+      --color-primary-foreground: #191125;
+      --color-secondary: #2C2934;
+      --color-secondary-foreground: #F0EDF4;
+      --color-muted: #26252E;
+      --color-muted-foreground: #ACA8B6;
+      --color-accent: #2C2934;
+      --color-accent-foreground: #F0EDF4;
+      --color-destructive: #FF6467;
+      --color-border: rgba(255, 252, 255, 0.09);
+      --color-input: rgba(255, 252, 255, 0.14);
+      --color-ring: #C084FC;
+      --color-punto: #C084FC;
+      --color-chart-1: #DAB2FF;
+      --color-chart-2: #AD46FF;
+      --color-chart-3: #9810FA;
+      --color-chart-4: #8200DB;
+      --color-chart-5: #6E11B0;
+      --color-sidebar: #1F1E26;
+      --color-sidebar-foreground: #F4F2F7;
+      --color-sidebar-primary: #C084FC;
+      --color-sidebar-primary-foreground: #191125;
+      --color-sidebar-accent: #2C2934;
+      --color-sidebar-accent-foreground: #F0EDF4;
+      --color-sidebar-border: rgba(255, 252, 255, 0.09);
+      --color-sidebar-ring: #C084FC;
+      --color-success: #008236;
+      --color-success-foreground: #FAFAFA;
+      --color-warning: #FE9A00;
+      --color-warning-foreground: #FAFAFA;
+      --color-input-30: rgba(255, 252, 255, 0.042);
+      --color-input-40: rgba(255, 252, 255, 0.056);
+      --color-input-50: rgba(255, 252, 255, 0.07);
+      --color-input-90: rgba(255, 252, 255, 0.126);
+      --color-primary-4: rgba(192, 132, 252, 0.04);
+      --color-primary-10: rgba(192, 132, 252, 0.1);
+      --color-primary-14: rgba(192, 132, 252, 0.14);
+      --color-primary-18: rgba(192, 132, 252, 0.18);
+      --color-primary-22: rgba(192, 132, 252, 0.22);
+      --color-primary-28: rgba(192, 132, 252, 0.28);
+      --color-primary-70: rgba(192, 132, 252, 0.7);
+      --color-primary-80: rgba(192, 132, 252, 0.8);
+      --color-destructive-10: rgba(255, 100, 103, 0.1);
+      --color-destructive-12: rgba(255, 100, 103, 0.12);
+      --color-destructive-20: rgba(255, 100, 103, 0.2);
+      --color-destructive-30: rgba(255, 100, 103, 0.3);
+      --color-destructive-40: rgba(255, 100, 103, 0.4);
+      --color-destructive-50: rgba(255, 100, 103, 0.5);
+      --color-muted-50: rgba(38, 37, 46, 0.5);
+      --color-muted-60: rgba(38, 37, 46, 0.6);
+      --color-muted-70: rgba(38, 37, 46, 0.7);
+      --color-muted-80: rgba(38, 37, 46, 0.8);
+      --color-muted-90: rgba(38, 37, 46, 0.9);
+      --color-foreground-5: rgba(244, 242, 247, 0.05);
+      --color-foreground-8: rgba(244, 242, 247, 0.08);
+      --color-foreground-9: rgba(244, 242, 247, 0.09);
+      --color-foreground-10: rgba(244, 242, 247, 0.1);
+      --color-foreground-15: rgba(244, 242, 247, 0.15);
+      --color-foreground-16: rgba(244, 242, 247, 0.16);
+      --color-foreground-60: rgba(244, 242, 247, 0.6);
+      --color-border-50: rgba(255, 252, 255, 0.045);
+      --color-border-60: rgba(255, 252, 255, 0.054);
+      --color-border-75: rgba(255, 252, 255, 0.068);
+      --color-ring-30: rgba(192, 132, 252, 0.3);
+      --color-ring-50: rgba(192, 132, 252, 0.5);
+      --color-muted-foreground-32: rgba(172, 168, 182, 0.32);
+      --color-muted-foreground-55: rgba(172, 168, 182, 0.55);
+      --color-muted-foreground-70: rgba(172, 168, 182, 0.7);
+      --color-background-70: rgba(22, 21, 28, 0.7);
+      --color-background-86: rgba(22, 21, 28, 0.86);
+      --color-secondary-hover: #34323D;
+      --color-card-primary-3: #23212C;
+      --color-card-primary-4: #25222E;
+      --color-sk-ink: #323038;
+      --color-sk-fill: #26252C;
+      --color-sk-edge: rgba(255, 252, 255, 0.068);
+      --color-popover-70: rgba(36, 35, 44, 0.7);
+      --color-hub-active: #D3AAFF;
+    }
+    @variant light {
+      --color-background: #FBF9FD;
+      --color-foreground: #181320;
+      --color-card: #FFFFFF;
+      --color-card-foreground: #181320;
+      --color-popover: #FFFFFF;
+      --color-popover-foreground: #181320;
+      --color-primary: #8200DB;
+      --color-primary-foreground: #FCF8FF;
+      --color-secondary: #F0ECF6;
+      --color-secondary-foreground: #332647;
+      --color-muted: #F1EFF5;
+      --color-muted-foreground: #656070;
+      --color-accent: #F1EBFA;
+      --color-accent-foreground: #332647;
+      --color-destructive: #E7000B;
+      --color-border: #E1DEE6;
+      --color-input: #DDD9E2;
+      --color-ring: #9A58E0;
+      --color-punto: #8200DB;
+      --color-chart-1: #DAB2FF;
+      --color-chart-2: #AD46FF;
+      --color-chart-3: #9810FA;
+      --color-chart-4: #8200DB;
+      --color-chart-5: #6E11B0;
+      --color-sidebar: #F8F6FB;
+      --color-sidebar-foreground: #181320;
+      --color-sidebar-primary: #9810FA;
+      --color-sidebar-primary-foreground: #FAF5FF;
+      --color-sidebar-accent: #F0ECF6;
+      --color-sidebar-accent-foreground: #332647;
+      --color-sidebar-border: #E1DEE6;
+      --color-sidebar-ring: #9A58E0;
+      --color-success: #008236;
+      --color-success-foreground: #FAFAFA;
+      --color-warning: #FE9A00;
+      --color-warning-foreground: #441C06;
+      --color-input-30: rgba(221, 217, 226, 0.3);
+      --color-input-40: rgba(221, 217, 226, 0.4);
+      --color-input-50: rgba(221, 217, 226, 0.5);
+      --color-input-90: rgba(221, 217, 226, 0.9);
+      --color-primary-4: rgba(130, 0, 219, 0.04);
+      --color-primary-10: rgba(130, 0, 219, 0.1);
+      --color-primary-14: rgba(130, 0, 219, 0.14);
+      --color-primary-18: rgba(130, 0, 219, 0.18);
+      --color-primary-22: rgba(130, 0, 219, 0.22);
+      --color-primary-28: rgba(130, 0, 219, 0.28);
+      --color-primary-70: rgba(130, 0, 219, 0.7);
+      --color-primary-80: rgba(130, 0, 219, 0.8);
+      --color-destructive-10: rgba(231, 0, 11, 0.1);
+      --color-destructive-12: rgba(231, 0, 11, 0.12);
+      --color-destructive-20: rgba(231, 0, 11, 0.2);
+      --color-destructive-30: rgba(231, 0, 11, 0.3);
+      --color-destructive-40: rgba(231, 0, 11, 0.4);
+      --color-destructive-50: rgba(231, 0, 11, 0.5);
+      --color-muted-50: rgba(241, 239, 245, 0.5);
+      --color-muted-60: rgba(241, 239, 245, 0.6);
+      --color-muted-70: rgba(241, 239, 245, 0.7);
+      --color-muted-80: rgba(241, 239, 245, 0.8);
+      --color-muted-90: rgba(241, 239, 245, 0.9);
+      --color-foreground-5: rgba(24, 19, 32, 0.05);
+      --color-foreground-8: rgba(24, 19, 32, 0.08);
+      --color-foreground-9: rgba(24, 19, 32, 0.09);
+      --color-foreground-10: rgba(24, 19, 32, 0.1);
+      --color-foreground-15: rgba(24, 19, 32, 0.15);
+      --color-foreground-16: rgba(24, 19, 32, 0.16);
+      --color-foreground-60: rgba(24, 19, 32, 0.6);
+      --color-border-50: rgba(225, 222, 230, 0.5);
+      --color-border-60: rgba(225, 222, 230, 0.6);
+      --color-border-75: rgba(225, 222, 230, 0.75);
+      --color-ring-30: rgba(154, 88, 224, 0.3);
+      --color-ring-50: rgba(154, 88, 224, 0.5);
+      --color-muted-foreground-32: rgba(101, 96, 112, 0.32);
+      --color-muted-foreground-55: rgba(101, 96, 112, 0.55);
+      --color-muted-foreground-70: rgba(101, 96, 112, 0.7);
+      --color-background-70: rgba(251, 249, 253, 0.7);
+      --color-background-86: rgba(251, 249, 253, 0.86);
+      --color-secondary-hover: #E4E0EA;
+      --color-card-primary-3: #FBF9FF;
+      --color-card-primary-4: #F9F7FF;
+      --color-sk-ink: #D4D2D8;
+      --color-sk-fill: #E3E2E6;
+      --color-sk-edge: rgba(225, 222, 230, 0.75);
+      --color-popover-70: rgba(255, 255, 255, 0.7);
+      --color-hub-active: #8200DB;
+    }
+  }
+}
+

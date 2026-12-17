@@ -1,0 +1,20 @@
+// API pública del shell. Los módulos importan desde '@/shell'.
+export * from './session-provider';
+export * from './boot-screen';
+export * from './error-shell';
+export * from './header';
+export * from './channel-actions';
+export * from './dev-control';
+export * from './use-channel-access-watch';
+export * from './links';
+export * from './share-link';
+export * from './home-status';
+export * from './home-resume';
+export * from './preferences';
+export * from './theme-sync';
+export * from './time-zones';
+export { useLaunchNotice, clearLaunchNotice, restoreLaunchDocument, resolveLaunch } from './launch';
+export { launchRequestFromParams, launchNoticeCopy, connectionDetails, type LaunchNotice, type LaunchRequest } from './model';
+export { AiConnectionsSheet } from './ai-connections';
+export { LaunchNoticeDialog } from './launch-notice';
+export * from './people';

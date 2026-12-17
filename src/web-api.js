@@ -1,6 +1,7 @@
 // API exclusiva de la web (cookie + mismo origen): sesión, selector de canales,
 // tokens por canal y conexiones de IA. Las APIs de contenido no cambian: reciben
 // el mismo Bearer por canal que usa la Activity.
+import {handlePrivateSpaces, isPrivateSpacesPath} from './private-spaces-api.js';
 import {enforceUserRateLimit} from './request-security.js';
 import {discordUnavailableResponse, isDiscordUnavailableError} from './discord-permissions.js';
 import {handleChannelContent, handleChannelDirectory, handleChannelSession, principalUser} from './channel-access.js';
@@ -71,6 +72,10 @@ async function routeWebApi(request, url, env) {
   }
 
   if (!session) return signInRequired();
+  if (isPrivateSpacesPath(path)) {
+    if (request.method !== 'GET' && !isSameOriginMutation(request, env)) return crossOrigin();
+    return handlePrivateSpaces(request, env, session, path);
+  }
   if (path === 'channels') {
     if (request.method !== 'GET') return methodNotAllowed();
     return handleChannelDirectory(url, env, session);

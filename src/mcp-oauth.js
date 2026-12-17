@@ -152,7 +152,7 @@ function isLoopbackHost(hostname) {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
 }
 
-/** https, http solo en loopback, o el esquema propio de una app de escritorio. */
+/** https, http solo en loopback, o el esquema propio de una app de Bardo (escritorio o iPhone). */
 export function isAllowedRedirectUri(value) {
   if (typeof value !== 'string' || !value || value.length > MAX_REDIRECT_URI_LENGTH) return false;
   let url;
@@ -352,16 +352,34 @@ function consentPage(client, session, consentId, scopes, redirectUri) {
     </form>`);
 }
 
+// Cada app de Bardo se presenta con su dispositivo: la de escritorio con un
+// equipo y la de iPhone con un teléfono.
+const MOBILE_CLIENT_IDS = new Set(['bardo_mobile']);
+const DEVICE_ICONS = {
+  desktop: `<g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="10" y="12" width="28" height="20" rx="3.5"/>
+        <path d="M10 18h28M18 18v14M24 32v5m-6 0h12"/>
+      </g>`,
+  mobile: `<g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="16" y="9" width="16" height="30" rx="4"/>
+        <path d="M22 34h4"/>
+      </g>`,
+};
+
+function firstPartyDevice(client) {
+  return MOBILE_CLIENT_IDS.has(client.clientId)
+    ? {icon: DEVICE_ICONS.mobile, place: 'este teléfono'}
+    : {icon: DEVICE_ICONS.desktop, place: 'este equipo'};
+}
+
 // Las apps de Bardo no piden permisos sueltos: son Bardo. Aun así la persona
-// confirma con un clic, porque otra app del equipo podría iniciar este flujo.
+// confirma con un clic, porque otra app del dispositivo podría iniciar este flujo.
 function firstPartyConsentPage(client, session, consentId) {
+  const device = firstPartyDevice(client);
   return htmlPage('Iniciar sesión', `
     <svg class="device" aria-hidden="true" focusable="false" viewBox="0 0 48 48" fill="none">
       <rect width="48" height="48" rx="13" fill="currentColor" opacity=".12"/>
-      <g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="10" y="12" width="28" height="20" rx="3.5"/>
-        <path d="M10 18h28M18 18v14M24 32v5m-6 0h12"/>
-      </g>
+      ${device.icon}
     </svg>
     <h1>Continuar en ${escapeHtml(client.clientName)}</h1>
     <p class="intro">Usa tu cuenta de Discord para abrir en la app los canales a los que tienes acceso.</p>
@@ -371,7 +389,7 @@ function firstPartyConsentPage(client, session, consentId) {
         <div class="identity"><small>Cuenta de Discord</small><strong><bdi>${escapeHtml(session.username || 'Usuario de Discord')}</bdi></strong></div>
         <button class="switch" type="submit" name="decision" value="switch">Usar otra cuenta</button>
       </div>
-      <p class="muted notice">Si no abriste la app en este equipo, elige Cancelar.</p>
+      <p class="muted notice">Si no abriste la app en ${device.place}, elige Cancelar.</p>
       <div class="actions">
         <button type="submit" name="decision" value="deny">Cancelar</button>
         <button type="submit" name="decision" value="allow">Continuar</button>

@@ -1,0 +1,115 @@
+{
+  "expo": {
+    "name": "Bardo",
+    "slug": "bardo-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "bardo",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#16151C",
+    "ios": {
+      "bundleIdentifier": "app.bardo.mobile",
+      "supportsTablet": true,
+      "icon": "./assets/images/icon.png",
+      "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true,
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSSupportsLiveActivities": true,
+        "CFBundleDevelopmentRegion": "es",
+        "CFBundleAllowMixedLocalizations": true,
+        "UIViewControllerBasedStatusBarAppearance": true
+      }
+    },
+    "android": {
+      "package": "app.bardo.mobile",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "./plugins/with-recording-activity",
+      "./plugins/with-launch-motion",
+      "expo-dev-client",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "26.0"
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FBF9FD",
+          "dark": { "backgroundColor": "#16151C" },
+          "android": {
+            "image": "./assets/images/launch-light.png",
+            "imageWidth": 104,
+            "dark": { "image": "./assets/images/launch-dark.png" }
+          }
+        }
+      ],
+      "expo-system-ui",
+      "expo-status-bar",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf",
+            "./node_modules/@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf",
+            "./node_modules/@expo-google-fonts/lexend/400Regular/Lexend_400Regular.ttf",
+            "./node_modules/@expo-google-fonts/lexend/500Medium/Lexend_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/lexend/600SemiBold/Lexend_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/lexend/700Bold/Lexend_700Bold.ttf"
+          ]
+        }
+      ],
+      [
+        "react-native-audio-api",
+        {
+          "iosBackgroundMode": true,
+          "iosMicrophonePermission": "Bardo usa el micrófono para grabar notas de voz y reuniones."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Bardo usa el micrófono para grabar notas de voz y reuniones.",
+          "enableBackgroundPlayback": true,
+          "enableBackgroundRecording": true
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#8200DB"
+        }
+      ],
+      "expo-secure-store",
+      "expo-document-picker",
+      "expo-sqlite",
+      "expo-image",
+      "expo-sharing",
+      "expo-web-browser",
+      "expo-localization",
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "bardo": {
+        "clientId": "bardo_mobile",
+        "redirectUri": "bardo://oauth/callback"
+      }
+    }
+  }
+}

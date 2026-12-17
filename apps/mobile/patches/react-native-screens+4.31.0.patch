@@ -1,0 +1,26 @@
+diff --git a/node_modules/react-native-screens/ios/RNSScreenStackHeaderConfig.mm b/node_modules/react-native-screens/ios/RNSScreenStackHeaderConfig.mm
+index fdbd403..8c24ba4 100644
+--- a/node_modules/react-native-screens/ios/RNSScreenStackHeaderConfig.mm
++++ b/node_modules/react-native-screens/ios/RNSScreenStackHeaderConfig.mm
+@@ -669,12 +669,16 @@ RNS_IGNORE_SUPER_CALL_END
+   navctr.navigationBar.overrideUserInterfaceStyle = config.userInterfaceStyle;
+ 
+ #if RNS_IPHONE_OS_VERSION_AVAILABLE(27_0) && !TARGET_OS_VISION && !TARGET_OS_TV
++  // Bardo: early iOS 27.0 builds (e.g. simulator runtime 24A5355p) lack UIBarMinimization and
++  // -[UINavigationItem setNavigationBarMinimization:], so check the selector before using it.
+   if (@available(iOS 27.0, *)) {
+-    UIBarMinimization *minimization = [UIBarMinimization new];
+-    minimization.minimizationBehavior = [config resolvedMinimizationBehavior];
+-    minimization.restorationBehavior = config.restorationBehavior;
+-    minimization.safeAreaAdjustment = config.safeAreaAdjustment;
+-    navitem.navigationBarMinimization = minimization;
++    if ([navitem respondsToSelector:@selector(setNavigationBarMinimization:)]) {
++      UIBarMinimization *minimization = [UIBarMinimization new];
++      minimization.minimizationBehavior = [config resolvedMinimizationBehavior];
++      minimization.restorationBehavior = config.restorationBehavior;
++      minimization.safeAreaAdjustment = config.safeAreaAdjustment;
++      navitem.navigationBarMinimization = minimization;
++    }
+   }
+ #endif // Check for iOS >= 27 && !TARGET_OS_VISION && !TARGET_OS_TV
+ 

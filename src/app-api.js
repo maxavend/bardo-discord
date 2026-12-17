@@ -1,17 +1,21 @@
-// API de las apps de Bardo (escritorio). Equivale a /api/web/* pero sin cookie:
+// API de las apps de Bardo (escritorio y iPhone). Equivale a /api/web/* pero sin cookie:
 // la app presenta un token de acceso OAuth de primera parte con el permiso
 // bardo:app. Las APIs de contenido no cambian: reciben el token de cada canal.
 import {authenticateMcpRequest, SCOPE_APP} from './mcp-oauth.js';
+import {handlePrivateSpaces, isPrivateSpacesPath} from './private-spaces-api.js';
 import {enforceUserRateLimit} from './request-security.js';
 import {discordUnavailableResponse, isDiscordUnavailableError} from './discord-permissions.js';
 import {handleChannelContent, handleChannelDirectory, handleChannelSession, principalUser} from './channel-access.js';
 import {isWebRequest, webError, webJson} from './web-auth.js';
+import {listMcpGrantsForUser, revokeMcpGrantForUser} from './web-db.js';
 
 const PREFIX = '/api/app/';
+const CONNECTIONS_PATH = /^connections\/([\w-]{1,64})$/;
 // La app pide uno nuevo al abrir el canal y cuando caduca; vive solo en memoria.
 const CHANNEL_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 // Versión mínima de la app que entiende esta API. Se sube si cambia el contrato.
 const DEFAULT_MIN_DESKTOP_VERSION = '0.1.0';
+const DEFAULT_MIN_MOBILE_VERSION = '0.1.0';
 
 const methodNotAllowed = () => webError(405, 'method_not_allowed', 'Esta acción no está disponible.');
 
@@ -20,6 +24,8 @@ function versionInfo(env) {
     api: 1,
     minDesktopVersion: String(env.DESKTOP_MIN_VERSION || DEFAULT_MIN_DESKTOP_VERSION),
     latestDesktopVersion: env.DESKTOP_LATEST_VERSION ? String(env.DESKTOP_LATEST_VERSION) : null,
+    minMobileVersion: String(env.MOBILE_MIN_VERSION || DEFAULT_MIN_MOBILE_VERSION),
+    latestMobileVersion: env.MOBILE_LATEST_VERSION ? String(env.MOBILE_LATEST_VERSION) : null,
   };
 }
 
@@ -43,6 +49,31 @@ async function appPrincipal(request, env) {
   };
 }
 
+// Conexiones de IA (las mismas que /api/web/connections). Bearer y no cookie:
+// no hay CSRF que comprobar en el DELETE.
+async function handleConnections(request, env, principal, grantId) {
+  const now = new Date().toISOString();
+  if (!grantId) {
+    if (request.method !== 'GET') return methodNotAllowed();
+    const grants = await listMcpGrantsForUser(env.DB, principal.userId, now);
+    return webJson({
+      connections: grants.map(grant => ({
+        id: grant.id,
+        clientName: grant.clientName,
+        firstParty: grant.firstParty,
+        scopes: grant.scope.split(' ').filter(Boolean),
+        createdAt: grant.createdAt,
+        lastUsedAt: grant.lastUsedAt,
+      })),
+    });
+  }
+  if (request.method !== 'DELETE') return methodNotAllowed();
+  if (!(await revokeMcpGrantForUser(env.DB, grantId, principal.userId, now))) {
+    return webError(404, 'not_found', 'Esta conexión ya no existe.');
+  }
+  return webJson({ok: true});
+}
+
 async function routeAppApi(request, url, env) {
   const path = url.pathname.slice(PREFIX.length);
 
@@ -56,6 +87,7 @@ async function routeAppApi(request, url, env) {
   if (error) return error;
   const limited = await enforceUserRateLimit(env, principal.userId);
   if (limited) return limited;
+  if (isPrivateSpacesPath(path)) return handlePrivateSpaces(request, env, principal, path);
 
   if (path === 'me') {
     if (request.method !== 'GET') return methodNotAllowed();
@@ -77,6 +109,9 @@ async function routeAppApi(request, url, env) {
       link: {appGrantId: principal.grantId},
     });
   }
+  if (path === 'connections') return handleConnections(request, env, principal, null);
+  const connection = path.match(CONNECTIONS_PATH);
+  if (connection) return handleConnections(request, env, principal, connection[1]);
   return webError(404, 'not_found', 'Esta dirección no existe.');
 }
 

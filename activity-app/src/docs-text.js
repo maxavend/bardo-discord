@@ -104,15 +104,43 @@ export function htmlToPlainText(html = '') {
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Texto de búsqueda de un documento (título, descripción y cuerpo), en caché por objeto. */
-const searchTextCache = new WeakMap();
-function documentSearchText(doc) {
-  let cached = searchTextCache.get(doc);
-  if (cached === undefined) {
-    cached = normalizeSearchText(`${doc?.title || ''} ${doc?.description || ''} ${htmlToPlainText(doc?.body || '')}`);
-    searchTextCache.set(doc, cached);
+// El HTML es la revisión del cuerpo. El mismo texto puede reaparecer en otro
+// objeto tras sincronizar o copiar un documento. Acota el tamaño de esa caché.
+const BODY_INDEX_LIMIT = 2_000_000;
+const bodyIndex = new Map();
+let bodyIndexSize = 0;
+const documentIndex = new WeakMap();
+const SEARCH_BREAK = /<\/?(?:p|h[1-6]|br)\s*\/?>/gi;
+const SEARCH_MARK = /<\/?(?:strong|b|em|i|u|s|del|code|span)\s*\/?>/gi;
+
+function searchBodyText(html) {
+  // El HTML simple del editor solo requiere separar bloques y unir estilos en
+  // línea. Las entidades, atributos y estructuras complejas usan el parser.
+  // Dos sustituciones nativas evitan una llamada JS por etiqueta al indexar.
+  const text = html.replace(SEARCH_BREAK, ' ').replace(SEARCH_MARK, '');
+  return normalizeSearchText(/[<&\0]/.test(text) ? htmlToPlainText(html) : text);
+}
+
+function indexedBody(html) {
+  const cached = bodyIndex.get(html);
+  if (cached !== undefined) {
+    bodyIndex.delete(html);
+    bodyIndex.set(html, cached);
+    return cached;
   }
-  return cached;
+
+  const text = searchBodyText(html);
+  const size = html.length + text.length;
+  if (size <= BODY_INDEX_LIMIT) {
+    while (bodyIndexSize + size > BODY_INDEX_LIMIT) {
+      const oldest = bodyIndex.keys().next().value;
+      bodyIndexSize -= oldest.length + bodyIndex.get(oldest).length;
+      bodyIndex.delete(oldest);
+    }
+    bodyIndex.set(html, text);
+    bodyIndexSize += size;
+  }
+  return text;
 }
 
 /**
@@ -123,10 +151,16 @@ function documentSearchText(doc) {
 export function filterDocumentsByQuery(docs, query) {
   const q = normalizeSearchText(query);
   if (!q) return docs;
-  const terms = q.split(' ').filter(Boolean);
+  const terms = q.split(' ');
   return docs.filter(doc => {
-    const haystack = documentSearchText(doc);
-    return terms.every(term => haystack.includes(term));
+    let entry = documentIndex.get(doc);
+    if (!entry || entry.title !== doc.title || entry.description !== doc.description || entry.html !== doc.body) {
+      entry = {title: doc.title, description: doc.description, html: doc.body,
+        metadata: normalizeSearchText(`${doc.title || ''} ${doc.description || ''}`)};
+      documentIndex.set(doc, entry);
+    }
+    return terms.every(term => entry.metadata.includes(term)
+      || (doc.body && (entry.body ??= indexedBody(doc.body)).includes(term)));
   });
 }
 
