@@ -260,7 +260,7 @@ struct MeetingsStoreTests {
         let (store, api) = makeStore()
         let created = store.createMeeting(host: "Camila Rojas", timeZone: TimeZone(identifier: "America/Santiago")!)
         #expect(store.meetings.value?.first?.id == created.id)
-        #expect(store.toast?.message == "Reunión creada")
+        #expect(store.toasts.latest?.message == "Reunión creada")
         await store.sync?.whenIdle()
         #expect(api.server[created.id]?.title == "Nueva reunión")
         #expect(api.server[created.id]?.hostName == "Camila Rojas")
@@ -275,7 +275,7 @@ struct MeetingsStoreTests {
         await store.archive(store.active.rows[0])
         #expect(store.active.rows.isEmpty)
         #expect(store.archived.rows.map(\.id) == ["m1"])
-        #expect(store.toast?.message == "Reunión archivada. Puedes restaurarla desde «Archivadas».")
+        #expect(store.toasts.latest?.message == "Reunión archivada. Puedes restaurarla desde «Archivadas».")
     }
 
     @Test func archivarQueFallaVuelveAtras() async {
@@ -285,7 +285,7 @@ struct MeetingsStoreTests {
         await store.loadFirstPage(.active, query: "")
         await store.archive(store.active.rows[0])
         #expect(store.active.rows.map(\.id) == ["m1"])
-        #expect(store.toast?.message.hasPrefix("No se pudo archivar la reunión.") == true)
+        #expect(store.toasts.latest?.message.hasPrefix("No se pudo archivar la reunión.") == true)
     }
 
     @Test func eliminarUnaActivaNoSePuede() async {
@@ -296,7 +296,7 @@ struct MeetingsStoreTests {
         await store.loadFirstPage(.archived, query: "")
         await store.deletePermanently(row)
         #expect(api.server["m1"] != nil)
-        #expect(store.toast?.message.hasPrefix("No se pudo eliminar la reunión.") == true)
+        #expect(store.toasts.latest?.message.hasPrefix("No se pudo eliminar la reunión.") == true)
     }
 
     @Test func erroresDelHistorial() {
@@ -316,9 +316,9 @@ struct MeetingsStoreTests {
         await session.load()
         session.deleteBlock("b1")
         #expect(session.meeting?.blocks?.map(\.id) == ["b2"])
-        #expect(store.toast?.message == "Bloque eliminado")
-        #expect(store.toast?.actionTitle == "Deshacer")
-        store.toast?.action?()
+        #expect(store.toasts.latest?.message == "Bloque eliminado")
+        #expect(store.toasts.latest?.actionTitle == "Deshacer")
+        store.toasts.latest?.action?.handler()
         #expect(session.meeting?.blocks?.map(\.id) == ["b1", "b2"])
         store.sync?.flush("m1")
         await store.sync?.whenIdle()
@@ -406,9 +406,9 @@ struct MeetingsStoreTests {
         let changed = session.setSchedule(date: "2026-09-06", startTime: "00:30", fallbackZone: .current)
         #expect(!changed)
         #expect(session.meeting?.date == "2026-09-05")
-        #expect(store.toast?.message.contains("por el cambio de hora") == true)
+        #expect(store.toasts.latest?.message.contains("por el cambio de hora") == true)
         #expect(session.setEndTime("09:00") == false)
-        #expect(store.toast?.message == "El término debe ser después de la hora de inicio. Revisa si elegiste a.m. o p.m.")
+        #expect(store.toasts.latest?.message == "El término debe ser después de la hora de inicio. Revisa si elegiste a.m. o p.m.")
         #expect(session.setEndTime("11:30"))
         #expect(session.meeting?.targetDuration == 90)
         store.sync?.suspend()

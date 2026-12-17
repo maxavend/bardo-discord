@@ -50,11 +50,12 @@ struct TaskDetailView: View {
                 unavailable
             }
         }
+        .loadingTransition(card == nil)
         .navigationTitle(card?.number.map { "Tarea #\($0)" } ?? "Tarea")
         .navigationBarTitleDisplayMode(.inline)
         .navigationSubtitle(tasks.status.text ?? "")
         .kanbanLive(tasks, userID: session.user?.id)
-        .kanbanToasts()
+        .toastHost()
         // Handoff: el mismo enlace que «Compartir enlace».
         .bardoHandoff(.task(cardID), title: card?.displayTitle)
         .sensoryFeedback(.success, trigger: finished)
@@ -71,7 +72,8 @@ struct TaskDetailView: View {
     private var unavailable: some View {
         switch (tasks.kanban, remote) {
         case (.loading, _), (_, .loading):
-            ProgressView("Cargando tarea…")
+            // Esqueleto con la forma del detalle: título, estado y campos.
+            SkeletonForm(sections: 3, rowsPerSection: 3, label: "Cargando tarea…")
         case (.failed(let error), _) where remote == .idle:
             ContentUnavailableView {
                 Label("No se pudieron cargar las tareas", systemImage: "exclamationmark.triangle")
@@ -123,7 +125,7 @@ struct TaskDetailView: View {
         }
         guard tasks.loaded else { return }
         // Recién archivada desde aquí mismo: la vista se cierra, no hay nada que buscar.
-        if tasks.undo?.card.id == cardID { return }
+        if tasks.justArchivedID == cardID { return }
         guard remote == .idle else { return }
         await lookUp()
     }
@@ -672,7 +674,7 @@ struct TaskDetailView: View {
         }
         let color = KanbanColor.next(after: tasks.labels(kind).map(\.color)).rawValue
         guard let id = tasks.addLabel(kind, name: name, color: color) else {
-            tasks.notice = KanbanNotice(message: kind == .tags ? "Máximo \(KanbanLimits.tags) etiquetas por tablero" : "Máximo \(KanbanLimits.projects) proyectos por tablero")
+            tasks.notify(kind == .tags ? "Máximo \(KanbanLimits.tags) etiquetas por tablero" : "Máximo \(KanbanLimits.projects) proyectos por tablero", style: .warning)
             return
         }
         apply(label: id, kind: kind, card: card)
@@ -770,12 +772,11 @@ struct TaskDetailView: View {
             do {
                 let result = try await tasks.openThread(card.id)
                 if let thread = result.card.threadId {
-                    tasks.notice = KanbanNotice(message: "Hilo creado en el canal.")
-                    finished += 1
+                    tasks.notify("Hilo creado en el canal.", style: .success)
                     // Como la web: abre el hilo recién creado en Discord.
                     if let url = URL(string: "https://discord.com/channels/\(space.channel.guildId)/\(thread)") { openURL(url) }
                 } else {
-                    tasks.notice = KanbanNotice(message: "Creando el hilo…")
+                    tasks.notify("Creando el hilo…", style: .progress)
                 }
             } catch {
                 let failure = error.asBardoError
@@ -797,7 +798,7 @@ struct TaskDetailView: View {
                 default:
                     message = failure.message ?? "No se pudo crear el hilo. Inténtalo de nuevo en unos segundos."
                 }
-                tasks.notice = KanbanNotice(message: message)
+                tasks.notify(message, style: .error)
             }
         }
     }
@@ -809,10 +810,10 @@ struct TaskDetailView: View {
             do {
                 // 202: el servidor envía el aviso después; su estado llega con el poll.
                 try await tasks.resendNotice(card.id)
-                tasks.notice = KanbanNotice(message: "Reenviando el aviso…")
+                tasks.notify("Reenviando el aviso…", style: .info, cardID: nil)
             } catch {
                 let failure = error.asBardoError
-                tasks.notice = KanbanNotice(message: failure.message ?? "No se pudo reenviar el aviso. Inténtalo de nuevo en unos segundos.")
+                tasks.notify(failure.message ?? "No se pudo reenviar el aviso. Inténtalo de nuevo en unos segundos.", style: .error)
             }
         }
     }
@@ -836,8 +837,7 @@ private struct KanbanDocPicker: View {
             Group {
                 switch docs.documents {
                 case .loading:
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    SkeletonList(rows: 6, symbol: "doc.text", label: "Cargando documentos…")
                 case .failed(let error):
                     ContentUnavailableView {
                         Label("No se pudieron cargar los documentos", systemImage: "exclamationmark.triangle")
@@ -871,7 +871,7 @@ private struct KanbanDocPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo", systemImage: "checkmark") { dismiss() }
+                    Button("Listo", systemImage: "checkmark", role: .confirm) { dismiss() }
                 }
             }
         }

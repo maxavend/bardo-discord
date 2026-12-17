@@ -51,7 +51,6 @@ private struct VoiceRecorderHost: ViewModifier {
                 router.requestedAction = nil
                 library.recorder.perform(.start)
             }
-            .voiceNotices()
     }
 
     private var sheet: Binding<Bool> {

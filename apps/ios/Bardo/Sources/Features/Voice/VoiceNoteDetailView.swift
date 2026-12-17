@@ -11,9 +11,9 @@ struct VoiceNoteDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var editing = false
-    @State private var renaming = false
     @State private var deleting = false
-    @State private var newName = ""
+    /// Nombre en la barra, editable en el lugar con «Cambiar nombre».
+    @State private var title = ""
 
     /// La versión al día (tras cambiar el nombre o transcribir).
     private var current: VoiceNote { library.note(id: note.id) ?? note }
@@ -29,22 +29,25 @@ struct VoiceNoteDetailView: View {
             .frame(maxWidth: 640, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Nota de voz")
+        // El nombre es el título de la barra y se cambia en el lugar, como un
+        // documento en Archivos o Pages: «Cambiar nombre» (RenameButton) en el
+        // menú del título o en «Opciones de la nota».
+        .navigationTitle($title)
+        .onChange(of: current.name, initial: true) { _, name in title = name }
+        // Se guarda al terminar de escribir (no en cada letra). Vacío: vuelve el anterior.
+        .task(id: title) { await commitTitle() }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarRole(.editor)
+        .toolbarTitleMenu {
+            RenameButton()
+            ShareLink(item: VoiceNoteTransfer(note: current, library: library),
+                      preview: SharePreview(current.name, image: Image(systemName: "waveform"))) {
+                Label("Compartir audio", systemImage: "square.and.arrow.up")
+            }
+        }
         .toolbar { toolbar }
         .navigationDestination(isPresented: $editing) {
             VoiceEditorView(note: current)
-        }
-        .alert("Cambiar nombre", isPresented: $renaming) {
-            TextField("Nombre de la nota", text: $newName)
-                .onChange(of: newName) { _, value in
-                    if value.count > 120 { newName = String(value.prefix(120)) }
-                }
-            Button("Cancelar", role: .cancel) {}
-            Button("Guardar nombre") {
-                Task { await library.rename(current, to: newName) }
-            }
-            .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .confirmationDialog("¿Eliminar esta nota?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Eliminar nota", role: .destructive) {
@@ -56,16 +59,29 @@ struct VoiceNoteDetailView: View {
         } message: {
             Text("Se eliminará «\(current.name)» de este dispositivo. Los documentos que la usan perderán acceso a este audio.")
         }
-        .voiceNotices()
+        .toastHost()
     }
 
     // MARK: Encabezado
 
+    private func commitTitle() async {
+        guard title != current.name else { return }
+        try? await Task.sleep(for: .milliseconds(600))
+        guard !Task.isCancelled else { return }
+        let next = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        guard !next.isEmpty else {
+            // Sin nombre no se guarda; si sigue vacío un rato, vuelve el anterior.
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { title = current.name }
+            return
+        }
+        guard next != current.name else { return }
+        let saved = await library.rename(current, to: next)
+        if !saved { title = current.name }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(current.name)
-                .font(.bardoDisplay(.title2))
-                .accessibilityAddTraits(.isHeader)
             Text(meta)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -115,12 +131,7 @@ struct VoiceNoteDetailView: View {
                           preview: SharePreview(current.name, image: Image(systemName: "waveform"))) {
                     Label("Compartir audio", systemImage: "square.and.arrow.up")
                 }
-                Button {
-                    newName = current.name
-                    renaming = true
-                } label: {
-                    Label("Cambiar nombre", systemImage: "pencil")
-                }
+                RenameButton()
                 Divider()
                 Button(role: .destructive) {
                     deleting = true
@@ -161,9 +172,20 @@ struct VoiceNotePlayerSection: View {
         VStack(spacing: 20) {
             switch state {
             case .loading:
-                Text("Cargando audio…")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 120)
+                // Esqueleto del reproductor: onda, barra y botón en su lugar.
+                VStack(spacing: 20) {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(.fill.tertiary)
+                        .frame(height: 64)
+                    Capsule()
+                        .fill(.fill.tertiary)
+                        .frame(height: 6)
+                    Circle()
+                        .fill(.fill.tertiary)
+                        .frame(width: playSize, height: playSize)
+                }
+                .skeleton(label: "Cargando audio…")
+                .transition(.opacity)
             case .missing:
                 ContentUnavailableView("El audio no está disponible en este dispositivo.", systemImage: "waveform.slash")
             case .unreadable:
@@ -172,6 +194,7 @@ struct VoiceNotePlayerSection: View {
                 ready
             }
         }
+        .animation(.smooth(duration: 0.3), value: state)
         .task(id: note.id) { await load() }
         .onDisappear { if isMine { player.pause() } }
         .sensoryFeedback(.selection, trigger: player.rate)
@@ -383,7 +406,7 @@ struct VoiceTranscriptSection: View {
     private func actionButtons(_ transcript: String) -> some View {
         Button {
             UIPasteboard.general.string = transcript
-            library.post("Transcripción copiada.")
+            library.post("Transcripción copiada.", style: .success)
         } label: {
             Label("Copiar texto", systemImage: "doc.on.doc")
         }

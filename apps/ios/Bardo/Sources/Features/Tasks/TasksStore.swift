@@ -16,19 +16,6 @@ enum KanbanSyncStatus: Equatable {
 
 /// Aviso breve (el «toast» de la web): conflictos, tareas archivadas por otra
 /// persona, rechazos del servidor.
-struct KanbanNotice: Identifiable, Equatable {
-    let id = UUID()
-    let message: String
-    var cardID: String? = nil
-}
-
-/// «Tarea #N archivada · Deshacer».
-struct KanbanUndo: Identifiable, Equatable {
-    let id = UUID()
-    let card: KanbanCard
-    let message: String
-}
-
 /// Tareas de un canal abierto: el tablero que comparten Inicio, la pestaña
 /// Tareas y el detalle. Port del motor de la web (kanban-sync.js):
 /// - Lo que se ve = servidor + cambios pendientes (`KanbanEngine.apply`).
@@ -52,10 +39,13 @@ final class TasksStore {
     private(set) var loaded = false
     private(set) var loadError: BardoError?
     private(set) var pendingCount = 0
-    /// Aviso pendiente de mostrar (se muestra una vez y se borra).
-    var notice: KanbanNotice?
-    /// Última tarea archivada, para «Deshacer».
-    var undo: KanbanUndo?
+    /// Avisos breves («Tarea #N archivada · Deshacer», conflictos, rechazos):
+    /// la cola de la ventana (`ChannelSpace.attachToasts`).
+    @ObservationIgnored var toasts = ToastCenter()
+    /// Tarea que un aviso pidió abrir («Ver»); el tablero la abre y lo vacía.
+    var requestedCardID: String?
+    /// Tarea recién archivada desde la app (su detalle se cierra, no se busca).
+    @ObservationIgnored private(set) var justArchivedID: String?
     /// Error de una escritura directa de otro módulo (altas masivas), para avisarlo una vez.
     var writeError: BardoError?
 
@@ -278,7 +268,7 @@ final class TasksStore {
     func createCard(_ draft: KanbanCardDraft) async -> KanbanCard? {
         guard view.board != nil else { return nil }
         if view.cards.count >= KanbanLimits.activeCards {
-            notice = KanbanNotice(message: "El tablero llegó al máximo de \(KanbanLimits.activeCards) tareas activas. Archiva las que ya no necesites para crear más.")
+            notify("El tablero llegó al máximo de \(KanbanLimits.activeCards) tareas activas. Archiva las que ya no necesites para crear más.", style: .warning)
             return nil
         }
         let id = enqueueCreate(draft)
@@ -349,7 +339,11 @@ final class TasksStore {
     func archiveCard(id: String) async -> KanbanCard? {
         guard let card = view.cards[id] else { return nil }
         dispatch(KanbanOp(opId: KanbanEngine.newID(), kind: .archive, id: id))
-        undo = KanbanUndo(card: card, message: card.number.map { "Tarea #\($0) archivada" } ?? "Tarea archivada")
+        justArchivedID = card.id
+        toasts.show(card.number.map { "Tarea #\($0) archivada" } ?? "Tarea archivada", style: .success,
+                    systemImage: "archivebox.fill", actionTitle: "Deshacer", tag: "kanban-undo-\(card.id)") { [weak self] in
+            _ = self?.restoreCard(card)
+        }
         return card
     }
 
@@ -357,12 +351,27 @@ final class TasksStore {
     @discardableResult
     func restoreCard(_ card: KanbanCard) -> Bool {
         if view.cards.count >= KanbanLimits.activeCards {
-            notice = KanbanNotice(message: "El tablero llegó al máximo de \(KanbanLimits.activeCards) tareas activas. Archiva las que ya no necesites para crear más.")
+            notify("El tablero llegó al máximo de \(KanbanLimits.activeCards) tareas activas. Archiva las que ya no necesites para crear más.", style: .warning)
             return false
         }
         dispatch(KanbanOp(opId: KanbanEngine.newID(), kind: .restore, card: card))
-        if undo?.card.id == card.id { undo = nil }
+        toasts.dismiss(tag: "kanban-undo-\(card.id)")
+        if justArchivedID == card.id { justArchivedID = nil }
         return true
+    }
+
+    // MARK: Avisos
+
+    /// Aviso breve; con `cardID`, ofrece «Ver» para abrir esa tarea.
+    func notify(_ message: String, style: Toast.Style? = nil, cardID: String? = nil) {
+        if let cardID, card(cardID) != nil {
+            toasts.show(message, style: style, actionTitle: "Ver") { [weak self] in
+                guard let self, self.card(cardID) != nil else { return }
+                self.requestedCardID = cardID
+            }
+        } else {
+            toasts.show(message, style: style)
+        }
     }
 
     // MARK: Estructura
@@ -601,12 +610,12 @@ final class TasksStore {
                 if failure.status == 410, var card {
                     if card.archivedAt == nil { card.archivedAt = "archived" }
                     server = KanbanEngine.applyServerCard(server, card)
-                    notice = KanbanNotice(message: "Otra persona archivó la tarea #\(card.number.map(String.init) ?? "")." , cardID: card.id)
+                    notify("Otra persona archivó la tarea #\(card.number.map(String.init) ?? "").", style: .warning, cardID: card.id)
                 } else if failure.status == 404, [.patch, .move, .archive].contains(op.kind), let id = op.id {
                     server.cards[id] = nil
-                    notice = KanbanNotice(message: failure.message ?? "Esa tarea ya no existe en este canal.")
+                    notify(failure.message ?? "Esa tarea ya no existe en este canal.", style: .warning)
                 } else {
-                    notice = KanbanNotice(message: failure.message ?? "No se pudo guardar el cambio. Inténtalo de nuevo.", cardID: op.targetID)
+                    notify(failure.message ?? "No se pudo guardar el cambio. Inténtalo de nuevo.", style: .error, cardID: op.targetID)
                 }
             }
             setStatus(.idle)
@@ -685,8 +694,9 @@ final class TasksStore {
         }
         if !merge.lost.isEmpty {
             let number = card.number.map(String.init) ?? ""
-            notice = KanbanNotice(
-                message: "Otra persona cambió \(KanbanMerge.describeLostFields(merge.lost)) de la tarea #\(number) al mismo tiempo que tú. Quedó su cambio; revisa la tarea si quieres volver a aplicar el tuyo.",
+            notify(
+                "Otra persona cambió \(KanbanMerge.describeLostFields(merge.lost)) de la tarea #\(number) al mismo tiempo que tú. Quedó su cambio; revisa la tarea si quieres volver a aplicar el tuyo.",
+                style: .warning,
                 cardID: card.id
             )
         }

@@ -21,7 +21,7 @@ final class ChannelHeaderState {
 
     func update(_ isCollapsed: Bool) {
         guard isCollapsed != collapsed else { return }
-        withAnimation(.smooth(duration: 0.2)) { collapsed = isCollapsed }
+        collapsed = isCollapsed
     }
 }
 
@@ -33,15 +33,33 @@ private struct ChannelSwitcherToolbar: ViewModifier {
             .reportsChannelHeader()
             .environment(header)
             .toolbar {
-                if !header.collapsed {
-                    ToolbarItem(placement: .topBarLeading) {
-                        ChannelSwitcherMenu()
-                    }
-                    // Solo el avatar redondo, sin la cápsula de vidrio detrás.
-                    .sharedBackgroundVisibility(.hidden)
+                // El elemento queda siempre en la barra: quitarlo y ponerlo la
+                // hacía saltar. Lo que cambia es el avatar, con un fundido que
+                // acompaña al título grande cuando se achica.
+                ToolbarItem(placement: .topBarLeading) {
+                    CollapsingAvatar(collapsed: header.collapsed)
                 }
+                // Solo el avatar redondo, sin la cápsula de vidrio detrás.
+                .sharedBackgroundVisibility(.hidden)
             }
             .modifier(ShellChannelSync())
+    }
+}
+
+/// El avatar se desvanece (y se achica un poco, salvo con Reducir movimiento)
+/// al pasar la barra a título pequeño; sin toques ni VoiceOver mientras no se ve.
+private struct CollapsingAvatar: View {
+    let collapsed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ChannelSwitcherMenu()
+            .opacity(collapsed ? 0 : 1)
+            .scaleEffect(collapsed && !reduceMotion ? 0.7 : 1)
+            .blur(radius: collapsed && !reduceMotion ? 2 : 0)
+            .allowsHitTesting(!collapsed)
+            .accessibilityHidden(collapsed)
+            .animation(reduceMotion ? .linear(duration: 0.15) : .smooth(duration: 0.28), value: collapsed)
     }
 }
 
@@ -50,13 +68,17 @@ private struct ChannelHeaderReporter: ViewModifier {
 
     func body(content: Content) -> some View {
         // Cuánto bajó la lista. Al achicarse el título la lista se reacomoda y el
-        // valor retrocede unos puntos: por eso se oculta pasado 40 y vuelve bajo 8.
-        content.onScrollGeometryChange(for: CGFloat.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top
-        } action: { _, scrolled in
-            guard let header else { return }
-            if !header.collapsed, scrolled > 40 { header.update(true) }
-            if header.collapsed, scrolled < 8 { header.update(false) }
+        // valor retrocede unos puntos: por eso se oculta pasado 28 (mientras el
+        // título grande se va) y vuelve bajo 8. Solo se avisa al cruzar un umbral,
+        // no en cada cuadro del desplazamiento.
+        content.onScrollGeometryChange(for: Bool?.self) { geometry in
+            let scrolled = geometry.contentOffset.y + geometry.contentInsets.top
+            if scrolled > 28 { return true }
+            if scrolled < 8 { return false }
+            return nil
+        } action: { _, collapsed in
+            guard let header, let collapsed else { return }
+            header.update(collapsed)
         }
     }
 }
@@ -174,7 +196,9 @@ struct ChannelSwitcherMenu: View {
         }
         .accessibilityLabel(profile.map { "Tu perfil y ajustes, \($0.name)" } ?? "Ajustes")
         .accessibilityHint("Cambia de canal, abre los ajustes o elige el tema")
-        .popoverTip(menuTip)
+        // El consejo va en línea en Inicio (`ChannelMenuTipRow`): como globo sobre
+        // un elemento de la barra pegado a la esquina, el sistema lo dibujaba con
+        // las esquinas deformadas junto a la flecha.
         .onChange(of: sheet?.id) { _, id in
             if id != nil { menuTip.invalidate(reason: .actionPerformed) }
         }
@@ -188,7 +212,7 @@ struct ChannelSwitcherMenu: View {
                 SettingsSheet(initialPage: page)
             }
         }
-        .confirmationDialog("¿Cerrar sesión en este iPhone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+        .confirmationDialog("¿Cerrar sesión en este \(UIDevice.current.localizedModel)?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Cerrar sesión", role: .destructive) {
                 recents.clear()
                 Task { await session.signOut() }
@@ -281,5 +305,30 @@ struct ChannelSwitcherMenu: View {
         let name = WorkspaceIdentity.display(custom: custom, channelName: space.channelName)
         let place = WorkspaceIdentity.whereLabel(custom: custom, channelName: space.channelName, guildName: space.guildName)
         return [name, place].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// «Tu panel» en línea, arriba de Inicio, mientras el consejo esté vigente.
+/// Desaparece al abrir el panel desde el avatar o al cerrarlo con la ×.
+struct ChannelMenuTipSection: View {
+    @Binding var visible: Bool
+    private let tip = ChannelMenuTip()
+
+    var body: some View {
+        if visible {
+            Section {
+                TipView(tip)
+                    .tipBackground(.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+            }
+        }
+    }
+
+    /// Sigue si el consejo se debe mostrar (TipKit decide la frecuencia).
+    static func observe(_ visible: Binding<Bool>) async {
+        BardoTips.configure()
+        for await shouldDisplay in ChannelMenuTip().shouldDisplayUpdates {
+            withAnimation(.smooth) { visible.wrappedValue = shouldDisplay }
+        }
     }
 }

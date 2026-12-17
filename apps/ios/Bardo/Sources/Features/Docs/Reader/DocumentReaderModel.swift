@@ -252,10 +252,10 @@ final class DocumentReaderModel {
             )
             pendingOps = []
             checklist = .idle
-            docs.showToast("Guardamos tus cambios en un documento personal.")
+            docs.showToast("Guardamos tus cambios en un documento personal.", style: .warning)
             return created
         } catch {
-            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo guardar la copia. Inténtalo de nuevo."))
+            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo guardar la copia. Inténtalo de nuevo."), style: .error)
             return nil
         }
     }

@@ -287,10 +287,12 @@ struct MeetingLiveDock: View {
 
     private var recordingRow: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(runner.recorder.isPaused ? Color.secondary : Color.red)
-                .frame(width: 10, height: 10)
-                .accessibilityHidden(true)
+            // La forma que muta en rojo mientras graba (SessionDock de la web);
+            // en pausa se congela y pasa a gris.
+            MorphShape(size: 12, tone: .danger, isPaused: runner.recorder.isPaused)
+                .saturation(runner.recorder.isPaused ? 0 : 1)
+                .opacity(runner.recorder.isPaused ? 0.6 : 1)
+                .animation(.easeInOut(duration: 0.25), value: runner.recorder.isPaused)
             VStack(alignment: .leading, spacing: 0) {
                 Text(runner.recorder.isPaused ? "Grabación en pausa" : "Grabando")
                     .font(.caption.weight(.semibold))

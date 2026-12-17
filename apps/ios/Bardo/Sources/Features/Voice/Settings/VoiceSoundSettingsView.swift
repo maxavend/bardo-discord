@@ -25,7 +25,7 @@ struct VoiceSoundSettingsView: View {
         .toolbar {
             if isPresented {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo") { dismiss() }
+                    Button("Listo", systemImage: "checkmark", role: .confirm) { dismiss() }
                 }
             }
         }

@@ -26,6 +26,7 @@ struct VoiceNotesView: View {
 
     var body: some View {
         content
+            .loadingTransition(library.notes.value == nil)
             .navigationTitle("Notas de voz")
             .navigationSubtitle(VoiceFormat.libraryCount(library.notes.value?.count ?? 0, device: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"))
             .searchable(text: $query, prompt: "Buscar por nombre")
@@ -87,7 +88,7 @@ struct VoiceNotesView: View {
             .sheet(isPresented: localRecorderSheet) {
                 VoiceRecorderSheet()
             }
-            .voiceNotices()
+            .toastHost()
     }
 
     private var localRecorderSheet: Binding<Bool> {
@@ -208,11 +209,12 @@ struct VoiceNotesView: View {
                             sourcesLabel: "Micrófono",
                             createdAt: .now
                         ))
+                        .skeleton(label: "Cargando notas…")
+                        .accessibilityHidden(index > 0)
                     }
                 }
             }
-            .redacted(reason: .placeholder)
-            .accessibilityLabel("Cargando notas…")
+            .scrollDisabled(true)
         case .failed:
             ContentUnavailableView {
                 Label("No pudimos leer tus notas en este dispositivo.", systemImage: "exclamationmark.triangle")
@@ -412,9 +414,13 @@ struct VoiceNoteRouteView: View {
         if let note = library.note(id: noteID) {
             VoiceNoteDetailView(note: note)
         } else if library.notes.value == nil {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .task { await library.loadIfNeeded() }
+            ScrollView {
+                SkeletonDocument(paragraphs: 2, label: "Cargando nota de voz…")
+                    .padding()
+            }
+            .scrollDisabled(true)
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await library.loadIfNeeded() }
         } else {
             ContentUnavailableView("Esta nota de voz no está disponible en esta cuenta o dispositivo.", systemImage: "waveform.slash")
         }

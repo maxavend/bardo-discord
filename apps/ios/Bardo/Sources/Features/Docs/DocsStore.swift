@@ -25,9 +25,9 @@ final class DocsStore {
     /// restaurar, enlace, traslado, guardar). El lector lo observa para no
     /// quedarse con una versión vieja de lo que se hizo desde un menú.
     private(set) var versions: [String: Int] = [:]
-    /// Aviso breve de la última acción («Documento archivado», con «Deshacer»).
-    /// Lo muestran la biblioteca y el lector, así sigue visible al volver atrás.
-    var toast: DocsToastMessage?
+    /// Avisos breves («Documento archivado · Deshacer»): la cola de la ventana
+    /// (`ChannelSpace.attachToasts`), así siguen visibles al volver atrás.
+    @ObservationIgnored var toasts = ToastCenter()
 
     // MARK: Puntos de integración con el editor (equipo del editor)
 
@@ -337,8 +337,25 @@ final class DocsStore {
         }
     }
 
-    func showToast(_ text: String, undo: DocsToastMessage.Undo? = nil) {
-        toast = DocsToastMessage(text: text, undo: undo)
+    /// Aviso breve. Sin `style`, lo que empieza con «No se pudo…» se muestra como error.
+    func showToast(_ text: String, style: Toast.Style? = nil, systemImage: String? = nil) {
+        toasts.show(text, style: style, systemImage: systemImage)
+    }
+
+    /// «Documento archivado · Deshacer»: restaura el documento.
+    func showArchivedToast(_ document: BardoDocument) {
+        toasts.show("Documento archivado", style: .success, systemImage: "archivebox.fill",
+                    actionTitle: "Deshacer", tag: "docs-undo-\(document.id)") { [weak self] in
+            guard let self else { return }
+            Task {
+                do {
+                    try await self.restore(document)
+                    self.showToast("Documento restaurado", style: .success, systemImage: "arrow.uturn.backward.circle.fill")
+                } catch {
+                    self.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo restaurar el documento. Inténtalo de nuevo."), style: .error)
+                }
+            }
+        }
     }
 
     /// El lector de `id` ofrecerá compartirlo en el canal (un documento recién
@@ -527,20 +544,6 @@ final class DocsHistoryPage {
     func remove(_ id: String) {
         rows.removeAll { $0.id == id }
     }
-}
-
-// MARK: Avisos
-
-/// Aviso breve, como los toasts de la web.
-struct DocsToastMessage: Identifiable, Equatable {
-    enum Undo: Equatable {
-        /// «Deshacer» de archivar: restaura el documento.
-        case restore(BardoDocument)
-    }
-
-    let id = UUID()
-    var text: String
-    var undo: Undo?
 }
 
 // MARK: Seguir leyendo

@@ -179,14 +179,33 @@ final class ChannelSpace {
         guard let connection else { return }
         if let loaded = try? await connection.context() { context = loaded }
     }
+
+    /// Los avisos de los módulos van a la cola de la ventana que muestra el canal.
+    func attachToasts(_ center: ToastCenter) {
+        docs.toasts = center
+        tasks.toasts = center
+        meetings.toasts = center
+    }
 }
 
 extension View {
-    /// Pone el canal y los stores de sus módulos en el entorno de la vista.
+    /// Pone el canal y los stores de sus módulos en el entorno de la vista, y
+    /// conecta sus avisos con los de la ventana.
     func channelSpaceEnvironment(_ space: ChannelSpace) -> some View {
-        environment(space)
+        modifier(ChannelSpaceEnvironment(space: space))
+    }
+}
+
+private struct ChannelSpaceEnvironment: ViewModifier {
+    let space: ChannelSpace
+    @Environment(ToastCenter.self) private var toasts: ToastCenter?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(space)
             .environment(space.docs)
             .environment(space.tasks)
             .environment(space.meetings)
+            .onAppear { if let toasts { space.attachToasts(toasts) } }
     }
 }

@@ -21,6 +21,7 @@ struct ServerChannelsView: View {
 
     var body: some View {
         content
+            .loadingTransition(state.value == nil)
             .navigationTitle(guild.name)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: "Buscar canal")
@@ -34,13 +35,14 @@ struct ServerChannelsView: View {
         case .loading:
             List {
                 Section {
-                    ForEach(0..<6, id: \.self) { _ in
+                    ForEach(0..<6, id: \.self) { index in
                         ChannelRow(channel: DiscordChannel(id: "p", name: "nombre-del-canal", type: 0, category: nil), detail: "Consultando el contenido…", updated: nil)
+                            .skeleton(label: "Buscando tus canales…")
+                            .accessibilityHidden(index > 0)
                     }
                 }
             }
-            .redacted(reason: .placeholder)
-            .accessibilityLabel("Buscando tus canales…")
+            .scrollDisabled(true)
         case .failed(let error):
             ContentUnavailableView {
                 Label("No pudimos ver los canales", systemImage: error == .offline ? "wifi.exclamationmark" : "exclamationmark.triangle")

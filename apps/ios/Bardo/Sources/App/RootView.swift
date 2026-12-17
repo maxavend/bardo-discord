@@ -19,6 +19,9 @@ struct RootView: View {
     /// Audio abierto desde otra app; espera a que la cuenta esté lista (al
     /// abrir la app en frío llega mientras se restaura la sesión).
     @State private var openedFile: URL?
+    /// Avisos breves de esta ventana (uno a la vez, en cola). Cada pestaña y
+    /// cada hoja los muestra con `.toastHost()`; aquí queda el de respaldo.
+    @State private var toasts = ToastCenter()
 
     var body: some View {
         Group {
@@ -44,12 +47,16 @@ struct RootView: View {
                 }
             }
         }
+        .toastHost(.window)
         .animation(.smooth, value: session.phase)
         .animation(.smooth, value: versionGate.isBlocked)
+        // Las notas de voz son de toda la app: avisan en la ventana activa.
+        .onAppear { voice.toasts = toasts }
         // La versión se consulta en paralelo a la sesión y nunca bloquea sin red.
         .task { await versionGate.check(using: api) }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            voice.toasts = toasts
             Task { await versionGate.check(using: api) }
             if session.user != nil { SystemServices.shared.scheduleBackgroundRefresh() }
         }
@@ -104,6 +111,7 @@ struct RootView: View {
                 sceneRoute = route
             }
         }
+        .environment(toasts)
     }
 }
 

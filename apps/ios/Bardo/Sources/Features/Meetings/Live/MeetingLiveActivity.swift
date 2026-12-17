@@ -94,7 +94,21 @@ enum MeetingBlockAlerts {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
     }
 
-    /// Pide permiso una vez, al iniciar una reunión (el momento en que sirve).
+    private static let prePromptDeclinedKey = "bardo.meetings.alerts-preprompt-declined"
+
+    /// Conviene explicar los avisos antes de pedir el permiso: nunca se pidió
+    /// y la persona no dijo «Ahora no» antes.
+    static func shouldExplainPermission() async -> Bool {
+        guard !UserDefaults.standard.bool(forKey: prePromptDeclinedKey) else { return false }
+        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .notDetermined
+    }
+
+    /// «Ahora no» en la explicación: no se vuelve a preguntar al iniciar otra reunión.
+    static func declinePermission() {
+        UserDefaults.standard.set(true, forKey: prePromptDeclinedKey)
+    }
+
+    /// Pide permiso (tras la explicación, al iniciar una reunión: el momento en que sirve).
     static func requestPermissionIfNeeded() async {
         let center = UNUserNotificationCenter.current()
         guard await center.notificationSettings().authorizationStatus == .notDetermined else { return }

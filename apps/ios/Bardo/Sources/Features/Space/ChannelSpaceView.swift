@@ -151,6 +151,7 @@ struct ChannelSpaceView: View {
     @Environment(Connectivity.self) private var connectivity
     @Environment(\.scenePhase) private var scenePhase
     @State private var space: ChannelSpace
+    @Environment(ToastCenter.self) private var toasts: ToastCenter?
 
     /// Cada cuánto se revisa el acceso al canal mientras la app está activa (main.jsx).
     private static let accessCheckInterval: Duration = .seconds(60)
@@ -169,14 +170,7 @@ struct ChannelSpaceView: View {
             } else {
                 switch space.opening {
                 case .opening:
-                    VStack(spacing: 16) {
-                        ProgressView()
-                        Text(channel.channelName.isEmpty ? "Abriendo el canal…" : "Abriendo #\(channel.channelName)…")
-                            .foregroundStyle(.secondary)
-                        Button("Elegir otro canal") { router.close() }
-                            .padding(.top, 8)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ChannelOpeningView(channel: channel)
                 case .failed(let error):
                     ChannelOpenFailedView(channel: channel, error: error, retryAt: space.autoRetryAt) {
                         await space.retryOpen(using: api)
@@ -249,10 +243,13 @@ struct ChannelSpaceView: View {
         } message: {
             Text(LaunchDeniedKind.message)
         }
-        .alert("No se pudieron guardar los cambios", isPresented: writeErrorShown) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(space.tasks.writeError?.errorDescription ?? "")
+        // Altas de tareas desde otro módulo que fallaron: un aviso, no una alerta
+        // (no bloquea; lo que sí se creó queda en el tablero).
+        .onChange(of: space.tasks.writeError) { _, error in
+            guard let error else { return }
+            space.tasks.writeError = nil
+            let detail = error.errorDescription.map { " \($0)" } ?? ""
+            toasts?.show("No se pudieron guardar las tareas.\(detail)", style: .error)
         }
     }
 
@@ -325,6 +322,9 @@ struct ChannelSpaceView: View {
                     .channelSwitcher()
                     .channelDestinations()
             }
+            // Avisos de toda la pestaña: dentro del Tab respetan su área segura,
+            // así quedan sobre la barra de pestañas y el accesorio inferior.
+            .toastHost(.container)
         }
     }
 
@@ -376,9 +376,6 @@ struct ChannelSpaceView: View {
         Binding(get: { router.launchDenied != nil }, set: { if !$0 { router.launchDenied = nil } })
     }
 
-    private var writeErrorShown: Binding<Bool> {
-        Binding(get: { space.tasks.writeError != nil }, set: { if !$0 { space.tasks.writeError = nil } })
-    }
 
     private func open() async {
         space.userID = session.user?.id
@@ -439,6 +436,41 @@ struct ChannelSpaceView: View {
 }
 
 // MARK: Estados del canal
+
+/// Mientras se abre el canal: el esqueleto de Inicio (mismas secciones), con
+/// el nombre del canal como título y la salida a otro canal en la barra.
+private struct ChannelOpeningView: View {
+    let channel: ChannelRef
+
+    @Environment(ChannelRouter.self) private var router
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Tus tareas") {
+                    SkeletonRows(count: 3, symbol: nil, titles: ["Título de una tarea del canal"], subtitle: "#10 · Por hacer",
+                                 label: channel.channelName.isEmpty ? "Abriendo el canal…" : "Abriendo #\(channel.channelName)…")
+                }
+                Section("Documentos recientes") {
+                    SkeletonRows(count: 3, symbol: "doc.text").accessibilityHidden(true)
+                }
+                Section("Reuniones") {
+                    SkeletonRows(count: 2, symbol: "calendar", titles: ["Reunión del equipo"], subtitle: "Mañana, 10:00")
+                        .accessibilityHidden(true)
+                }
+            }
+            .scrollDisabled(true)
+            .contentMargins(.top, 4, for: .scrollContent)
+            .navigationTitle(channel.channelName.isEmpty ? "Bardo" : "#\(channel.channelName)")
+            .navigationSubtitle(channel.guildName)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Elegir otro canal", systemImage: "chevron.backward") { router.close() }
+                }
+            }
+        }
+    }
+}
 
 /// «No pudimos abrir Bardo»: con reintento automático si es pasajero, y sin
 /// reintento si Discord dice que no hay acceso (403).

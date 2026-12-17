@@ -25,8 +25,10 @@ final class MeetingLiveController {
     var finishRequest: FinishRequest?
     /// Grabación recién guardada: para nombrarla o descartarla.
     var savedRecording: MeetingRecording?
-    /// Error del micrófono (con «Abrir Configuración» si falta el permiso).
+    /// Error del micrófono (con «Abrir Ajustes» si falta el permiso).
     var microphoneError: VoiceCaptureError?
+    /// Explicación de los avisos del bloque antes del permiso del sistema.
+    var explainsAlertsPermission = false
     /// Para hápticos: cambian en cada bloque nuevo, aviso de 5 min y paso de tema.
     private(set) var blockChangeTick = 0
     private(set) var warningTick = 0
@@ -117,7 +119,7 @@ final class MeetingLiveController {
     func start() {
         guard canControl, let meeting else { return }
         guard !(meeting.blocks ?? []).isEmpty else {
-            session.notify("Agrega al menos un bloque antes de iniciar la reunión.")
+            session.notify("Agrega al menos un bloque antes de iniciar la reunión.", style: .warning)
             return
         }
         var state = SessionRunner.createLiveSession(meeting, now: now)
@@ -129,8 +131,14 @@ final class MeetingLiveController {
         warnedBlocks = []
         expiredBlocks = []
         commit(state, drive: true)
-        session.notify("Reunión iniciada")
-        Task { await MeetingBlockAlerts.requestPermissionIfNeeded(); self.refreshAlerts() }
+        session.notify("Reunión iniciada", style: .success, systemImage: "play.circle.fill")
+        Task {
+            if await MeetingBlockAlerts.shouldExplainPermission() {
+                self.explainsAlertsPermission = true
+            } else {
+                self.refreshAlerts()
+            }
+        }
     }
 
     /// Acción principal: «Siguiente tema», «Siguiente bloque» o «Terminar reunión».
@@ -532,6 +540,19 @@ final class MeetingLiveController {
                 ].compactMap { $0 }.joined(separator: " · ")
             }
             activity.end(final: final)
+        }
+    }
+
+    /// Respuesta a la explicación de los avisos del bloque.
+    func answerAlertsPermission(allow: Bool) {
+        explainsAlertsPermission = false
+        guard allow else {
+            MeetingBlockAlerts.declinePermission()
+            return
+        }
+        Task {
+            await MeetingBlockAlerts.requestPermissionIfNeeded()
+            self.refreshAlerts()
         }
     }
 

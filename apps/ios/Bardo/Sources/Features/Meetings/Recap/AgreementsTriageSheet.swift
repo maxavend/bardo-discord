@@ -48,8 +48,12 @@ struct AgreementsTriageSheet: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button(phase == .done ? "Cerrar" : "Decidir después") { dismiss() }
-                .disabled(phase == .applying)
+            if phase == .done {
+                Button("Cerrar", systemImage: "xmark", role: .close) { dismiss() }
+            } else {
+                Button("Decidir después") { dismiss() }
+                    .disabled(phase == .applying)
+            }
         }
     }
 
@@ -57,8 +61,7 @@ struct AgreementsTriageSheet: View {
     private var content: some View {
         switch phase {
         case .loading:
-            ProgressView("Cargando tareas…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            SkeletonForm(sections: 2, rowsPerSection: 3, label: "Cargando tareas…")
         case .failed(let message):
             ContentUnavailableView {
                 Label("No pudimos revisar los acuerdos", systemImage: "exclamationmark.triangle")

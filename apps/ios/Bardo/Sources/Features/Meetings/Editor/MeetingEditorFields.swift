@@ -125,7 +125,6 @@ struct MeetingDurationMenu: View {
 
     @State private var askingCustom = false
     @State private var customText = ""
-    @State private var invalid = false
 
     private var options: [Int] {
         let presets = isBreak ? TimeEngine.breakDurationPresets : TimeEngine.blockDurationPresets
@@ -153,18 +152,11 @@ struct MeetingDurationMenu: View {
             TextField("Minutos", text: $customText)
                 .keyboardType(.numberPad)
             Button("Cancelar", role: .cancel) {}
+            // Sin un valor válido no se puede usar: no hace falta una segunda alerta de error.
             Button("Usar") {
-                if let value = TimeEngine.parseCustomDurationMinutes(customText) {
-                    onChange(value)
-                } else {
-                    invalid = true
-                }
+                if let value = TimeEngine.parseCustomDurationMinutes(customText) { onChange(value) }
             }
-        } message: {
-            Text("Usa entre 1 y \(TimeEngine.customDurationMaxMinutes) min")
-        }
-        .alert("Duración no válida", isPresented: $invalid) {
-            Button("Aceptar", role: .cancel) {}
+            .disabled(TimeEngine.parseCustomDurationMinutes(customText) == nil)
         } message: {
             Text("Usa entre 1 y \(TimeEngine.customDurationMaxMinutes) min")
         }
@@ -209,7 +201,7 @@ struct MeetingPeopleField: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Listo") { picking = false }
+                            Button("Listo", systemImage: "checkmark", role: .confirm) { picking = false }
                         }
                     }
             }

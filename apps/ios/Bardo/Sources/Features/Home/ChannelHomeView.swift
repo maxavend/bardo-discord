@@ -20,6 +20,7 @@ struct ChannelHomeView: View {
     @State private var sheet: HomeSheet?
     @State private var contextFailed = false
     @State private var retryingTasks = false
+    @State private var showsMenuTip = false
 
     private enum HomeSheet: String, Identifiable {
         case servers, spaceSettings
@@ -70,6 +71,7 @@ struct ChannelHomeView: View {
             // PDF y Word subidos desde Discord se convierten al abrir el canal.
             .normalizesPendingImports()
             .task(id: contextCheckKey) { await checkContext() }
+            .task { await ChannelMenuTipSection.observe($showsMenuTip) }
     }
 
     // MARK: Encabezado
@@ -136,6 +138,8 @@ struct ChannelHomeView: View {
             docs: isFailed(docs.documents), meetings: isFailed(planner.meetings), context: contextFailed
         )
         return List {
+            ChannelMenuTipSection(visible: $showsMenuTip)
+
             if let failure {
                 Section {
                     Label(failure, systemImage: "exclamationmark.triangle")
@@ -163,6 +167,7 @@ struct ChannelHomeView: View {
         }
         .contentMargins(.top, 4, for: .scrollContent)
         .animation(.smooth, value: failure)
+        .loadingTransition(LoadingDigest(docs: isLoading(docs.documents), meetings: isLoading(planner.meetings), tasks: isLoading(tasks.kanban)))
     }
 
     private func when(_ meeting: Meeting, now: Date) -> String {
@@ -210,12 +215,12 @@ struct ChannelHomeView: View {
         switch tasks.kanban {
         case .loading:
             Section("Tus tareas") {
-                ForEach(0..<3, id: \.self) { _ in
+                ForEach(0..<3, id: \.self) { index in
                     TaskRow(card: .placeholder, columnName: "Por hacer", chip: nil)
+                        .skeleton(label: "Cargando tareas…")
+                        .accessibilityHidden(index > 0)
                 }
             }
-            .redacted(reason: .placeholder)
-            .accessibilityLabel("Cargando tareas…")
         case .failed(let error):
             Section("Tus tareas") {
                 Text(HomeLogic.tasksErrorMessage(error, hasData: false))
@@ -276,11 +281,11 @@ struct ChannelHomeView: View {
         Section {
             switch docs.documents {
             case .loading:
-                ForEach(0..<3, id: \.self) { _ in
+                ForEach(0..<3, id: \.self) { index in
                     DocumentRow(document: .placeholder)
+                        .skeleton(label: "Cargando documentos…")
+                        .accessibilityHidden(index > 0)
                 }
-                .redacted(reason: .placeholder)
-                .accessibilityLabel("Cargando documentos…")
             case .failed:
                 Text("No pudimos cargar los documentos.")
                     .foregroundStyle(.secondary)
@@ -317,11 +322,11 @@ struct ChannelHomeView: View {
         Section {
             switch planner.meetings {
             case .loading:
-                ForEach(0..<2, id: \.self) { _ in
+                ForEach(0..<2, id: \.self) { index in
                     MeetingRow(meeting: .placeholder, when: "Mañana, 10:00", finished: false)
+                        .skeleton(label: "Cargando reuniones…")
+                        .accessibilityHidden(index > 0)
                 }
-                .redacted(reason: .placeholder)
-                .accessibilityLabel("Cargando reuniones…")
             case .failed:
                 Text("No pudimos cargar las reuniones.")
                     .foregroundStyle(.secondary)
@@ -352,6 +357,13 @@ struct ChannelHomeView: View {
             SeeAllFooter(links: [.init(title: "Abrir Reuniones") { router.tab = .meetings }])
         }
     }
+}
+
+/// Qué secciones de Inicio siguen cargando (para el fundido al llegar).
+private struct LoadingDigest: Equatable {
+    let docs: Bool
+    let meetings: Bool
+    let tasks: Bool
 }
 
 /// Pantalla nueva elegida en «Crear» o en el menú del título.

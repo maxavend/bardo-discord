@@ -19,7 +19,7 @@ struct ArchivedTasksView: View {
                 content
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Listo", systemImage: "checkmark") { dismiss() }
+                            Button("Listo", systemImage: "checkmark", role: .confirm) { dismiss() }
                         }
                     }
             }
@@ -30,8 +30,7 @@ struct ArchivedTasksView: View {
         Group {
             switch state {
             case .loading:
-                ProgressView("Cargando tareas archivadas…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                SkeletonList(rows: 6, symbol: "archivebox", subtitle: "#12 · Archivada el 3 dic", label: "Cargando tareas archivadas…")
             case .failed(let error):
                 ContentUnavailableView {
                     Label("No se pudieron cargar las tareas archivadas", systemImage: "exclamationmark.triangle")
@@ -56,13 +55,14 @@ struct ArchivedTasksView: View {
                 }
             }
         }
+        .loadingTransition(state.value == nil)
         .navigationTitle("Tareas archivadas")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
         .sensoryFeedback(.success, trigger: restoredCount)
         // En la hoja, el aviso del tablero (por ejemplo, «tablero lleno») quedaría oculto.
-        .kanbanToasts()
+        .toastHost(pushed ? .screen : .modal)
     }
 
     private func row(_ card: KanbanCard) -> some View {

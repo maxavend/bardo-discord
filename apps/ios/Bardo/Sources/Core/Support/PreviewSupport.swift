@@ -47,11 +47,14 @@ private struct PreviewAppEnvironment: ViewModifier {
         library.activate(userID: PreviewData.user.id)
         return library
     }()
+    @State private var toasts = ToastCenter()
 
     func body(content: Content) -> some View {
         _ = PreviewData.fonts
         return content
-            .tint(Color("AccentColor"))
+            .toastHost(.window)
+            .onAppear { voice.toasts = toasts }
+            .environment(toasts)
             .environment(session)
             .environment(recents)
             .environment(voice)

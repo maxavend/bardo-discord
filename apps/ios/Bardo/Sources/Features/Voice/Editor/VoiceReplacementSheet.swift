@@ -40,7 +40,7 @@ struct VoiceReplacementSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar", role: .cancel) {
+                    Button("Cancelar", systemImage: "xmark", role: .cancel) {
                         cancel()
                         dismiss()
                     }

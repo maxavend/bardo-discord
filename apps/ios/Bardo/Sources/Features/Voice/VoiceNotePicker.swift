@@ -35,7 +35,7 @@ struct VoiceNotePicker: View {
                 .searchable(text: $query, prompt: "Buscar por nombre")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancelar", role: .cancel) { close() }
+                        Button("Cancelar", systemImage: "xmark", role: .cancel) { close() }
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Button {
@@ -46,7 +46,10 @@ struct VoiceNotePicker: View {
                         .disabled(library.userID == nil)
                     }
                 }
-                .safeAreaInset(edge: .bottom) { footer }
+                // Sobre la barra inferior, sin taparla.
+                .toastHost(.modal)
+                // Barra inferior del sistema: con el efecto de borde al desplazar.
+                .safeAreaBar(edge: .bottom) { footer }
                 .navigationDestination(isPresented: $recording) {
                     // «Mis grabaciones» vuelve a la lista para elegir una nota guardada.
                     VoiceRecorderPanel(onShowLibrary: {
@@ -54,6 +57,7 @@ struct VoiceNotePicker: View {
                         recording = false
                     })
                         .navigationBarBackButtonHidden(library.recorder.isCapturing || library.recorder.stage == .review)
+                        .toastHost(.modal)
                 }
                 .task {
                     includeTranscript = rememberTranscript
@@ -68,7 +72,6 @@ struct VoiceNotePicker: View {
                 }
                 .onChange(of: includeTranscript) { _, value in rememberTranscript = value }
         }
-        .voiceNotices()
     }
 
     private var footer: some View {
@@ -80,15 +83,13 @@ struct VoiceNotePicker: View {
                 .foregroundStyle(.secondary)
         }
         .padding()
-        .background(.bar)
     }
 
     @ViewBuilder
     private var content: some View {
         switch library.notes {
         case .loading:
-            ProgressView("Cargando notas…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            SkeletonList(rows: 6, symbol: "waveform", subtitle: "11 dic 2026 · 1:42", label: "Cargando notas…")
         case .failed:
             ContentUnavailableView {
                 Label("No pudimos leer tus notas en este dispositivo.", systemImage: "exclamationmark.triangle")

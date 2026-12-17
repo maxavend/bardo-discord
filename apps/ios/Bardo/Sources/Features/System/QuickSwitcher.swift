@@ -91,7 +91,7 @@ struct QuickSwitcherView: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cerrar", systemImage: "xmark") { dismiss() }
+                        Button("Cerrar", systemImage: "xmark", role: .close) { dismiss() }
                     }
                 }
         }
@@ -117,12 +117,8 @@ struct QuickSwitcherView: View {
                 }
             } else if case .loading = state {
                 Section {
-                    Label {
-                        Text("Buscando tus canales…")
-                    } icon: {
-                        ProgressView()
-                    }
-                    .foregroundStyle(.secondary)
+                    SkeletonRows(count: 6, symbol: "number", titles: ["general", "diseño", "anuncios", "proyectos"],
+                                 subtitle: nil, label: "Buscando tus canales…")
                 }
             }
 

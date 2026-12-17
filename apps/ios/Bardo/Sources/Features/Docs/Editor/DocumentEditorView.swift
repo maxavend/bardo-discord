@@ -136,8 +136,7 @@ struct DocumentEditorView: View {
             }
         }
         ToolbarItem(placement: .confirmationAction) {
-            Button("Listo", systemImage: "checkmark") { finish() }
-                .buttonStyle(.glassProminent)
+            Button("Listo", systemImage: "checkmark", role: .confirm) { finish() }
                 .disabled(finishing)
                 .keyboardShortcut(.return, modifiers: .command)
         }
@@ -238,6 +237,7 @@ private struct EditorNoticeBanner: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 16))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isStaticText)
+        .task(id: notice) { AccessibilityNotification.Announcement(notice.message).post() }
     }
 }
 
@@ -805,7 +805,7 @@ private struct EditorReorderSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo", systemImage: "checkmark") { dismiss() }
+                    Button("Listo", systemImage: "checkmark", role: .confirm) { dismiss() }
                 }
             }
         }

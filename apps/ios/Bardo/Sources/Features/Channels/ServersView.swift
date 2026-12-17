@@ -43,12 +43,13 @@ struct ServersView: View {
     var body: some View {
         NavigationStack(path: $path) {
             content
+                .loadingTransition(state.value == nil)
                 .navigationTitle("Mis servidores")
                 .searchable(text: $query, prompt: "Buscar servidor")
                 .toolbar {
                     if let onClose {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Cerrar", systemImage: "xmark", action: onClose)
+                            Button("Cerrar", systemImage: "xmark", role: .close, action: onClose)
                         }
                     } else {
                         // Bardo está en beta (como la marca de la web).
@@ -111,7 +112,7 @@ struct ServersView: View {
                 }
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Listo") { self.sheet = nil }
+                        Button("Listo", systemImage: "checkmark", role: .confirm) { self.sheet = nil }
                     }
                 }
             }
@@ -127,11 +128,14 @@ struct ServersView: View {
         case .loading:
             List {
                 Section {
-                    ForEach(0..<4, id: \.self) { _ in GuildRow(guild: DemoPlaceholder.guild, meta: "Ver canales") }
+                    ForEach(0..<4, id: \.self) { index in
+                        GuildRow(guild: DemoPlaceholder.guild, meta: "Ver canales")
+                            .skeleton(label: "Buscando tus servidores…")
+                            .accessibilityHidden(index > 0)
+                    }
                 }
             }
-            .redacted(reason: .placeholder)
-            .accessibilityLabel("Buscando tus servidores…")
+            .scrollDisabled(true)
         case .failed(let error):
             ContentUnavailableView {
                 Label("No pudimos ver tus servidores", systemImage: error == .offline ? "wifi.slash" : "wifi.exclamationmark")
@@ -286,7 +290,7 @@ struct ServersView: View {
                     UserAvatar(user: user, size: 30)
                 }
             }
-            .confirmationDialog("¿Cerrar sesión en este iPhone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            .confirmationDialog("¿Cerrar sesión en este \(UIDevice.current.localizedModel)?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Cerrar sesión", role: .destructive) {
                     recents.clear()
                     Task {

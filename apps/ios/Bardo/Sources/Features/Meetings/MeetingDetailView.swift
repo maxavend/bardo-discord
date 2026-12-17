@@ -70,6 +70,7 @@ struct MeetingDetailView: View {
     var body: some View {
         let session = self.session
         content(session)
+            .loadingTransition(session.meeting == nil)
             .navigationTitle(session.meeting?.displayTitle ?? "Reunión")
             .toolbarTitleDisplayMode(.inline)
             .toolbar { toolbar(session) }
@@ -115,12 +116,12 @@ struct MeetingDetailView: View {
                 if let meeting = session.meeting {
                     switch kind {
                     case .archive:
-                        Button("Sí, archivar") {
+                        Button("Archivar") {
                             dismiss()
                             Task { await planner.archive(meeting) }
                         }
                     case .delete:
-                        Button("Sí, eliminar", role: .destructive) {
+                        Button("Eliminar", role: .destructive) {
                             dismiss()
                             Task { await planner.deletePermanently(meeting) }
                         }
@@ -135,8 +136,6 @@ struct MeetingDetailView: View {
                 }
             }
             .sensoryFeedback(.success, trigger: copied)
-            // Abajo quedan los controles de la reunión: los avisos salen arriba.
-            .meetingToasts(planner, edge: session.loaded && session.meeting?.isArchived == false ? .top : .bottom)
     }
 
     @ViewBuilder
@@ -161,8 +160,7 @@ struct MeetingDetailView: View {
             }
         } else {
             detail(.meetingDetailPlaceholder, session: nil)
-                .redacted(reason: .placeholder)
-                .disabled(true)
+                .skeleton(label: "Cargando reunión…", pulses: false)
         }
     }
 
@@ -179,13 +177,15 @@ struct MeetingDetailView: View {
         if let meeting = session.meeting {
             if session.isEditing, !meeting.isArchived {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo") { Task { await session.finishEditing() } }
+                    Button("Listo", systemImage: "checkmark", role: .confirm) { Task { await session.finishEditing() } }
                 }
             } else {
                 if !meeting.isArchived {
+                    // Ícono estándar de editar, con su nombre para VoiceOver.
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Editar") { session.isEditing = true }
+                        Button("Editar", systemImage: "pencil") { session.isEditing = true }
                             .disabled(!session.loaded)
+                            .keyboardShortcut("e", modifiers: .command)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -228,7 +228,7 @@ struct MeetingDetailView: View {
     private func copyAnnouncement(_ session: MeetingSession) {
         let text = session.announcement
         guard !text.isEmpty else {
-            planner.show("No se pudo copiar el anuncio. Inténtalo de nuevo.")
+            planner.show("No se pudo copiar el anuncio. Inténtalo de nuevo.", style: .error)
             return
         }
         UIPasteboard.general.string = text
@@ -284,6 +284,8 @@ struct MeetingDetailView: View {
         }
         .listStyle(.insetGrouped)
         .refreshable { await session?.load() }
+        // Antes del dock: los avisos quedan sobre los controles de la reunión, sin taparlos.
+        .toastHost()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let session, loaded {
                 MeetingLiveDock(runner: session.liveRunner()) { capturing = true }
@@ -519,7 +521,7 @@ struct MeetingDetailView: View {
                 let starts = blockStarts(meeting)
                 ForEach(blocks) { block in
                     let active = ongoing && block.id == live?.liveActiveBlockId
-                    MeetingBlockRow(block: block, start: starts[block.id], timeZone: zone, active: active)
+                    MeetingBlockRow(block: block, start: starts[block.id], timeZone: zone, active: active, live: active ? live : nil)
                         .listRowBackground(active ? Color.accentColor.opacity(0.1) : nil)
                     if !block.isPause {
                         ForEach(block.subpoints ?? []) { point in
@@ -725,11 +727,21 @@ private struct MeetingLiveOverlays: ViewModifier {
                                                             set: { if !$0 { runner.microphoneError = nil } }),
                    presenting: runner.microphoneError) { error in
                 if error.opensSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-                    Button("Abrir Configuración") { openURL(url) }
+                    Button("Abrir Ajustes") { openURL(url) }
                 }
                 Button("Entendido", role: .cancel) {}
             } message: { error in
                 Text(error.errorDescription ?? "")
+            }
+            // Antes del aviso del sistema: para qué sirven las notificaciones.
+            .alert("¿Te avisamos cuando se acabe el tiempo?", isPresented: Binding(
+                get: { runner.explainsAlertsPermission },
+                set: { if !$0 { runner.explainsAlertsPermission = false } }
+            )) {
+                Button("Permitir avisos") { runner.answerAlertsPermission(allow: true) }
+                Button("Ahora no", role: .cancel) { runner.answerAlertsPermission(allow: false) }
+            } message: {
+                Text("Bardo te avisa 5 minutos antes de que termine cada bloque y cuando se cumple el tiempo, aunque tengas otra app abierta.")
             }
     }
 }
@@ -854,9 +866,26 @@ private struct MeetingBlockRow: View {
     let start: Date?
     let timeZone: TimeZone
     let active: Bool
+    /// Estado en vivo, solo para el bloque en curso: dibuja su riel (forma que muta y progreso ondulado).
+    var live: MeetingLiveState? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if active, let live {
+            content
+                .frame(minHeight: block.isPause ? 64 : nil, alignment: .leading)
+                .padding(.leading, WavyProgress.thickness + 12)
+                .overlay(alignment: .leading) {
+                    MeetingBlockLiveRail(block: block, live: live)
+                        .padding(.vertical, 4)
+                }
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if block.isPause {
             pause
         } else {

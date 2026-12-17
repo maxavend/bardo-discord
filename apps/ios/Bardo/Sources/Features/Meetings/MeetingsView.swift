@@ -53,9 +53,9 @@ struct MeetingsView: View {
         .confirmationDialog(dialogTitle, isPresented: dialogBinding, titleVisibility: .visible, presenting: pendingAction) { action in
             switch action.kind {
             case .archive:
-                Button("Sí, archivar") { Task { await planner.archive(action.meeting) } }
+                Button("Archivar") { Task { await planner.archive(action.meeting) } }
             case .delete:
-                Button("Sí, eliminar", role: .destructive) { Task { await planner.deletePermanently(action.meeting) } }
+                Button("Eliminar", role: .destructive) { Task { await planner.deletePermanently(action.meeting) } }
             }
             Button("Cancelar", role: .cancel) {}
         } message: { action in
@@ -64,7 +64,7 @@ struct MeetingsView: View {
             case .delete: Text("«\(action.meeting.displayTitle)» se eliminará para todo el canal, con su agenda y sus acuerdos. No se puede deshacer.")
             }
         }
-        .meetingToasts(planner)
+        .toastHost()
     }
 
     private var dialogTitle: String {
@@ -103,13 +103,12 @@ struct MeetingsView: View {
 
             if history.rows.isEmpty && !history.loaded && (history.isLoading || history.error == nil) {
                 Section {
-                    ForEach(0..<4, id: \.self) { _ in
+                    ForEach(0..<4, id: \.self) { index in
                         MeetingListRow(meeting: .meetingsListPlaceholder, detail: "Mañana, 10:00 · 45 min", kind: .upcoming)
+                            .skeleton(label: "Cargando reuniones…")
+                            .accessibilityHidden(index > 0)
                     }
                 }
-                .redacted(reason: .placeholder)
-                .disabled(true)
-                .accessibilityLabel("Cargando reuniones")
             } else if scope == .active {
                 activeSections(history.rows, now: now)
             } else if !history.rows.isEmpty {
@@ -122,6 +121,10 @@ struct MeetingsView: View {
 
             footer(history)
         }
+        // Dentro del TimelineView el detector de la barra no llega solo: la
+        // lista avisa cuándo se achica el título (y se oculta el avatar).
+        .reportsChannelHeader()
+        .loadingTransition(history.loaded)
         .overlay {
             if history.loaded, history.rows.isEmpty, history.error == nil {
                 emptyState(history)

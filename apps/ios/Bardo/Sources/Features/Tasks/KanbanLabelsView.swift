@@ -77,7 +77,7 @@ struct KanbanLabelsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo", systemImage: "checkmark") { dismiss() }
+                    Button("Listo", systemImage: "checkmark", role: .confirm) { dismiss() }
                 }
             }
             .alert(isTags ? "Renombrar etiqueta" : "Renombrar proyecto", isPresented: renamingShown, presenting: renaming) { item in
@@ -88,7 +88,7 @@ struct KanbanLabelsView: View {
                 Text("Hasta \(nameLimit) caracteres.")
             }
             .confirmationDialog(deleteTitle, isPresented: deletingShown, titleVisibility: .visible, presenting: deleting) { item in
-                Button("Sí, eliminar", role: .destructive) {
+                Button("Eliminar", role: .destructive) {
                     tasks.deleteLabel(kind, id: item.id)
                     changed += 1
                 }
@@ -97,7 +97,7 @@ struct KanbanLabelsView: View {
                 Text(deleteMessage(item))
             }
             .sensoryFeedback(.selection, trigger: changed)
-            .kanbanToasts()
+            .toastHost(.modal)
         }
         .presentationDetents([.medium, .large])
     }
@@ -209,7 +209,7 @@ struct KanbanLabelsView: View {
         let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != item.name else { return }
         if items.contains(where: { $0.id != item.id && $0.name.lowercased() == name.lowercased() }) {
-            tasks.notice = KanbanNotice(message: isTags ? "Ya existe una etiqueta con ese nombre." : "Ya existe un proyecto con ese nombre.")
+            tasks.notify(isTags ? "Ya existe una etiqueta con ese nombre." : "Ya existe un proyecto con ese nombre.", style: .warning)
             return
         }
         tasks.updateLabel(kind, id: item.id, name: name)

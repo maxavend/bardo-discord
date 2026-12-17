@@ -218,11 +218,11 @@ struct PeoplePicker: View {
             + (allowsGuests && selection.contains(where: \.isGuest) ? " e invitados" : "")
         Section {
             if directory.state == .loading && directory.members.isEmpty {
-                ForEach(0..<4, id: \.self) { _ in
+                ForEach(0..<4, id: \.self) { index in
                     Label("Nombre de una persona", systemImage: "person.circle")
+                        .skeleton(label: "Cargando personas…")
+                        .accessibilityHidden(index > 0)
                 }
-                .redacted(reason: .placeholder)
-                .accessibilityHidden(true)
             } else if people.isEmpty {
                 if !trimmed.isEmpty && !directory.searching {
                     Text("No hay resultados para esta búsqueda.")
@@ -332,7 +332,7 @@ struct PeoplePickerSheet: View {
                          allowsGuests: allowsGuests, roleSelection: roleSelection, noneLabel: noneLabel)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Listo", systemImage: "checkmark") { dismiss() }
+                        Button("Listo", systemImage: "checkmark", role: .confirm) { dismiss() }
                     }
                 }
         }

@@ -12,7 +12,7 @@ struct VoiceRecorderSheet: View {
                 library.requestLibrary()
             })
         }
-        .voiceNotices()
+        .toastHost(.modal)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(library.recorder.isSaving || library.recorder.stage == .finishing)
@@ -29,26 +29,41 @@ struct VoiceRecorderPanel: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var nameFocused: Bool
+    @State private var confirmsDiscard = false
 
     private var recorder: VoiceRecorder { library.recorder }
     private var engine: AudioRecorderEngine { recorder.engine }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                switch recorder.stage {
-                case .idle, .preparing, .ready:
-                    prepareSection
-                case .recording, .paused, .finishing:
-                    recordingSection
-                case .review:
-                    reviewSection
+        Group {
+            if recorder.stage == .review {
+                // Revisar es un formulario del sistema: el audio, el nombre en
+                // una fila agrupada y compartir, como guardar en Notas de voz.
+                reviewForm
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        switch recorder.stage {
+                        case .recording, .paused, .finishing:
+                            recordingSection
+                        default:
+                            prepareSection
+                        }
+                    }
+                    .padding()
+                    .frame(maxWidth: 560, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .padding()
-            .frame(maxWidth: 560, alignment: .leading)
-            .frame(maxWidth: .infinity)
+        }
+        .confirmationDialog("¿Descartar esta grabación?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
+            Button("Descartar grabación", role: .destructive) {
+                recorder.discard()
+                dismiss()
+            }
+            Button("Seguir revisando", role: .cancel) {}
+        } message: {
+            Text("El audio se borrará de este dispositivo.")
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -70,7 +85,7 @@ struct VoiceRecorderPanel: View {
         switch recorder.stage {
         case .idle, .preparing, .ready:
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancelar", role: .cancel) {
+                Button("Cerrar", systemImage: "xmark", role: .close) {
                     recorder.dismiss()
                     dismiss()
                 }
@@ -86,31 +101,70 @@ struct VoiceRecorderPanel: View {
                 .accessibilityHint("La grabación sigue en curso")
             }
         case .review:
+            // Descartar borra el audio: papelera roja y confirmación, no una ×
+            // que parezca «cerrar y conservar».
             ToolbarItem(placement: .cancellationAction) {
-                Button("Descartar", role: .destructive) {
-                    recorder.discard()
-                    dismiss()
+                Button("Descartar grabación", systemImage: "trash", role: .destructive) {
+                    confirmsDiscard = true
                 }
                 .disabled(recorder.isSaving)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(recorder.isSaving ? "Guardando…" : recorder.insertsAfterSave ? "Guardar e insertar" : "Guardar grabación") {
-                    Task {
-                        if await recorder.save() != nil { dismiss() }
+                if recorder.isSaving {
+                    ProgressView()
+                        .accessibilityLabel("Guardando…")
+                } else {
+                    Button(recorder.insertsAfterSave ? "Guardar e insertar" : "Guardar grabación", systemImage: "checkmark", role: .confirm) {
+                        save()
                     }
                 }
-                .disabled(recorder.isSaving)
             }
         }
     }
 
     // MARK: Preparar
 
+    /// Explicación antes del aviso del sistema (solo la primera vez).
+    private var microphoneConsent: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "mic.circle.fill")
+                .font(.system(size: 56))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Text("Bardo necesita tu micrófono")
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Para grabar notas de voz y reuniones. El audio queda en este dispositivo y tú decides qué compartir. Puedes cambiarlo cuando quieras en Ajustes.")
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            Button {
+                Task { await recorder.grantMicrophoneConsent() }
+            } label: {
+                Text("Continuar")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 12)
+    }
+
     @ViewBuilder
     private var prepareSection: some View {
-        Text("El audio queda en este dispositivo.")
-            .foregroundStyle(.secondary)
-        if let problem = recorder.problem {
+        if recorder.needsMicrophoneConsent {
+            microphoneConsent
+        } else {
+            Text("El audio queda en este dispositivo.")
+                .foregroundStyle(.secondary)
+        }
+        if recorder.needsMicrophoneConsent {
+            EmptyView()
+        } else if let problem = recorder.problem {
             VStack(alignment: .leading, spacing: 12) {
                 Label(problem.errorDescription ?? "", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
@@ -225,36 +279,47 @@ struct VoiceRecorderPanel: View {
 
     // MARK: Revisar
 
-    @ViewBuilder
-    private var reviewSection: some View {
-        if let review = recorder.review {
-            Text("\(review.sourcesLabel) · \(VoiceFormat.clock(ms: review.durationMs))")
-                .foregroundStyle(.secondary)
-            if let message = recorder.message {
-                Label(message, systemImage: "info.circle")
-                    .font(.subheadline)
-            }
-            VoiceTakePlayer(id: review.id, url: review.url, title: recorder.reviewName, durationMs: review.durationMs)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Nombre")
-                    .font(.subheadline.weight(.medium))
-                TextField("Nota de voz", text: Bindable(recorder).reviewName)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($nameFocused)
-                    .submitLabel(.done)
+    private func save() {
+        Task {
+            if await recorder.save() != nil { dismiss() }
+        }
+    }
+
+    private var reviewForm: some View {
+        Form {
+            if let review = recorder.review {
+                let shareName = recorder.reviewName.isEmpty ? VoiceRecorder.defaultName : recorder.reviewName
+                Section {
+                    VoiceTakePlayer(id: review.id, url: review.url, title: recorder.reviewName, durationMs: review.durationMs, inList: true)
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(review.sourcesLabel) · \(VoiceFormat.clock(ms: review.durationMs))")
+                        if let message = recorder.message {
+                            Label(message, systemImage: "info.circle")
+                        }
+                    }
+                }
+                Section {
+                    NameField(title: "Nota de voz", text: Bindable(recorder).reviewName, autofocus: true, maxLength: 120) {
+                        if !recorder.isSaving { save() }
+                    }
                     .accessibilityLabel("Nombre")
-            }
-            ShareLink(item: VoiceAudioFile(url: review.url, name: recorder.reviewName.isEmpty ? VoiceRecorder.defaultName : recorder.reviewName),
-                      preview: SharePreview(recorder.reviewName.isEmpty ? VoiceRecorder.defaultName : recorder.reviewName, image: Image(systemName: "waveform"))) {
-                Label("Compartir audio", systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(.bordered)
-            if recorder.insertsAfterSave {
-                Text("Al guardar, la nota se inserta en el documento.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                } header: {
+                    Text("Nombre")
+                } footer: {
+                    if recorder.insertsAfterSave {
+                        Text("Al guardar, la nota se inserta en el documento.")
+                    }
+                }
+                Section {
+                    ShareLink(item: VoiceAudioFile(url: review.url, name: shareName),
+                              preview: SharePreview(shareName, image: Image(systemName: "waveform"))) {
+                        Label("Compartir audio", systemImage: "square.and.arrow.up")
+                    }
+                }
             }
         }
+        .disabled(recorder.isSaving)
     }
 }
 
@@ -264,6 +329,8 @@ struct VoiceTakePlayer: View {
     let url: URL
     let title: String
     let durationMs: Double
+    /// Dentro de una fila de `Form`: sin fondo propio (la fila ya lo tiene).
+    var inList = false
 
     @Environment(VoiceLibrary.self) private var library
 
@@ -298,8 +365,8 @@ struct VoiceTakePlayer: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
         }
-        .padding(12)
-        .background(.fill.quaternary, in: .rect(cornerRadius: 16))
+        .padding(inList ? 0 : 12)
+        .background(inList ? AnyShapeStyle(.clear) : AnyShapeStyle(.fill.quaternary), in: .rect(cornerRadius: 16))
         .onDisappear { if isMine { player.stop() } }
     }
 }

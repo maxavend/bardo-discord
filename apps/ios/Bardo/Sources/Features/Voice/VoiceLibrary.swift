@@ -61,13 +61,6 @@ nonisolated struct DeviceVoiceNoteStorage: VoiceNoteStorage {
     }
 }
 
-/// Aviso breve (el toast de la web).
-struct VoiceNotice: Identifiable, Equatable {
-    let id = UUID()
-    let text: String
-    var isError = false
-}
-
 /// Estado de la transcripción de una nota.
 enum VoiceTranscriptionState: Equatable {
     case preparingModel
@@ -90,8 +83,9 @@ final class VoiceLibrary {
     private(set) var recorder: VoiceRecorder!
     /// Ajustes de sonido de la cuenta.
     private(set) var settings = VoiceSoundSettings()
-    /// Aviso visible («Nota eliminada.», «Nombre guardado.»…).
-    var notice: VoiceNotice?
+    /// Avisos de la ventana activa («Nota eliminada.», «Nombre guardado.»…).
+    /// `RootView` la asigna al aparecer y al volver a primer plano.
+    @ObservationIgnored var toasts: ToastCenter?
     private(set) var isImporting = false
     /// Error de la última importación (se muestra en la biblioteca).
     var importError: String?
@@ -143,7 +137,6 @@ final class VoiceLibrary {
         importError = nil
         focusedNoteID = nil
         transcriptions = [:]
-        notice = nil
     }
 
     // MARK: Cargar
@@ -280,8 +273,9 @@ final class VoiceLibrary {
 
     // MARK: Avisos y navegación
 
-    func post(_ text: String, isError: Bool = false) {
-        notice = VoiceNotice(text: text, isError: isError)
+    /// Aviso breve con el sistema común de la app.
+    func post(_ text: String, isError: Bool = false, style: Toast.Style? = nil) {
+        toasts?.show(text, style: style ?? (isError ? .error : .success))
     }
 
     /// Muestra la nota en la biblioteca (tras grabarla o importarla).
@@ -497,15 +491,6 @@ final class VoiceLibrary {
     }
 
     // MARK: Hojas y accesorios
-
-    /// Lugares que pueden mostrar avisos; solo el último en aparecer los muestra
-    /// (así una hoja abierta no los deja ocultos debajo ni salen repetidos).
-    private(set) var noticeHosts: [UUID] = []
-    func registerNoticeHost(_ id: UUID) {
-        noticeHosts.removeAll { $0 == id }
-        noticeHosts.append(id)
-    }
-    func unregisterNoticeHost(_ id: UUID) { noticeHosts.removeAll { $0 == id } }
 
     func registerHost() { hostCount += 1 }
     func unregisterHost() { hostCount = max(0, hostCount - 1) }

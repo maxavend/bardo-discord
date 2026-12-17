@@ -16,8 +16,7 @@ struct AIConnectionsView: View {
     @State private var isLoading = false
     @State private var revoking: String?
     @State private var pendingRevoke: AIConnection?
-    @State private var notice: String?
-    @State private var revokedCount = 0
+    @Environment(ToastCenter.self) private var toasts: ToastCenter?
 
     var body: some View {
         List {
@@ -50,7 +49,8 @@ struct AIConnectionsView: View {
                  ? "Este iPhone perderá el acceso a Bardo y tendrás que volver a entrar con Discord."
                  : "\(connection.clientName) dejará de poder usar Bardo hasta que lo vuelvas a autorizar.")
         }
-        .sensoryFeedback(.success, trigger: revokedCount)
+        // Siempre dentro de una hoja (Ajustes o Mis servidores): los avisos van aquí.
+        .toastHost(.modal)
     }
 
     // MARK: Herramientas autorizadas
@@ -58,20 +58,10 @@ struct AIConnectionsView: View {
     @ViewBuilder
     private var authorizations: some View {
         Section {
-            if let notice {
-                Text(notice)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
             switch state {
             case .loading:
-                Label {
-                    Text("Cargando conexiones…")
-                } icon: {
-                    ProgressView()
-                }
-                .foregroundStyle(.secondary)
+                SkeletonRows(count: 2, symbol: "point.3.connected.trianglepath.dotted", titles: ["Claude Desktop", "Herramienta de IA"],
+                             subtitle: "Autorizada hace unos días", label: "Cargando conexiones…")
             case .failed(let error):
                 failure(error, hasList: false)
             case .loaded(let connections):
@@ -150,27 +140,29 @@ struct AIConnectionsView: View {
     private func revoke(_ connection: AIConnection) async {
         guard revoking == nil else { return }
         revoking = connection.id
-        notice = nil
         defer { revoking = nil }
         do {
             let result = try await api.revokeConnection(id: connection.id)
             remove(connection)
-            revokedCount += 1
             if result.current == true || connection.current {
                 endThisSession()
                 return
             }
-            notice = "Se revocó esta conexión de \(connection.clientName)."
+            toasts?.show("Se revocó esta conexión de \(connection.clientName).", style: .success)
         } catch let error as BardoError where error.status == 404 && error.code == "not_found" {
             // Ya no existía: el resultado es el mismo.
             remove(connection)
-            if connection.current { endThisSession() } else { notice = "Se revocó esta conexión de \(connection.clientName)." }
+            if connection.current {
+                endThisSession()
+            } else {
+                toasts?.show("Se revocó esta conexión de \(connection.clientName).", style: .success)
+            }
         } catch BardoError.sessionEnded {
             // La sesión terminó mientras tanto.
         } catch let error as BardoError where error.status != nil {
-            notice = "No se confirmó la revocación de \(connection.clientName). \(error.message ?? "Inténtalo de nuevo.")"
+            toasts?.show("No se confirmó la revocación de \(connection.clientName). \(error.message ?? "Inténtalo de nuevo.")", style: .error)
         } catch {
-            notice = "No pudimos revocar \(connection.clientName). Inténtalo de nuevo."
+            toasts?.show("No pudimos revocar \(connection.clientName). Inténtalo de nuevo.", style: .error)
         }
     }
 
@@ -249,8 +241,7 @@ private struct ConnectionRow: View {
 /// computador, y la configuración manual (URL y comandos).
 private struct MCPSetupSection: View {
     @State private var client: MCPSetup.Client = .codex
-    @State private var feedback: String?
-    @State private var copies = 0
+    @Environment(ToastCenter.self) private var toasts: ToastCenter?
 
     private var url: String { BardoConfig.mcpURL.absoluteString }
     private var setup: MCPSetup.Setup { MCPSetup.make(client, url: url) }
@@ -264,7 +255,6 @@ private struct MCPSetupSection: View {
             }
             .pickerStyle(.segmented)
             .listRowSeparator(.hidden)
-            .onChange(of: client) { feedback = nil }
 
             Text(MCPSetup.pasteHint(client))
                 .font(.subheadline)
@@ -296,17 +286,9 @@ private struct MCPSetupSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
-
-            if let feedback {
-                Text(feedback)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
         } header: {
             Text("Conectar un agente")
         }
-        .sensoryFeedback(.success, trigger: copies)
     }
 
     private func codeBlock(title: String, code: String, copyLabel: String, success: String) -> some View {
@@ -332,9 +314,7 @@ private struct MCPSetupSection: View {
 
     private func copy(_ text: String, success: String) {
         UIPasteboard.general.string = text
-        feedback = success
-        copies += 1
-        UIAccessibility.post(notification: .announcement, argument: success)
+        toasts?.show(success, style: .success, systemImage: "doc.on.doc.fill")
     }
 }
 

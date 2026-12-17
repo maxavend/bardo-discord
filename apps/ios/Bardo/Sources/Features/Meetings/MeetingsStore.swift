@@ -1,18 +1,6 @@
 import Foundation
 import Observation
 
-/// Aviso breve al pie de Reuniones (los «toast» de la web), con una acción opcional.
-struct MeetingToast: Identifiable, Equatable {
-    let id = UUID()
-    var message: String
-    var actionTitle: String? = nil
-    /// Segundos visibles: 6 para deshacer, 4 para el resto.
-    var seconds: Double = 4
-    var action: (@MainActor () -> Void)? = nil
-
-    static func == (lhs: MeetingToast, rhs: MeetingToast) -> Bool { lhs.id == rhs.id }
-}
-
 /// Reuniones de un canal abierto: el historial (activas y archivadas, con
 /// búsqueda en el servidor y páginas), la lista que usa Inicio, las reuniones
 /// abiertas y el guardado. Habla solo con `PlannerAPI`.
@@ -42,8 +30,9 @@ final class MeetingsStore {
     private(set) var meetings: LoadState<[Meeting]> = .loading
     private(set) var active = History()
     private(set) var archived = History()
-    /// Aviso visible (uno a la vez).
-    var toast: MeetingToast?
+    /// Avisos breves (los «toast» de la web): la cola de la ventana
+    /// (`ChannelSpace.attachToasts`); uno a la vez.
+    @ObservationIgnored var toasts = ToastCenter()
 
     @ObservationIgnored private(set) var api: (any PlannerAPI)?
     @ObservationIgnored private(set) var sync: PlannerSyncEngine?
@@ -304,14 +293,14 @@ final class MeetingsStore {
             do {
                 let copy = try await sync.createConflictCopy(local)
                 upsertRow(copy)
-                show("Otra persona editó esta reunión al mismo tiempo. Ahora ves la versión más reciente; tus cambios quedaron en «\(title)».", seconds: 8)
+                show("Otra persona editó esta reunión al mismo tiempo. Ahora ves la versión más reciente; tus cambios quedaron en «\(title)».", style: .warning, seconds: 8)
             } catch {
                 // La copia queda pendiente en el dispositivo y se reintenta.
                 var draft = Meeting(raw: PlannerSyncRules.conflictCopy(of: local, newID: PlannerIDs.conflictCopy()))
                 draft.raw.removeValue(forKey: "host")
                 sync.schedule(draft, immediate: true)
                 upsertRow(draft)
-                show("Otra persona editó esta reunión al mismo tiempo. Ahora ves la versión más reciente. No se pudo crear una copia con tus cambios, pero quedaron guardados en este dispositivo.", seconds: 8)
+                show("Otra persona editó esta reunión al mismo tiempo. Ahora ves la versión más reciente. No se pudo crear una copia con tus cambios, pero quedaron guardados en este dispositivo.", style: .warning, seconds: 8)
             }
         }
     }
@@ -327,7 +316,7 @@ final class MeetingsStore {
         upsertRow(meeting)
         sessions[meeting.id] = MeetingSession(id: meeting.id, store: self, initial: meeting)
         sync?.schedule(meeting, immediate: true)
-        show("Reunión creada")
+        show("Reunión creada", style: .success)
         return meeting
     }
 
@@ -383,11 +372,11 @@ final class MeetingsStore {
         sessions[meeting.id]?.markStatus("archived")
         do {
             try await api.archiveMeeting(id: meeting.id)
-            show("Reunión archivada. Puedes restaurarla desde «Archivadas».")
+            show("Reunión archivada. Puedes restaurarla desde «Archivadas».", style: .success, systemImage: "archivebox.fill")
         } catch let error where PlannerSyncRules.status(of: error) == 404 {
             removeRow(meeting.id)
             sync?.forget(meeting.id)
-            show("Reunión quitada de la lista.")
+            show("Reunión quitada de la lista.", style: .success)
         } catch {
             upsertRow(meeting)
             sessions[meeting.id]?.markStatus(meeting.status ?? "scheduled")
@@ -403,7 +392,7 @@ final class MeetingsStore {
         sessions[meeting.id]?.markStatus("scheduled")
         do {
             try await api.restoreMeeting(id: meeting.id)
-            show("Reunión restaurada")
+            show("Reunión restaurada", style: .success, systemImage: "arrow.uturn.backward.circle.fill")
         } catch {
             upsertRow(meeting)
             sessions[meeting.id]?.markStatus(meeting.status ?? "archived")
@@ -428,17 +417,26 @@ final class MeetingsStore {
     private func finishDeletion(_ id: String) {
         sync?.forget(id)
         sessions[id] = nil
-        show("Reunión eliminada")
+        show("Reunión eliminada", style: .success, systemImage: "trash.circle.fill")
     }
 
     // MARK: Avisos
 
     /// Muestra un aviso. Los errores de guardado repetidos se muestran como mucho cada 15 s.
-    func show(_ message: String, actionTitle: String? = nil, seconds: Double = 4, throttleKey: String? = nil, action: (@MainActor () -> Void)? = nil) {
+    /// Sin `seconds`, el tiempo depende del largo del texto; sin `style`, lo
+    /// que empieza con «No se pudo…» se muestra como error.
+    func show(_ message: String, style: Toast.Style? = nil, systemImage: String? = nil, actionTitle: String? = nil,
+              seconds: Double? = nil, throttleKey: String? = nil, tag: String? = nil, action: (@MainActor () -> Void)? = nil) {
+        guard !message.isEmpty else { return }
         if let throttleKey {
             if let last = lastToastAt[throttleKey], Date().timeIntervalSince(last) < 15 { return }
             lastToastAt[throttleKey] = Date()
         }
-        toast = MeetingToast(message: message, actionTitle: actionTitle, seconds: seconds, action: action)
+        if let actionTitle, let action {
+            toasts.show(message, style: style, systemImage: systemImage, actionTitle: actionTitle,
+                        duration: seconds, tag: tag, action: action)
+        } else {
+            toasts.show(message, style: style, systemImage: systemImage, duration: seconds, tag: tag)
+        }
     }
 }

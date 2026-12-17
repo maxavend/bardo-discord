@@ -51,8 +51,10 @@ struct BardoApp: App {
             // Tema y preferencias de la cuenta en toda la ventana (también al
             // entrar y en Mis servidores); lee la sesión del entorno de abajo.
             .bardoPersonalPreferences()
-            // El violeta de Bardo (con variantes oscura y de alto contraste) como tinte de toda la app.
-            .tint(Color("AccentColor"))
+            // El violeta de Bardo (con variantes oscura y de alto contraste) llega
+            // como color de acento global (ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME).
+            // Sin `.tint` aquí: forzarlo teñía de violeta los íconos de los menús,
+            // también los rojos de «Eliminar» o «Archivar tarea».
             .environment(session)
             .environment(recents)
             .environment(voice)

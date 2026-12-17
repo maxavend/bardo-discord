@@ -13,7 +13,8 @@ struct NewMeetingView: View {
             if let createdID {
                 MeetingDetailView(meetingID: createdID, startEditing: true)
             } else {
-                ProgressView()
+                // Se crea en el mismo instante: sin un indicador que parpadee.
+                Color.clear
             }
         }
         .onAppear {

@@ -21,12 +21,25 @@ struct VoiceEditorView: View {
         Group {
             switch model.phase {
             case .loading:
-                VStack(spacing: 12) {
-                    ProgressView()
-                    Text("Preparando la forma de onda…")
-                        .foregroundStyle(.secondary)
+                // Esqueleto con la forma del editor: nombre, herramientas y onda.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        RoundedRectangle(cornerRadius: 12).fill(.fill.tertiary).frame(height: 44)
+                        HStack(spacing: 8) {
+                            ForEach(0..<3, id: \.self) { _ in
+                                Capsule().fill(.fill.tertiary).frame(height: 36)
+                            }
+                        }
+                        RoundedRectangle(cornerRadius: 12).fill(.fill.tertiary).frame(height: 160)
+                        Capsule().fill(.fill.tertiary).frame(height: 28)
+                    }
+                    .padding()
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
+                    .skeleton(label: "Preparando la forma de onda…")
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .scrollDisabled(true)
+                .transition(.opacity)
             case .failed:
                 ContentUnavailableView {
                     Label("No pudimos abrir este audio para recortarlo. Puedes descargar la nota original.", systemImage: "waveform.slash")
@@ -41,6 +54,7 @@ struct VoiceEditorView: View {
                 editor
             }
         }
+        .animation(.smooth(duration: 0.3), value: model.phase)
         .navigationTitle("Editar audio")
         .navigationSubtitle(note.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -99,13 +113,18 @@ struct VoiceEditorView: View {
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .confirmationAction) {
-            Button(model.saveTitle) {
-                nameFocused = false
-                Task {
-                    if await model.save(in: library) != nil { dismiss() }
+            if model.isSaving {
+                ProgressView()
+                    .accessibilityLabel(model.saveTitle)
+            } else {
+                Button(model.saveTitle, systemImage: "checkmark", role: .confirm) {
+                    nameFocused = false
+                    Task {
+                        if await model.save(in: library) != nil { dismiss() }
+                    }
                 }
+                .disabled(!model.canSave)
             }
-            .disabled(!model.canSave)
         }
     }
 
@@ -140,11 +159,12 @@ struct VoiceEditorView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(model.nameLabel)
                 .font(.subheadline.weight(.medium))
-            TextField(model.nameLabel, text: $model.name)
-                .textFieldStyle(.roundedBorder)
-                .focused($nameFocused)
-                .submitLabel(.done)
+            // Campo agrupado del sistema (no un recuadro negro en modo oscuro).
+            NameField(title: LocalizedStringKey(model.nameLabel), text: $model.name, maxLength: 120, focus: $nameFocused)
                 .accessibilityLabel(model.nameLabel)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
             if model.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Escribe un nombre para guardar.")
                     .font(.footnote)

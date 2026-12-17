@@ -28,8 +28,9 @@ struct SettingsSheet: View {
                 if let store {
                     SettingsHomeView(store: store)
                 } else {
-                    ProgressView("Cargando ajustes…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    SkeletonForm(label: "Cargando ajustes…")
+                        .navigationTitle("Ajustes")
+                        .navigationBarTitleDisplayMode(.inline)
                 }
             }
             .navigationDestination(for: SettingsPage.self) { page in
@@ -39,17 +40,19 @@ struct SettingsSheet: View {
                         // hoja también se cierra desde ahí, no solo deslizando.
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
-                                Button("Listo", role: .close) { dismiss() }
+                                Button("Listo", systemImage: "checkmark", role: .confirm) { dismiss() }
                             }
                         }
                 }
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo", role: .close) { dismiss() }
+                    Button("Listo", systemImage: "checkmark", role: .confirm) { dismiss() }
                 }
             }
         }
+        // «Nombre guardado.», «Se revocó esta conexión…»: el aviso común, sobre la hoja.
+        .toastHost(.modal)
         .preferredColorScheme(PersonalPreferences.shared.colorScheme)
         .task {
             guard store == nil else { return }
@@ -151,18 +154,20 @@ private struct SettingsHomeView: View {
                     confirmSignOut = true
                 }
                 .foregroundStyle(.red)
+                // Anclado al botón: en iOS 26 sale desde él.
+                .confirmationDialog("¿Cerrar sesión en este \(UIDevice.current.localizedModel)?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                    Button("Cerrar sesión", role: .destructive) {
+                        recents.clear()
+                        Task { await session.signOut() }
+                    }
+                    Button("Cancelar", role: .cancel) {}
+                } message: {
+                    Text("Para volver a entrar tendrás que continuar con Discord.")
+                }
             }
         }
         .navigationTitle("Ajustes")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("¿Cerrar sesión en este iPhone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Cerrar sesión", role: .destructive) {
-                recents.clear()
-                Task { await session.signOut() }
-            }
-        } message: {
-            Text("Para volver a entrar tendrás que continuar con Discord.")
-        }
     }
 }
 
@@ -269,7 +274,7 @@ private struct SettingsLoadState: View {
 
     var body: some View {
         if store.isLoading {
-            ProgressView("Cargando ajustes…")
+            SkeletonForm(label: "Cargando ajustes…")
         } else if let error = store.loadError {
             ContentUnavailableView {
                 Label(error.status == 403 ? "Sin acceso a estos ajustes" : "No se pudieron cargar los ajustes",
@@ -394,7 +399,8 @@ private struct PersonalSettingsView: View {
                         await store.save(.personal, .taskDmNotices(next), field: "taskDmNotices")
                     }
                 } else if store.isLoading {
-                    LabeledContent("Mensaje directo cuando te asignan una tarea") { ProgressView() }
+                    Toggle("Mensaje directo cuando te asignan una tarea", isOn: .constant(false))
+                        .skeleton(label: "Cargando avisos…")
                 } else {
                     Toggle("Mensaje directo cuando te asignan una tarea", isOn: .constant(false))
                         .disabled(true)
@@ -432,7 +438,7 @@ private struct SpaceSettingsView: View {
     @Environment(ChannelSpace.self) private var space: ChannelSpace?
     @State private var draft = ""
     @State private var editedName = false
-    @State private var showsSaved = false
+    @Environment(ToastCenter.self) private var toasts: ToastCenter?
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -463,48 +469,46 @@ private struct SpaceSettingsView: View {
             Section { LockedNotice(text: "Solo quien gestiona este canal puede cambiarlos.") }
         }
 
+        // El nombre es una fila de formulario del sistema (no un recuadro con
+        // borde): el campo ocupa la fila y la ayuda y el contador van al pie.
         Section {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Nombre del espacio")
-                    .font(.subheadline.weight(.medium))
-                HStack(spacing: 8) {
-                    TextField(channelName.map { "#\($0)" } ?? "Bardo", text: $draft)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($nameFocused)
-                        .submitLabel(.done)
-                        .onSubmit { saveName(snapshot) }
-                        .onChange(of: draft) { _, value in
-                            // Solo cuenta como edición lo que difiere de lo guardado:
-                            // así un cambio que llega del servidor sigue actualizando el campo.
-                            editedName = WorkspaceIdentity.normalized(value) != (store.snapshot?.space.name ?? "")
-                            let clamped = WorkspaceIdentity.clamped(value)
-                            if clamped != value { draft = clamped }
-                        }
-                        .disabled(!canEdit || store.isSaving)
-                        .accessibilityLabel("Nombre del espacio")
+            HStack(spacing: 8) {
+                NameField(title: LocalizedStringKey(channelName.map { "#\($0)" } ?? "Bardo"), text: $draft,
+                          selectsAllOnFocus: false, focus: $nameFocused) {
+                    saveName(snapshot)
+                }
+                .onChange(of: draft) { _, value in
+                    // Solo cuenta como edición lo que difiere de lo guardado:
+                    // así un cambio que llega del servidor sigue actualizando el campo.
+                    editedName = WorkspaceIdentity.normalized(value) != (store.snapshot?.space.name ?? "")
+                    let clamped = WorkspaceIdentity.clamped(value)
+                    if clamped != value { draft = clamped }
+                }
+                .disabled(!canEdit || store.isSaving)
+                .accessibilityLabel("Nombre del espacio")
+                if isDirty(snapshot) {
                     Button("Guardar") { saveName(snapshot) }
-                        .buttonStyle(.bordered)
-                        .disabled(!canEdit || !isDirty(snapshot) || store.isSaving)
+                        .buttonStyle(.borderless)
+                        .fontWeight(.semibold)
+                        .disabled(!canEdit || store.isSaving)
+                        .transition(.opacity)
                 }
-                HStack {
-                    if showsSaved {
-                        Label("Nombre guardado.", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.tint)
-                            .transition(.opacity)
-                    } else {
-                        Text(channelName != nil ? "Si lo dejas vacío, se usa el nombre del canal." : "Si lo dejas vacío, se usa «Bardo».")
-                    }
-                    Spacer()
-                    let used = WorkspaceIdentity.length(draft)
-                    Text("\(used)/\(WorkspaceIdentity.maxLength)")
-                        .monospacedDigit()
-                        .accessibilityLabel("\(used) de \(WorkspaceIdentity.maxLength) caracteres")
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 4)
+            .animation(.smooth(duration: 0.2), value: isDirty(snapshot))
+        } header: {
+            Text("Nombre del espacio")
+        } footer: {
+            HStack(alignment: .firstTextBaseline) {
+                Text(channelName != nil ? "Si lo dejas vacío, se usa el nombre del canal." : "Si lo dejas vacío, se usa «Bardo».")
+                Spacer()
+                let used = WorkspaceIdentity.length(draft)
+                Text("\(used)/\(WorkspaceIdentity.maxLength)")
+                    .monospacedDigit()
+                    .accessibilityLabel("\(used) de \(WorkspaceIdentity.maxLength) caracteres")
+            }
+        }
 
+        Section {
             NavigationLink {
                 TimeZonePickerView(
                     title: "Zona horaria",
@@ -575,10 +579,7 @@ private struct SpaceSettingsView: View {
                 editedName = false
                 draft = store.snapshot?.space.name ?? ""
                 nameFocused = false
-                AccessibilityNotification.Announcement("Nombre guardado.").post()
-                withAnimation { showsSaved = true }
-                try? await Task.sleep(for: .seconds(3))
-                withAnimation { showsSaved = false }
+                toasts?.show("Nombre guardado.", style: .success)
             }
         }
     }

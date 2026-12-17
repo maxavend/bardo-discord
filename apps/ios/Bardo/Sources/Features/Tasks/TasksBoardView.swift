@@ -41,6 +41,7 @@ struct TasksBoardView: View {
 
     private var board: some View {
         content
+            .loadingTransition(tasks.loaded)
             .navigationTitle("Tareas")
             .navigationSubtitle(statusText ?? "")
             .toolbar { toolbarContent }
@@ -73,7 +74,13 @@ struct TasksBoardView: View {
             } message: { column in
                 Text(deleteColumnMessage(column))
             }
-            .kanbanToasts { id in openedCard = id }
+            .toastHost()
+            // «Ver» en un aviso de conflicto abre esa tarea.
+            .onChange(of: tasks.requestedCardID) { _, id in
+                guard let id else { return }
+                tasks.requestedCardID = nil
+                openedCard = id
+            }
             .navigationDestination(item: $openedCard) { id in TaskDetailView(cardID: id) }
             .kanbanLive(tasks, userID: session.user?.id)
             .task { await PeopleDirectory.for(space).load() }
@@ -118,17 +125,18 @@ struct TasksBoardView: View {
     private var placeholderList: some View {
         List {
             ForEach(["Por hacer", "En curso"], id: \.self) { name in
-                Section(name) {
-                    ForEach(0..<2, id: \.self) { _ in
+                Section {
+                    ForEach(0..<2, id: \.self) { index in
                         KanbanCardRow(card: .tasksPlaceholder, board: nil, today: "")
+                            .skeleton(label: "Cargando tareas…")
+                            .accessibilityHidden(name != "Por hacer" || index > 0)
                     }
+                } header: {
+                    Text(name).skeleton().accessibilityHidden(true)
                 }
             }
         }
-        .redacted(reason: .placeholder)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Cargando tareas…")
+        .scrollDisabled(true)
     }
 
     private func errorView(_ error: BardoError) -> some View {
@@ -350,7 +358,7 @@ struct TasksBoardView: View {
                 if column.isDone != true {
                     Button("Usar como columna «Hecho»", systemImage: "checkmark.circle") {
                         tasks.setDoneColumn(column.id)
-                        tasks.notice = KanbanNotice(message: "Las tareas que lleguen a esta columna cuentan como terminadas.")
+                        tasks.notify("Las tareas que lleguen a esta columna cuentan como terminadas.", style: .info)
                     }
                 }
                 Divider()
@@ -543,7 +551,7 @@ struct TasksBoardView: View {
         if let id = edit.columnID {
             tasks.renameColumn(id, name: name)
         } else if tasks.addColumn(name: name) == nil {
-            tasks.notice = KanbanNotice(message: "El tablero ya tiene el máximo de \(KanbanLimits.columns) columnas")
+            tasks.notify("El tablero ya tiene el máximo de \(KanbanLimits.columns) columnas", style: .warning)
         }
     }
 

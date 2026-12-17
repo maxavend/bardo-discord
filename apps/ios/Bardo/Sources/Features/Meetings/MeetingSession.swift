@@ -222,9 +222,11 @@ final class MeetingSession {
         guard sync.hasPendingEdits(id) else { return }
         sync.flush(id)
         await sync.whenIdle()
-        store.show(sync.hasPendingEdits(id)
+        let pending = sync.hasPendingEdits(id)
+        store.show(pending
                    ? "Los cambios aún no se guardaron. Lo intentaremos de nuevo en un momento."
-                   : "Cambios guardados")
+                   : "Cambios guardados",
+                   style: pending ? .warning : .success)
     }
 
     func setTitle(_ title: String) { update { $0.title = title } }
@@ -242,7 +244,7 @@ final class MeetingSession {
         let zone = timeZone ?? meeting.timeZone ?? fallbackZone.identifier
         switch MeetingTime.resolve(date: nextDate, startTime: nextStart, timeZone: zone, preferred: scheduledAt) {
         case .failure(let error):
-            store.show(error.message)
+            store.show(error.message, style: .warning)
             return false
         case .success(let resolved):
             update {
@@ -261,7 +263,7 @@ final class MeetingSession {
     func setEndTime(_ end: String) -> Bool {
         guard let meeting else { return false }
         guard let minutes = TimeEngine.durationUntil(startTime: meeting.startTime, endTime: end, meeting: meeting) else {
-            store.show("El término debe ser después de la hora de inicio. Revisa si elegiste a.m. o p.m.")
+            store.show("El término debe ser después de la hora de inicio. Revisa si elegiste a.m. o p.m.", style: .warning)
             return false
         }
         update { $0.targetDuration = minutes }
@@ -278,7 +280,7 @@ final class MeetingSession {
             if let index, index >= 0, index <= blocks.count { blocks.insert(block, at: index) } else { blocks.append(block) }
             meeting.blocks = blocks
         }
-        store.show("Bloque agregado")
+        store.show("Bloque agregado", style: .success)
         return id
     }
 
@@ -290,7 +292,7 @@ final class MeetingSession {
             if let index, index >= 0, index <= blocks.count { blocks.insert(block, at: index) } else { blocks.append(block) }
             meeting.blocks = blocks
         }
-        store.show("Descanso agregado")
+        store.show("Descanso agregado", style: .success)
         return id
     }
 
@@ -391,14 +393,15 @@ final class MeetingSession {
         case 403: liveReadOnlyMessage = "No tienes permiso para dirigir esta reunión. Puedes seguirla en modo lectura."
         default: return
         }
-        store.show(liveReadOnlyMessage ?? "")
+        store.show(liveReadOnlyMessage ?? "", style: .warning)
         Task { await poll() }
     }
 
     /// Aviso breve en la reunión (y anuncio de VoiceOver).
-    func notify(_ message: String, actionTitle: String? = nil, seconds: Double = 4, throttleKey: String? = nil,
-                action: (@MainActor () -> Void)? = nil) {
-        store.show(message, actionTitle: actionTitle, seconds: seconds, throttleKey: throttleKey, action: action)
+    func notify(_ message: String, style: Toast.Style? = nil, systemImage: String? = nil, actionTitle: String? = nil,
+                seconds: Double? = nil, throttleKey: String? = nil, action: (@MainActor () -> Void)? = nil) {
+        store.show(message, style: style, systemImage: systemImage, actionTitle: actionTitle, seconds: seconds,
+                   throttleKey: throttleKey, action: action)
     }
 
     /// Envía ya lo pendiente (agenda y estado en vivo) y espera a que termine:
@@ -421,7 +424,7 @@ final class MeetingSession {
     }
 
     private func presentUndo(_ message: String) {
-        store.show(message, actionTitle: "Deshacer", seconds: 6) { [weak self] in
+        store.show(message, style: .success, actionTitle: "Deshacer", tag: undoTag) { [weak self] in
             self?.undoLast()
         }
     }
@@ -437,11 +440,14 @@ final class MeetingSession {
         clearUndo()
     }
 
+    /// Etiqueta del «Deshacer» de esta reunión, para quitarlo al salir.
+    private var undoTag: String { "meeting-undo-\(id)" }
+
     /// Al salir de la reunión no se puede deshacer en otra.
     func clearUndo() {
         undoRemoved = nil
         undoLiveDecision = nil
-        if store.toast?.actionTitle == "Deshacer" { store.toast = nil }
+        store.toasts.dismiss(tag: undoTag)
     }
 
     // MARK: Compartir
@@ -507,9 +513,9 @@ final class MeetingSession {
             }
             // `.confirm`: alguien la editó en Documentos y se comparte esa versión.
             try await api.postAgendaCard(documentID: documentID, meetingID: id)
-            store.show("Documento compartido en \(plannerNonEmpty(channelName).map { "#\($0)" } ?? "este canal")")
+            store.show("Documento compartido en \(plannerNonEmpty(channelName).map { "#\($0)" } ?? "este canal")", style: .success)
         } catch {
-            store.show(Self.shareError(error))
+            store.show(Self.shareError(error), style: .error)
         }
     }
 

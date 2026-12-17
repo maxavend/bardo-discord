@@ -138,7 +138,6 @@ struct DocumentImportView: View {
 
     @State private var phase: Phase = .idle
     @State private var showsPicker = false
-    @State private var confirmsAnnounce = false
     @State private var announcing = false
     @State private var announceError: String?
     @State private var work: Task<Void, Never>?
@@ -159,7 +158,7 @@ struct DocumentImportView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(phase == .working ? "Cancelar" : "Cerrar", systemImage: "xmark", role: .cancel) {
+                    Button(phase == .working ? "Cancelar" : "Cerrar", systemImage: "xmark", role: phase == .working ? .cancel : .close) {
                         work?.cancel()
                         dismiss()
                     }
@@ -170,14 +169,6 @@ struct DocumentImportView: View {
             switch result {
             case .success(let url): start(url)
             case .failure: phase = .failed(ImportError.generic.message)
-            }
-        }
-        .alert("¿Compartir en #\(space?.channelName ?? "el canal")?", isPresented: $confirmsAnnounce) {
-            Button("Cancelar", role: .cancel) {}
-            Button("Compartir") { announce() }
-        } message: {
-            if case .created(let document) = phase {
-                Text("Todos en el canal verán una tarjeta de «\(document.displayTitle)».")
             }
         }
         .interactiveDismissDisabled(phase == .working)
@@ -229,8 +220,10 @@ struct DocumentImportView: View {
             }
             VStack(spacing: 10) {
                 if !document.isPersonal {
+                    // La pregunta ya está arriba («¿Quieres compartirlo en #canal?»):
+                    // el botón comparte sin otra confirmación.
                     Button {
-                        confirmsAnnounce = true
+                        announce()
                     } label: {
                         if announcing {
                             ProgressView().frame(maxWidth: .infinity)
@@ -324,6 +317,7 @@ struct DocumentImportView: View {
             defer { announcing = false }
             do {
                 try await api.announceDocument(id: document.id)
+                docs.showToast("Documento compartido en #\(space?.channelName ?? "el canal")", style: .success)
                 onImported(document)
             } catch {
                 let failure = error.asBardoError
@@ -367,7 +361,6 @@ private struct DocumentImportDrop: ViewModifier {
     @Environment(ChannelSpace.self) private var space: ChannelSpace?
     @Environment(SessionStore.self) private var session: SessionStore?
     @State private var targeted = false
-    @State private var message: String?
 
     private let center = DocumentImportCenter.shared
 
@@ -388,17 +381,12 @@ private struct DocumentImportDrop: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .overlay(alignment: .bottom) {
-                if let step = center.step {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text(stepText(step)).font(.subheadline)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .glassEffect(.regular, in: .capsule)
-                    .padding(.bottom, 12)
-                    .accessibilityElement(children: .combine)
+            // «Subiendo «x»…» con el aviso común; el resultado lo reemplaza.
+            .onChange(of: center.step.map(stepText)) { _, text in
+                if let text {
+                    docs.toasts.show(text, style: .progress, duration: 120, tag: "docs-import-drop")
+                } else {
+                    docs.toasts.dismiss(tag: "docs-import-drop")
                 }
             }
             .dropDestination(for: DroppedImportFile.self) { items, _ in
@@ -406,11 +394,6 @@ private struct DocumentImportDrop: ViewModifier {
                 Task { await run(item.url) }
                 return true
             } isTargeted: { targeted = $0 }
-            .alert("Subir archivo", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-                Button("Aceptar", role: .cancel) {}
-            } message: {
-                Text(message ?? "")
-            }
     }
 
     private func stepText(_ step: DocumentImportCenter.Step) -> String {
@@ -428,9 +411,10 @@ private struct DocumentImportDrop: ViewModifier {
         case .created(let document):
             onImported(document)
         case .queued(let title):
-            message = "Sin conexión. «\(title)» quedó guardado en este dispositivo y se subirá cuando vuelva la conexión."
+            docs.showToast("Sin conexión. «\(title)» quedó guardado en este dispositivo y se subirá cuando vuelva la conexión.",
+                           style: .warning, systemImage: "icloud.slash.fill")
         case .failed(let text):
-            message = text
+            docs.showToast(text, style: .error)
         }
     }
 }

@@ -125,11 +125,12 @@ struct EditorToggleView: View {
                     Button("Editar contenido", systemImage: "pencil") { editor.editingToggle = block }
                     Section { BlockActions(block: block, editor: editor) }
                 } label: {
+                    // El color va en el ícono, no en el menú: así «Eliminar» sigue rojo.
                     Image(systemName: "ellipsis")
+                        .foregroundStyle(.secondary)
                         .frame(width: 32, height: 32)
                         .contentShape(.rect)
                 }
-                .foregroundStyle(.secondary)
                 .accessibilityLabel("Opciones del desplegable")
             }
             if expanded {
@@ -203,17 +204,16 @@ struct EditorToggleContentSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar", role: .cancel) {
+                    Button("Cancelar", systemImage: "xmark", role: .cancel) {
                         if model.canUndo { confirmsDiscard = true } else { dismiss() }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo", systemImage: "checkmark") {
+                    Button("Listo", systemImage: "checkmark", role: .confirm) {
                         model.hideKeyboard()
                         parent.setToggleBody(model.bodyMarkdown, for: block)
                         dismiss()
                     }
-                    .buttonStyle(.glassProminent)
                     .keyboardShortcut(.return, modifiers: .command)
                 }
             }

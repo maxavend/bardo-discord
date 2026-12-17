@@ -96,10 +96,10 @@ struct NewTaskSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar") { dismiss() }
+                    Button("Cancelar", systemImage: "xmark", role: .cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Agregar tarea") { add() }
+                    Button("Agregar tarea", systemImage: "checkmark", role: .confirm) { add() }
                         .disabled(trimmedTitle.isEmpty || boardFull || adding)
                 }
             }
@@ -122,6 +122,7 @@ struct NewTaskSheet: View {
                 titleFocused = true
             }
         }
+        .toastHost(.modal)
         .presentationDetents([.medium, .large])
         // Con algo escrito no se descarta deslizando: hay que elegir «Cancelar».
         .interactiveDismissDisabled(hasChanges)

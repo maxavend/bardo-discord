@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import UIKit
@@ -49,6 +50,9 @@ final class VoiceRecorder {
     }
     /// Error que impide grabar (permiso, micrófono ocupado…).
     private(set) var problem: VoiceCaptureError?
+    /// Antes del aviso del sistema: la grabadora explica para qué es el
+    /// micrófono y la persona decide cuándo pedirlo («Continuar»).
+    private(set) var needsMicrophoneConsent = false
     /// Aviso durante la grabación o en la revisión.
     private(set) var message: String?
     private(set) var isSaving = false
@@ -62,6 +66,7 @@ final class VoiceRecorder {
     @ObservationIgnored private var take: (id: String, startedAt: Date, caf: URL, marker: URL)?
     @ObservationIgnored private let activity = RecordingActivityController()
     @ObservationIgnored private var interrupted = false
+    @ObservationIgnored private var startsAfterConsent = false
 
     init(library: VoiceLibrary) {
         self.library = library
@@ -87,7 +92,7 @@ final class VoiceRecorder {
                 show(presentation)
                 return stage == .ready
             }
-            library.post("Termina la grabación en curso para crear otra nota.")
+            library.post("Termina la grabación en curso para crear otra nota.", style: .warning)
             if self.presentation == .host { isSheetPresented = true }
             return false
         }
@@ -95,6 +100,12 @@ final class VoiceRecorder {
         problem = nil
         message = nil
         show(presentation)
+        // Primera vez: primero se explica por qué, después el aviso del sistema.
+        if AVAudioApplication.shared.recordPermission == .undetermined {
+            needsMicrophoneConsent = true
+            startsAfterConsent = autoStart
+            return true
+        }
         Task { await prepare(thenStart: autoStart) }
         return true
     }
@@ -107,6 +118,7 @@ final class VoiceRecorder {
     /// «Preparar audio»: permiso, sesión y medidor.
     func prepare(thenStart: Bool = false) async {
         guard stage == .idle || problem != nil else { return }
+        needsMicrophoneConsent = false
         problem = nil
         stage = .preparing
         do {
@@ -117,6 +129,13 @@ final class VoiceRecorder {
             stage = .idle
             problem = (error as? VoiceCaptureError) ?? .failed
         }
+    }
+
+    /// «Continuar» en la explicación del micrófono: ahora sí, el aviso del sistema.
+    func grantMicrophoneConsent() async {
+        let autoStart = startsAfterConsent
+        startsAfterConsent = false
+        await prepare(thenStart: autoStart)
     }
 
     // MARK: Grabar
@@ -183,7 +202,7 @@ final class VoiceRecorder {
             self.take = nil
             stage = .idle
             isSheetPresented = false
-            library.post("No se recibió audio. Prepara las fuentes y vuelve a intentarlo.")
+            library.post("No se recibió audio. Prepara las fuentes y vuelve a intentarlo.", isError: true)
             return
         }
         let m4a = take.caf.deletingPathExtension().appendingPathExtension("m4a")
@@ -282,6 +301,8 @@ final class VoiceRecorder {
         afterSave = nil
         stage = .idle
         problem = nil
+        needsMicrophoneConsent = false
+        startsAfterConsent = false
         message = nil
         reviewName = ""
         isSheetPresented = false

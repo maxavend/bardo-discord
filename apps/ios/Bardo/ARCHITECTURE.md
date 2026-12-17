@@ -20,7 +20,7 @@ Sources/
     Demo/              DemoStore + DemoAccount + Seeds/ (Core)
                        DemoDocs / DemoKanban / DemoPlanner / DemoVoice / DemoShell → su equipo
     Support/           BardoDates, LoadState, PreviewSupport                → Core
-    UI/                Brand (Lexend, marca)                                → Core
+    UI/                Brand (Lexend, marca), Skeleton, NameField, Toast     → Core
   Features/
     Space/             ChannelSpace, ChannelSpaceView, ChannelRouter (solo reparte),
                        ChannelSwitcher, ShellRoute                          → Shell
@@ -73,6 +73,12 @@ Las notas de voz no son del servidor: viven en el dispositivo y por cuenta (`Voi
 ## Enlaces, Handoff y acciones del sistema
 
 Un solo camino: `RootView` recibe `.onOpenURL` y las actividades (`NSUserActivityTypeBrowsingWeb`, `app.bardo.view`, Spotlight). Un archivo (`url.isFileURL`) va a `VoiceLibrary.importOpenedFile`; todo lo demás pasa por `DeepLink.route(from:)` → `SignedInRoot.handle` → `ChannelRouter.open(_:destination:)`, y `ChannelSpaceView` lo resuelve con el servidor y llama `router.apply`. Notificaciones, Atajos y accesos rápidos usan `AppRouteInbox`. Destinos: `?document=<id>` (lector), `edit:<id>` (editor), `new-doc[:título]`, `planner-session:<id>`, `kanban-card:<id>`. Las acciones (`router.requestedAction`) las atiende su dueño: `.newTask` el tablero, `.recordVoiceNote` `voiceRecorderHost`. Los detalles publican Handoff con `.bardoHandoff(...)`.
+
+## Avisos y confirmaciones
+
+- **Avisos breves (toasts)**: uno solo, `Core/UI/Toast.swift`. Cada ventana tiene un `ToastCenter` en el entorno (lo crea `RootView`); los stores de canal lo reciben con `ChannelSpace.attachToasts` (`docs.showToast`, `tasks.notify`, `meetings.show`, `session.notify`) y las notas de voz con `VoiceLibrary.post`. Van en cola (nunca dos a la vez), con estilo `.info/.success/.warning/.error/.progress` (vibración según el significado), una acción opcional («Deshacer», «Ver») y `tag` para quitarlos. Se muestran con `.toastHost()`: `.window` en la raíz, `.container` en cada pestaña, `.screen` en una pantalla con barra inferior propia (antes de esa barra) y `.modal` en cada hoja; dibuja solo el más alto.
+- **Confirmaciones**: `.confirmationDialog` anclado al botón que la abre cuando se puede, o `.alert` con el verbo en el botón («Eliminar», «Archivar») y `role: .destructive`/`.cancel`. Una sola confirmación por acción.
+- **Errores**: en su lugar (`ContentUnavailableView` con «Reintentar» en pantallas, texto al pie en formularios), un aviso si no bloquea y una alerta solo si bloquea. Nunca una alerta para un éxito.
 
 ## Puntos de integración entre equipos
 

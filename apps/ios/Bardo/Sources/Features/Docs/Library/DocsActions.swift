@@ -60,9 +60,6 @@ final class DocsActionCenter {
     var opened: DocsRoute?
     /// El lector se cierra: su documento se archivó o eliminó.
     var closeReader = false
-    /// Para la respuesta háptica de las acciones que terminan bien.
-    var successCount = 0
-
     /// Antes de compartir o descargar se envía lo que haya sin guardar (las
     /// tareas marcadas en el lector). Devuelve false si no se pudo.
     @ObservationIgnored var settle: (() async -> Bool)?
@@ -123,32 +120,29 @@ final class DocsActionCenter {
     private func archive(_ document: BardoDocument, docs: DocsStore) async {
         do {
             let archived = try await docs.archive(document)
-            docs.showToast("Documento archivado", undo: .restore(archived))
-            successCount += 1
+            docs.showArchivedToast(archived)
             closeReader = true
         } catch {
-            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo archivar el documento. Inténtalo de nuevo."))
+            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo archivar el documento. Inténtalo de nuevo."), style: .error)
         }
     }
 
     func restore(_ document: BardoDocument, docs: DocsStore) async {
         do {
             try await docs.restore(document)
-            docs.showToast("Documento restaurado")
-            successCount += 1
+            docs.showToast("Documento restaurado", style: .success, systemImage: "arrow.uturn.backward.circle.fill")
         } catch {
-            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo restaurar el documento. Inténtalo de nuevo."))
+            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo restaurar el documento. Inténtalo de nuevo."), style: .error)
         }
     }
 
     private func deletePermanently(_ document: BardoDocument, docs: DocsStore) async {
         do {
             try await docs.deletePermanently(document)
-            docs.showToast("Documento eliminado")
-            successCount += 1
+            docs.showToast("Documento eliminado", style: .success, systemImage: "trash.circle.fill")
             closeReader = true
         } catch {
-            docs.showToast(DocsErrorCopy.permanentDelete(error.asBardoError))
+            docs.showToast(DocsErrorCopy.permanentDelete(error.asBardoError), style: .error)
         }
     }
 
@@ -159,52 +153,49 @@ final class DocsActionCenter {
             do {
                 current = try await docs.archive(document)
             } catch {
-                docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo eliminar el documento. Inténtalo de nuevo."))
+                docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo eliminar el documento. Inténtalo de nuevo."), style: .error)
                 return
             }
         }
         closeReader = true
         do {
             try await docs.deletePermanently(current)
-            docs.showToast("Documento eliminado")
-            successCount += 1
+            docs.showToast("Documento eliminado", style: .success, systemImage: "trash.circle.fill")
         } catch {
             let failure = error.asBardoError
             docs.showToast(failure.status == 403
                 ? "Lo archivamos, pero solo quien subió el archivo o quien modera el canal puede eliminarlo definitivamente."
                 : (failure == .offline
                     ? "No pudimos conectar con Bardo. El documento quedó archivado: vuelve a intentarlo desde Archivados."
-                    : DocsErrorCopy.permanentDelete(failure)))
+                    : DocsErrorCopy.permanentDelete(failure)), style: failure.status == 403 ? .warning : .error)
         }
     }
 
     private func publish(_ document: BardoDocument, docs: DocsStore, channelName: String?) async {
         guard await settled() else {
-            docs.showToast(Self.unsavedMessage)
+            docs.showToast(Self.unsavedMessage, style: .warning)
             return
         }
         working = "Compartiendo en \(DocsFormat.channelLabel(channelName))…"
         defer { working = nil }
         do {
             try await docs.publish(document)
-            docs.showToast("Documento compartido en \(DocsFormat.channelLabel(channelName))")
-            successCount += 1
+            docs.showToast("Documento compartido en \(DocsFormat.channelLabel(channelName))", style: .success)
         } catch {
-            docs.showToast(DocsErrorCopy.publish(error.asBardoError))
+            docs.showToast(DocsErrorCopy.publish(error.asBardoError), style: .error)
         }
     }
 
     private func move(_ document: BardoDocument, docs: DocsStore, channelName: String?) async {
         guard await settled() else {
-            docs.showToast(Self.unsavedMessage)
+            docs.showToast(Self.unsavedMessage, style: .warning)
             return
         }
         do {
             _ = try await docs.moveToChannel(document)
-            docs.showToast("Ahora está en \(DocsFormat.channelLabel(channelName))")
-            successCount += 1
+            docs.showToast("Ahora está en \(DocsFormat.channelLabel(channelName))", style: .success)
         } catch {
-            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo llevar el documento a este canal. Inténtalo de nuevo."))
+            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo llevar el documento a este canal. Inténtalo de nuevo."), style: .error)
         }
     }
 
@@ -223,11 +214,10 @@ final class DocsActionCenter {
         )
         do {
             let copy = try await docs.create(edit, offerSharing: false)
-            docs.showToast(source.isSharedWithMe ? "Copia guardada en Personal" : "Documento duplicado")
-            successCount += 1
+            docs.showToast(source.isSharedWithMe ? "Copia guardada en Personal" : "Documento duplicado", style: .success, systemImage: "plus.square.on.square")
             opened = .document(copy.id)
         } catch {
-            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo duplicar el documento. Inténtalo de nuevo."))
+            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo duplicar el documento. Inténtalo de nuevo."), style: .error)
         }
     }
 
@@ -238,13 +228,12 @@ final class DocsActionCenter {
             UTType.plainText.identifier: text,
             "net.daringfireball.markdown": DocsText.exportMarkdown(full),
         ]])
-        docs.showToast("Texto copiado")
-        successCount += 1
+        docs.showToast("Texto copiado", style: .success, systemImage: "doc.on.doc.fill")
     }
 
     private func export(_ document: BardoDocument, format: DocsExportFormat, docs: DocsStore) async {
         guard await settled() else {
-            docs.showToast(Self.unsavedMessage)
+            docs.showToast(Self.unsavedMessage, style: .warning)
             return
         }
         working = format == .original ? "Descargando el archivo original…" : "Preparando \(format.noun)…"
@@ -252,9 +241,8 @@ final class DocsActionCenter {
         do {
             let file = try await docs.export(document, format: format)
             exportedFile = try DocsExportFiles.write(file)
-            successCount += 1
         } catch {
-            docs.showToast(DocsErrorCopy.export(error.asBardoError, format: format))
+            docs.showToast(DocsErrorCopy.export(error.asBardoError, format: format), style: .error)
         }
     }
 
@@ -267,7 +255,7 @@ final class DocsActionCenter {
             let failure = error.asBardoError
             docs.showToast(failure.status == 403 || failure.status == 404
                 ? "Este documento ya no está disponible."
-                : "No se pudo abrir el documento. Inténtalo de nuevo.")
+                : "No se pudo abrir el documento. Inténtalo de nuevo.", style: .error)
             return nil
         }
     }
@@ -337,7 +325,7 @@ struct DocsActionMenuItems: View {
             }
             if !document.isArchived && (!reader || !document.isPersonal) {
                 if document.ownsPersonal {
-                    Button("Compartir…", systemImage: "link") { run(.personalShare) }
+                    Button("Compartir…", systemImage: "square.and.arrow.up") { run(.personalShare) }
                 } else {
                     DocsShareLinkButton(document: document, channel: channel, title: "Compartir enlace")
                 }
@@ -391,9 +379,9 @@ struct DocsShareLinkButton: View {
             preview: SharePreview(document.displayTitle, image: Image(systemName: "doc.text"))
         ) {
             if iconOnly {
-                Label(title, systemImage: "link").labelStyle(.iconOnly)
+                Label(title, systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
             } else {
-                Label(title, systemImage: "link")
+                Label(title, systemImage: "square.and.arrow.up")
             }
         }
     }
@@ -406,18 +394,12 @@ extension View {
     func docsActions(_ center: DocsActionCenter) -> some View {
         modifier(DocsActionsPresenter(center: center))
     }
-
-    /// Avisos breves de Documentos (en la parte inferior, sobre el contenido).
-    func docsToasts() -> some View {
-        modifier(DocsToastPresenter())
-    }
 }
 
 private struct DocsActionsPresenter: ViewModifier {
     @Bindable var center: DocsActionCenter
     @Environment(DocsStore.self) private var docs
     @Environment(ChannelSpace.self) private var space
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let channel = DocsFormat.channelLabel(space.channelName)
@@ -430,9 +412,9 @@ private struct DocsActionsPresenter: ViewModifier {
                 Button("Cancelar", role: .cancel) {}
                 switch confirmation {
                 case .archive:
-                    Button("Sí, archivar") { center.confirm(confirmation, docs: docs, channelName: space.channelName) }
+                    Button("Archivar") { center.confirm(confirmation, docs: docs, channelName: space.channelName) }
                 case .permanentDelete, .removeFailedImport:
-                    Button("Sí, eliminar", role: .destructive) { center.confirm(confirmation, docs: docs, channelName: space.channelName) }
+                    Button("Eliminar", role: .destructive) { center.confirm(confirmation, docs: docs, channelName: space.channelName) }
                 case .publish:
                     Button("Compartir") { center.confirm(confirmation, docs: docs, channelName: space.channelName) }
                 case .moveToChannel:
@@ -451,24 +433,14 @@ private struct DocsActionsPresenter: ViewModifier {
             .navigationDestination(item: $center.opened) { route in
                 route.destination
             }
-            .overlay(alignment: .bottom) {
-                if let working = center.working {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(working)
-                            .font(.subheadline)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .glassEffect(.regular, in: .capsule)
-                    .padding(.bottom, 12)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                    .accessibilityElement(children: .combine)
-                    .onAppear { AccessibilityNotification.Announcement(working).post() }
+            // «Preparando el PDF…» con el mismo aviso de la app; el resultado lo reemplaza.
+            .onChange(of: center.working) { _, working in
+                if let working {
+                    docs.toasts.show(working, style: .progress, duration: 60, tag: "docs-working")
+                } else {
+                    docs.toasts.dismiss(tag: "docs-working")
                 }
             }
-            .animation(reduceMotion ? nil : .smooth, value: center.working)
-            .sensoryFeedback(.success, trigger: center.successCount)
     }
 
     private func alertTitle(channel: String) -> String {
@@ -494,69 +466,6 @@ private struct DocsActionsPresenter: ViewModifier {
             let shared = document.linkAccessValue != .none ? " Su enlace actual ya no dará acceso a quien no esté en el canal." : ""
             return "«\(title)» dejará de ser personal: lo verá y podrá editarlo quien tenga acceso a \(channel).\(shared)"
         }
-    }
-}
-
-private struct DocsToastPresenter: ViewModifier {
-    @Environment(DocsStore.self) private var docs
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottom) {
-                if let toast = docs.toast {
-                    DocsToastView(toast: toast)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                        .id(toast.id)
-                        .task(id: toast.id) {
-                            AccessibilityNotification.Announcement(toast.text).post()
-                            try? await Task.sleep(for: .seconds(toast.undo == nil ? 4 : 7))
-                            if docs.toast?.id == toast.id { docs.toast = nil }
-                        }
-                }
-            }
-            .animation(reduceMotion ? nil : .smooth, value: docs.toast)
-    }
-}
-
-private struct DocsToastView: View {
-    let toast: DocsToastMessage
-    @Environment(DocsStore.self) private var docs
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(toast.text)
-                .font(.subheadline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if case .restore(let document) = toast.undo {
-                Button("Deshacer") {
-                    docs.toast = nil
-                    Task {
-                        do {
-                            try await docs.restore(document)
-                            docs.showToast("Documento restaurado")
-                        } catch {
-                            docs.showToast(DocsErrorCopy.userFacing(error.asBardoError, fallback: "No se pudo restaurar el documento. Inténtalo de nuevo."))
-                        }
-                    }
-                }
-                .font(.subheadline.weight(.semibold))
-            }
-            Button {
-                docs.toast = nil
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .accessibilityLabel("Cerrar aviso")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: 520)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
     }
 }
 
@@ -647,7 +556,7 @@ struct DocsPersonalShareSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo") { dismiss() }
+                    Button("Listo", systemImage: "checkmark", role: .confirm) { dismiss() }
                 }
             }
             .sensoryFeedback(.selection, trigger: document.linkAccess)
@@ -694,12 +603,12 @@ struct DocsTextPreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Volver") { dismiss() }
+                    Button("Cerrar", systemImage: "xmark", role: .close) { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Copiar texto", systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = text
-                        docs.showToast("Texto copiado")
+                        docs.showToast("Texto copiado", style: .success, systemImage: "doc.on.doc.fill")
                         dismiss()
                     }
                 }

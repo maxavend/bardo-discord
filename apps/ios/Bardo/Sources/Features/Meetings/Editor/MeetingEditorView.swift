@@ -224,7 +224,7 @@ struct MeetingBlockEditor: View {
         }
         .navigationTitle(navigationTitle(session))
         .navigationBarTitleDisplayMode(.inline)
-        .meetingToasts(planner)
+        .toastHost()
     }
 
     private func navigationTitle(_ session: MeetingSession) -> String {

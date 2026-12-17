@@ -45,10 +45,19 @@ struct DocumentReaderView: View {
             } else if let failure = model?.failure {
                 failureView(failure)
             } else {
-                ProgressView("Cargando documento…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Sin datos de la lista (enlace directo): el esqueleto del lector.
+                ScrollView {
+                    SkeletonDocument(paragraphs: 5, label: "Cargando documento…")
+                        .frame(maxWidth: 700, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .frame(maxWidth: .infinity)
+                }
+                .scrollDisabled(true)
+                .transition(.opacity)
             }
         }
+        .animation(reduceMotion ? .linear(duration: 0.15) : .smooth(duration: 0.3), value: document == nil)
         .navigationTitle(showsBarTitle && editor == nil ? (document?.displayTitle ?? "") : "")
         .navigationSubtitle(showsBarTitle && editor == nil ? (currentHeading?.text ?? "") : "")
         .navigationBarTitleDisplayMode(.inline)
@@ -89,7 +98,7 @@ struct DocumentReaderView: View {
             if let model, model.hasUnsavedTasks { Task { await model.flush() } }
         }
         .docsActions(actions)
-        .docsToasts()
+        .toastHost()
         // Un archivo pendiente abierto directo (enlace, Spotlight) también se convierte.
         .normalizesPendingImports(including: document)
         // Handoff: el mismo enlace que «Compartir enlace» (la web o Bardo en otro equipo).
@@ -113,6 +122,7 @@ struct DocumentReaderView: View {
                     notices(document)
                     bodyContent(document)
                 }
+                .loadingTransition(content == nil)
                 .frame(maxWidth: 700, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
@@ -200,7 +210,8 @@ struct DocumentReaderView: View {
         if docs.sharePromptIDs.contains(document.id) && !document.isArchived && !document.isPersonal {
             DocsReaderNotice(text: "Documento creado. ¿Quieres compartirlo en \(DocsFormat.channelLabel(space.channelName))?", systemImage: "paperplane") {
                 HStack {
-                    Button("Compartir en el canal") { actions.perform(.publish, on: document, docs: docs, channelName: space.channelName) }
+                    // El aviso ya pregunta: comparte sin una segunda confirmación.
+                    Button("Compartir en el canal") { actions.confirm(.publish(document), docs: docs, channelName: space.channelName) }
                         .buttonStyle(.borderedProminent)
                     Button("Ahora no") { docs.dismissSharePrompt(document.id) }
                         .buttonStyle(.bordered)
@@ -268,14 +279,8 @@ struct DocumentReaderView: View {
             inlineFailure(failure)
         } else {
             // Esqueleto del cuerpo mientras llega el Markdown.
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(0..<5, id: \.self) { _ in
-                    Text("Un párrafo del documento que todavía se está cargando y ocupa un par de líneas.")
-                }
-            }
-            .redacted(reason: .placeholder)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Cargando documento…")
+            SkeletonDocument(paragraphs: 5, showsTitle: false, label: "Cargando documento…")
+                .transition(.opacity)
         }
     }
 
@@ -299,7 +304,7 @@ struct DocumentReaderView: View {
                 if document.isPersonal {
                     if !document.isArchived {
                         if document.ownsPersonal {
-                            Button("Compartir", systemImage: "link") {
+                            Button("Compartir", systemImage: "square.and.arrow.up") {
                                 actions.perform(.personalShare, on: document, docs: docs, channelName: space.channelName)
                             }
                         } else {
@@ -332,18 +337,20 @@ struct DocumentReaderView: View {
         if let loaded = model?.loaded, loaded.isEditable && !blocked {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
+                // Ícono estándar de editar (como Notas o Archivos), con su nombre
+                // para VoiceOver y la pulsación larga.
                 Button {
                     Task { await openEditor(loaded) }
                 } label: {
                     if openingEditor {
                         ProgressView()
                     } else {
-                        Text("Editar")
+                        Label("Editar", systemImage: "pencil")
                     }
                 }
-                .buttonStyle(.glassProminent)
                 .disabled(openingEditor)
                 .accessibilityLabel("Editar")
+                .keyboardShortcut("e", modifiers: .command)
             }
         }
     }
@@ -453,7 +460,7 @@ struct DocumentReaderView: View {
         defer { openingEditor = false }
         // Lo marcado en el lector se guarda antes: el editor parte de esa versión.
         guard await model.flush() else {
-            docs.showToast(DocsActionCenter.unsavedMessage)
+            docs.showToast(DocsActionCenter.unsavedMessage, style: .warning)
             return
         }
         guard let current = model.loaded, current.isEditable else { return }

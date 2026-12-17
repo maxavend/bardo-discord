@@ -114,7 +114,7 @@ struct DocsLibraryView: View {
             Button("Empezar otro", role: .destructive) {
                 docs.discardDraft?()
                 docs.unfinishedDraft = nil
-                docs.showToast("Borrador descartado")
+                docs.showToast("Borrador descartado", style: .success, systemImage: "trash.circle.fill")
                 actions.opened = .newDocument(personal: scope == .personal)
             }
             Button("Cancelar", role: .cancel) {}
@@ -133,7 +133,7 @@ struct DocsLibraryView: View {
             docs.requestedLibraryScope = nil
         }
         .docsActions(actions)
-        .docsToasts()
+        .toastHost()
     }
 
     // MARK: Barra
@@ -205,12 +205,12 @@ struct DocsLibraryView: View {
                 }
             } else {
                 Section {
-                    ForEach(0..<6, id: \.self) { _ in
+                    ForEach(0..<6, id: \.self) { index in
                         LibraryDocumentRow(document: .docsPlaceholder, now: now, timeZone: space.timeZone, importFailed: false)
+                            .skeleton(label: "Cargando documentos…")
+                            .accessibilityHidden(index > 0)
                     }
                 }
-                .redacted(reason: .placeholder)
-                .accessibilityHidden(true)
             }
         } else if !page.rows.isEmpty {
             Section {
@@ -417,7 +417,7 @@ struct DocsLibraryView: View {
     private func imported(_ document: BardoDocument) {
         docs.upsert(document)
         if !document.isPersonal { docs.offerSharing(document.id) }
-        docs.showToast(document.isPersonal ? "Documento personal creado a partir del archivo" : "Documento creado a partir del archivo")
+        docs.showToast(document.isPersonal ? "Documento personal creado a partir del archivo" : "Documento creado a partir del archivo", style: .success)
         actions.opened = .document(document.id)
     }
 
