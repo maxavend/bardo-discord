@@ -1,3 +1,4 @@
+import {reservedScope} from './private-access.js';
 // Abrir un canal desde fuera de Discord (web o app de escritorio). Ambas tienen
 // una identidad de Discord ya verificada (el «principal») y obtienen el mismo
 // token por canal que usa la Activity, con las mismas comprobaciones de siempre.
@@ -70,7 +71,7 @@ export async function handleChannelSession(request, env, principal, {ttlMs, link
   }
   const guildId = typeof payload?.guildId === 'string' ? payload.guildId.trim() : '';
   const channelId = typeof payload?.channelId === 'string' ? payload.channelId.trim() : '';
-  if (!ID_PATTERN.test(guildId) || !ID_PATTERN.test(channelId)) {
+  if (reservedScope(guildId) || reservedScope(channelId) || !ID_PATTERN.test(guildId) || !ID_PATTERN.test(channelId)) {
     return webError(400, 'invalid_channel', 'Ese canal no es válido. Elige otro.');
   }
   // Sin caché: abrir un canal siempre refleja los permisos actuales de Discord.

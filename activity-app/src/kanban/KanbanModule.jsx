@@ -1,3 +1,4 @@
+import {privateSpace, workspaceReadOnly} from '../private-workspace.js';
 import {ModuleReveal} from '../loading/ModuleEntry.jsx';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {ModuleSkeleton} from '../loading/LoadingSkeleton.jsx';
@@ -142,7 +143,7 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
         close();
       }
     }).catch(() => {
-      toast('Esa tarea ya no existe en este canal.');
+      toast('Esa tarea ya no está disponible.');
       close();
     });
   }, [cardId, loaded, openCard, remote, engine, go]);
@@ -230,7 +231,7 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
               <EmptyTitle>{expired ? 'Tu sesión de Bardo terminó' : 'No se pudieron cargar las tareas'}</EmptyTitle>
               <EmptyDescription>{expired
                 ? 'Vuelve a entrar para sincronizar tus cambios pendientes.'
-                : loadError.status === 403 ? 'No tienes acceso a este canal en Discord.' : 'Revisa tu conexión e inténtalo de nuevo.'}</EmptyDescription>
+                : loadError.status === 403 ? 'No tienes acceso al tablero.' : 'Revisa tu conexión e inténtalo de nuevo.'}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
               <Button variant="secondary" size="sm" onClick={() => expired ? window.location.reload() : void reloadKanban()}>
@@ -250,9 +251,9 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
       <div className="kanban-inner">
         <header className="kanban-page-header">
           <h1 id="kanban-title" tabIndex={-1}>Tareas</h1>
-          <Button size="lg" className="kanban-create-button" onClick={startQuickAdd}>
+          {!workspaceReadOnly() && <Button size="lg" className="kanban-create-button" onClick={startQuickAdd}>
             <Plus data-icon="inline-start" aria-hidden="true" /> Nueva tarea
-          </Button>
+          </Button>}
         </header>
         <div className="kanban-toolbar flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -341,12 +342,12 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
                   </>
                 )}
                 <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={() => setProjectsOpen(true)} className="cursor-pointer">
+                  {!workspaceReadOnly() && <DropdownMenuItem onClick={() => setProjectsOpen(true)} className="cursor-pointer">
                     <Folder className="size-4 text-muted-foreground" /> Proyectos…
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setTagsOpen(true)} className="cursor-pointer">
+                  </DropdownMenuItem>}
+                  {!workspaceReadOnly() && <DropdownMenuItem onClick={() => setTagsOpen(true)} className="cursor-pointer">
                     <Tags className="size-4 text-muted-foreground" /> Etiquetas…
-                  </DropdownMenuItem>
+                  </DropdownMenuItem>}
                   <DropdownMenuItem onClick={() => setArchivedOpen(true)} className="cursor-pointer">
                     <Archive className="size-4 text-muted-foreground" /> Tareas archivadas
                   </DropdownMenuItem>
@@ -394,11 +395,11 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
           onOpenCard={openCardById}
           onMoveCard={moveToColumn}
           onArchiveCard={archiveCard}
-          onOpenThread={remote ? openThread : null}
+          onOpenThread={remote && !privateSpace() ? openThread : null}
           onDropCard={(id, columnId, position) => engine.moveCard(id, columnId, position)}
           onDragStateChange={dragging => (dragging ? engine.pausePolling() : engine.resumePolling())}
-          columnActions={columnActions}
-          onAddColumn={addColumn}
+          columnActions={workspaceReadOnly() ? null : columnActions}
+          onAddColumn={workspaceReadOnly() ? null : addColumn}
           filtered={isFiltered}
         />
       </div>
@@ -459,7 +460,7 @@ export function KanbanModule({cardId = null, docs = [], go, onOpenDoc, quickAddR
         open={archivedOpen}
         remote={remote}
         loadArchived={loadArchived}
-        onRestore={card => engine.restoreCard(card)}
+        onRestore={workspaceReadOnly() ? null : card => engine.restoreCard(card)}
         onClose={() => setArchivedOpen(false)}
       />
       <TagsDialog

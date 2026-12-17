@@ -51,6 +51,13 @@ async function schedule(page) {
 test('el calendario conserva los controles, la selección móvil y el ajuste de altura', async ({page}) => {
   await page.emulateMedia({reducedMotion: 'no-preference'});
   await calendar(page);
+  const heading = page.locator('.mc-toolbar h2');
+  if (page.viewportSize().width < 768) {
+    await expect(heading.locator('.mc-compact-title')).toBeVisible();
+    await expect(heading.locator('.mc-compact-title')).toHaveText(/^[A-Z][a-z]{2}\. \d{4}$/);
+  } else if (page.viewportSize().width >= 1024) {
+    await expect(heading.locator('.mc-full-title')).toBeVisible();
+  }
   const frame = page.locator('.mc-panel .t-resize');
   await expect(frame).toHaveCSS('transition-property', 'height');
   const next = button(page, 'Período siguiente');

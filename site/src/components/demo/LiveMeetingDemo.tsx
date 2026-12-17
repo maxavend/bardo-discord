@@ -77,7 +77,7 @@ export function LiveMeetingDemo({ className }: { className?: string }) {
             <MaterialMorphShape size={18} color="accent" isPaused={paused || !visible} isActive={!finished} isCompleted={finished} />
           </div>
           <div className="mt-2 flex w-5 flex-1 justify-center">
-            <MaterialWavyProgress value={progress} isPaused={paused || finished || reduced || !visible} className="h-full" />
+            <MaterialWavyProgress value={progress} isPaused={paused} staticProgress={finished || reduced || !visible} className="h-full" />
           </div>
         </div>
 

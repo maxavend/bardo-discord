@@ -1,3 +1,4 @@
+import {privateSpace, workspaceReadOnly} from '../private-workspace.js';
 import {useEffect, useId, useState} from 'react';
 import {
   Archive,
@@ -48,7 +49,7 @@ import {shareBardoLinkWithFeedback} from '../share-link.js';
 import {OverlayScrollArea} from '@/components/ui/scroll-area';
 import {MemberIdPicker} from '../planner/PlannerMemberPicker.jsx';
 import {KANBAN_LIMITS, KANBAN_PRIORITIES, KANBAN_PRIORITY_LABELS} from './kanban-shared.js';
-import {KANBAN_DIALOG_CLASS, KANBAN_DIALOG_SCROLL_CLASS, AssigneeAvatar, ColorPicker, ProjectChip, TAG_COLOR_HEX, TagChip, discordChannelUrl, dueState, formatDueDate} from './kanban-ui.jsx';
+import {KANBAN_DIALOG_CLASS, KANBAN_DIALOG_SCROLL_CLASS, AssigneeAvatar, ColorPicker, PriorityBadge, ProjectChip, TAG_COLOR_HEX, TagChip, discordChannelUrl, dueState, formatDueDate} from './kanban-ui.jsx';
 import {newKanbanId} from './kanban-sync.js';
 
 const NOTICE_ERRORS = {
@@ -364,9 +365,9 @@ function DocLinks({card, docs, onChange, onOpenDoc}) {
         />
         <PopoverContent align="start" className="w-72 p-0">
           <Command>
-            <CommandInput placeholder="Buscar documento del canal…" className="text-xs" />
+            <CommandInput placeholder="Buscar documento…" className="text-xs" />
             <CommandList className="max-h-60">
-              <CommandEmpty>{docs.length ? 'Ningún documento coincide con la búsqueda.' : 'Este canal todavía no tiene documentos.'}</CommandEmpty>
+              <CommandEmpty>{docs.length ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay documentos.'}</CommandEmpty>
               <CommandGroup>
                 {available.map(doc => (
                   <CommandItem
@@ -450,7 +451,7 @@ export function KanbanCardDialog({
   const projects = board?.projects || [];
   const column = columns.find(item => item.id === card.columnId);
   const doneId = columns.find(item => item.isDone)?.id || null;
-  const problems = noticeProblems(card);
+  const problems = privateSpace() ? [] : noticeProblems(card);
   const due = dueState(card, today, doneId);
 
   const patch = fields => onPatch(card.id, fields);
@@ -475,6 +476,34 @@ export function KanbanCardDialog({
         className={KANBAN_DIALOG_CLASS}
       >
         <OverlayScrollArea className={KANBAN_DIALOG_SCROLL_CLASS} contentClassName="grid grid-cols-[minmax(0,1fr)] gap-5 p-7 pt-4">
+        {workspaceReadOnly() ? <>
+          <DialogHeader>
+            <span className="text-xs text-muted-foreground">#{card.number} · {column?.name} · Solo lectura</span>
+            <DialogTitle className="wrap-anywhere">{card.title}</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <PriorityBadge priority={card.priority} />
+            {projects.filter(item => item.id === card.projectId).map(item => <ProjectChip key={item.id} project={item} />)}
+            {tags.filter(tag => card.tagIds?.includes(tag.id)).map(tag => <TagChip key={tag.id} tag={tag} />)}
+            <span className="wrap-anywhere">{card.assignee?.name || 'Sin responsable'}</span>
+            {card.dueDate && <span>Vence {formatDueDate(card.dueDate, today)}</span>}
+          </div>
+          {card.description && <p className="whitespace-pre-wrap wrap-anywhere text-sm">{card.description}</p>}
+          {card.subtasks?.length > 0 && <ul className="grid gap-2 text-sm" aria-label="Subtareas">
+            {card.subtasks.map(item => <li className="flex items-center gap-2 wrap-anywhere" key={item.id}>
+              <Checkbox checked={item.done} disabled aria-label={item.text} /> {item.text}
+            </li>)}
+          </ul>}
+          {card.docIds?.map(id => <Button variant="link" key={id} className="justify-start truncate" onClick={() => onOpenDoc(id)}>
+            <FileText aria-hidden="true" />{docs.find(item => item.id === id)?.title || 'Abrir documento'}
+          </Button>)}
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => void shareBardoLinkWithFeedback('task', card)}>
+              <Link aria-hidden="true" /> Compartir enlace
+            </Button>
+            <Button onClick={onClose}>Listo</Button>
+          </DialogFooter>
+        </> : <>
         <DialogHeader className="gap-2">
           <div className="flex items-center gap-2 pr-1">
             <span className="text-xs font-medium tabular-nums text-muted-foreground">#{card.number}</span>
@@ -643,15 +672,16 @@ export function KanbanCardDialog({
           <DocLinks card={card} docs={docs} onChange={docIds => patch({docIds})} onOpenDoc={onOpenDoc} />
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        {!privateSpace() && <div className="flex flex-col gap-1.5">
           <SectionLabel icon={MessagesSquare}>Conversación</SectionLabel>
           <ThreadSection card={card} board={board} capabilities={capabilities} remote={remote} onOpenThread={openThread} busy={threadBusy} />
-        </div>
+        </div>}
 
         <DialogFooter className="items-center sm:justify-end">
           {card.pending && <p className="text-[11px] text-muted-foreground" role="status">Guardando…</p>}
           <Button onClick={onClose} className="h-9 px-5">Listo</Button>
         </DialogFooter>
+        </>}
         </OverlayScrollArea>
       </DialogContent>
     </Dialog>

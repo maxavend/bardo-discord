@@ -327,8 +327,10 @@ Además de la Activity, Bardo puede usarse como una web aparte y desde herramien
 
 ### Web
 
-- Se entra solo con Discord: no hay cuentas propias y solo se pide el permiso `identify`.
-- La raíz abre **Mis servidores**. Elige un servidor y después un canal; los canales recientes son accesos explícitos y los enlaces directos siguen abriendo su canal.
+- Entra con Discord para abrir tu espacio **Personal** o los espacios privados a los que te han invitado. Solo se solicita el permiso `identify`.
+- Para trabajar con otras personas, elige **Nuevo espacio** y crea una invitación de lectura o edición en **Personas y permisos**. Cada enlace sirve una vez y vence en siete días. El propietario puede revocarlo, ajustar permisos por nota, quitar miembros y transferir la propiedad.
+- **Abrir espacio** lleva al editor completo, reuniones, calendario, tareas y notas de voz. Las grabaciones locales siguen siendo personales. Para compartir una sola nota desde Personal, elige **Compartir** y habilita la lectura o la edición por enlace. Para dejar de compartirla elige **Solo tú**.
+- Con Discord la raíz abre **Mis servidores**. Elige un servidor y después un canal; los canales recientes son accesos explícitos y los enlaces directos siguen abriendo su canal.
 - Aparecen los servidores donde están la persona y el bot, con los canales que esa persona puede ver. La búsqueda y los avisos distinguen servidores sin canales, permisos y fallos temporales; si falla una parte de Discord, los otros servidores siguen disponibles.
 - Dentro de cada servidor, los canales con contenido aparecen primero, ordenados por última actualización y con cantidades de documentos, reuniones y tareas sin archivar. Los canales vacíos siguen accesibles y la búsqueda abarca ambos grupos. El resumen respeta los permisos de Discord y excluye documentos personales; si falla, puedes seguir entrando a los canales y reintentarlo.
 - Para volver a **Mis servidores**, usa el enlace directo del encabezado en móvil, el nombre del espacio o el menú de usuario. La búsqueda y el regreso permanecen visibles al recorrer los canales. Desde el inicio también puedes agregar Bardo a Discord, cambiar el tema y gestionar tus conexiones de IA.
@@ -336,7 +338,7 @@ Además de la Activity, Bardo puede usarse como una web aparte y desde herramien
 
 ### Bardo Desktop (macOS y Windows)
 
-[`apps/desktop`](apps/desktop) es **Bardo Desktop**, Bardo como app instalable (Electron). Muestra la misma web y entra igual, solo con Discord: el navegador del sistema abre Discord y la app recibe la sesión. Recuerda el último canal, trae menú nativo, atajos (`⌘P` para ir a un canal, `⌘N` para un documento nuevo, `⌘1`–`⌘4` para cada sección), una bienvenida de primer uso, enlaces `bardo://` y actualizaciones automáticas. El servidor la trata como cliente OAuth de primera parte (`bardo_desktop`, permiso `bardo:app`, rutas `/api/app/*`). Instalación, firma y publicación: [apps/desktop/README.md](apps/desktop/README.md).
+[`apps/desktop`](apps/desktop) es **Bardo Desktop**, Bardo como app instalable (Electron). Muestra la misma web. El navegador del sistema confirma la cuenta elegida y la app recibe una sesión de Bardo. Recuerda el último canal, trae menú nativo, atajos (`⌘P` para ir a un canal, `⌘N` para un documento nuevo, `⌘1`–`⌘4` para cada sección), una bienvenida de primer uso, enlaces `bardo://` y actualizaciones automáticas. El servidor la trata como cliente OAuth de primera parte (`bardo_desktop`, permiso `bardo:app`, rutas `/api/app/*`). Instalación, firma y publicación: [apps/desktop/README.md](apps/desktop/README.md).
 
 ### Servidor MCP
 

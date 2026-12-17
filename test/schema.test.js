@@ -112,6 +112,9 @@ test('cada export de db.js ejecuta su SQL contra el esquema final sin errores de
       await d1.batch([db.insertDocumentStatement(d1, 'private-doc', doc),
         db.insertSpaceDocumentStatement(d1, 'private-doc', 'private', 'u1')]);
     },
+    listDocumentScope: () => db.listDocumentScope(d1, {space: 'channel', userId: 'u1', privateSpace: spaces[1]}),
+    privateDocumentRole: () => db.privateDocumentRole(d1, 'private', 'u1', 'private-doc'),
+    movePersonalDocumentToSpace: () => db.movePersonalDocumentToSpace(d1, 'd-none', 'u1', 'private'),
     listSpaceDocuments: () => Promise.all(spaces.map(space => db.listSpaceDocuments(d1, space, 'u1'))),
     loadSpaceDocument: () => Promise.all(spaces.flatMap(space => [true, false].map(onlyId =>
       db.loadSpaceDocument(d1, space, 'u1', 'd1', {onlyId})))),

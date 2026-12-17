@@ -1,3 +1,4 @@
+import {privateSpace} from './private-workspace.js';
 // Compartir un documento personal: quien es dueño decide quién puede abrir el
 // enlace (nadie, leer o editar) y desde aquí lo envía con «Compartir enlace».
 // Llevarlo a un canal es otra decisión, con su propia confirmación.
@@ -110,13 +111,15 @@ export function MoveToChannelDialog({doc, channel, onConfirm, onCancel}) {
         <AlertDialogHeader>
           <AlertDialogTitle>¿Llevar a {channel}?</AlertDialogTitle>
           <AlertDialogDescription>
-            «{doc?.title || 'Sin título'}» dejará de ser personal: lo verá y podrá editarlo quien tenga acceso a {channel}.
-            {shared ? ' Su enlace actual ya no dará acceso a quien no esté en el canal.' : ''}
+            {privateSpace()
+              ? `«${doc?.title || 'Sin título'}» dejará de ser personal. Quienes estén en ${channel} podrán abrirlo según sus permisos.`
+              : `«${doc?.title || 'Sin título'}» dejará de ser personal: lo verá y podrá editarlo quien tenga acceso a ${channel}.`}
+            {shared ? ' El enlace personal dejará de funcionar.' : ''}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={onCancel}>Cancelar</AlertDialogCancel>
-          <AlertDialogAction onClick={() => onConfirm(doc?.id)}>Llevar al canal</AlertDialogAction>
+          <AlertDialogAction onClick={() => onConfirm(doc?.id)}>{privateSpace() ? 'Llevar al espacio' : 'Llevar al canal'}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

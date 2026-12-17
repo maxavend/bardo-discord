@@ -1,3 +1,4 @@
+import {identifySpace, privateSpaceId, reservedScope} from './private-access.js';
 import {
   deleteDocsSession,
   deleteExpiredDocsSessions,
@@ -203,6 +204,9 @@ export async function mintChannelSession(env, {userId, username, avatar, guildId
 export async function requireDocsSession(request, env) {
   if (!env.DB) return { error: apiError(503, 'database_unavailable', 'Bardo no está disponible en este momento. Inténtalo de nuevo en unos minutos.') };
   const internal = internalSessions.get(request);
+  if (internal && (reservedScope(internal.guildId) || reservedScope(internal.channelId))) {
+    return {error: apiError(403, 'space_forbidden', 'Este espacio no está disponible por MCP.')};
+  }
   if (internal) return { session: internal, tokenHash: null };
   const authorization = request.headers.get('authorization') || '';
   const match = authorization.match(/^Bearer\s+(.+)$/i);
@@ -223,6 +227,15 @@ export async function requireDocsSession(request, env) {
   const limited = await enforceUserRateLimit(env, session.userId);
   if (limited) return {error: limited};
 
+  if (reservedScope(session.guildId) || reservedScope(session.channelId)) {
+    const id = privateSpaceId(session);
+    const space = id && await identifySpace(env.DB, id, session.userId);
+    if (!space) {
+      await deleteDocsSession(env.DB, tokenHash);
+      return {error: apiError(403, 'space_forbidden', 'Ya no tienes acceso a este espacio.')};
+    }
+    session.privateSpace = space;
+  }
   return { session, tokenHash };
 }
 
@@ -241,6 +254,7 @@ export async function handleDiscordAuthApi(request, url, env) {
   const guildId = typeof payload?.guildId === 'string' ? payload.guildId.trim() : '';
   const channelId = typeof payload?.channelId === 'string' ? payload.channelId.trim() : '';
   if (!code) return authError(400, 'code_required', 'Discord no entregó la autorización. Vuelve a abrir Bardo y acepta el permiso.');
+  if (reservedScope(guildId) || reservedScope(channelId)) return authError(400, 'invalid_channel', 'El canal de Discord no es válido.');
   if (!guildId) return authError(400, 'guild_required', 'Abre Bardo dentro de un servidor de Discord.');
   if (!channelId) return authError(400, 'channel_required', 'Abre Bardo desde un canal de Discord.');
 

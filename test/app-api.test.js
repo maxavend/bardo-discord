@@ -5,7 +5,7 @@ import worker from '../src/worker.js';
 import {pkceChallenge, randomToken} from '../src/web-auth.js';
 import {cleanupWebAndMcp} from '../src/web-db.js';
 import {CHANNEL, GUILD} from './helpers/sqlite-d1.js';
-import {PRIVATE_CHANNEL, WEB_ORIGIN, createBrowser, createWebEnv} from './helpers/web-fixtures.js';
+import {PRIVATE_CHANNEL, WEB_ORIGIN, createBrowser, createWebDiscordFetch, createWebEnv} from './helpers/web-fixtures.js';
 
 const CLIENT_ID = 'bardo_desktop';
 const REDIRECT_URI = 'http://127.0.0.1:53111/oauth/callback';
@@ -28,11 +28,11 @@ const form = values => ({
 });
 const bearer = token => ({headers: {Authorization: `Bearer ${token}`}});
 
-function authorizeQuery({clientId = CLIENT_ID, scope = APP_SCOPES, challenge, state = 'estado-1'}) {
+function authorizeQuery({redirectUri = REDIRECT_URI, clientId = CLIENT_ID, scope = APP_SCOPES, challenge, state = 'estado-1'}) {
   return new URLSearchParams({
     client_id: clientId,
     response_type: 'code',
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: redirectUri,
     code_challenge: challenge,
     code_challenge_method: 'S256',
     scope,
@@ -41,10 +41,10 @@ function authorizeQuery({clientId = CLIENT_ID, scope = APP_SCOPES, challenge, st
 }
 
 /** Lo que hace la app: abre el navegador, la persona confirma y la app canjea el código. */
-async function signIn(context, {clientId = CLIENT_ID, scope = APP_SCOPES} = {}) {
+async function signIn(context, {redirectUri = REDIRECT_URI, clientId = CLIENT_ID, scope = APP_SCOPES} = {}) {
   const browser = createBrowser(worker, context.env);
   const verifier = randomToken(48);
-  const path = `/oauth/authorize?${authorizeQuery({clientId, scope, challenge: await pkceChallenge(verifier)})}`;
+  const path = `/oauth/authorize?${authorizeQuery({redirectUri, clientId, scope, challenge: await pkceChallenge(verifier)})}`;
   let page = await browser.fetch(path);
   if (page.status === 302) {
     await browser.login(path);
@@ -56,14 +56,14 @@ async function signIn(context, {clientId = CLIENT_ID, scope = APP_SCOPES} = {}) 
   const answer = await browser.fetch('/oauth/authorize', form({consent, decision: 'allow'}));
   assert.equal(answer.status, 303);
   const location = new URL(answer.headers.get('location'));
-  assert.equal(location.origin, 'http://127.0.0.1:53111');
+  assert.equal(location.href.split('?')[0], redirectUri);
   assert.equal(location.searchParams.get('state'), 'estado-1');
   const fetchApp = appFetch(context.env);
   const tokenResponse = await fetchApp('/oauth/token', form({
     grant_type: 'authorization_code',
     code: location.searchParams.get('code'),
     client_id: clientId,
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: redirectUri,
     code_verifier: verifier,
   }));
   assert.equal(tokenResponse.status, 200);
@@ -206,4 +206,53 @@ test('sin WEB_ORIGIN la API de la app no existe', async () => {
   const context = createWebEnv({}, {WEB_ORIGIN: ''});
   const response = await appFetch(context.env)('/api/app/version');
   assert.equal(response.status, 404);
+});
+
+test('Desktop puede crear un espacio, cambiar su nombre y revocar una invitación con su sesión de app', async () => {
+  const {fetchApp, tokens} = await signIn(createWebEnv());
+  const headers = {...bearer(tokens.access_token).headers, 'Content-Type': 'application/json'};
+  const api = (path, method = 'GET', body) => fetchApp('/api/app/private-spaces' + path, {
+    headers, method, body: JSON.stringify(body),
+  });
+  const {space} = await (await api('', 'POST', {name: 'Estudio'})).json();
+  const base = '/' + space.id;
+  assert.equal((await api(base, 'PATCH', {name: 'Equipo'})).status, 200);
+  assert.equal((await (await api(base)).json()).space.name, 'Equipo');
+  assert.equal((await api(base + '/invites', 'POST', {role: 'viewer'})).status, 201);
+  const {invites} = await (await api(base)).json();
+  assert.equal((await api(base + '/invites/' + invites[0].id, 'DELETE')).status, 200);
+});
+
+test('la web y React Native comparten permisos sin abrir un canal', async () => {
+  const context = createWebEnv();
+  const {env} = context;
+  const owner = createBrowser(worker, env);
+  await owner.login('/?private=1');
+  const web = (path, method, body) => owner.fetch('/api/web/private-spaces' + path, {
+    method, body: JSON.stringify(body), headers: {'content-type': 'application/json'},
+  });
+  const {space} = await (await web('', 'POST', {name: 'Web y móvil'})).json();
+  const base = '/' + space.id;
+  const {token} = await (await web(base + '/invites', 'POST', {role: 'viewer'})).json();
+  const userId = '222222222222222222';
+  env.DISCORD_FETCH = createWebDiscordFetch({userId});
+  const {fetchApp, tokens} = await signIn(context, {clientId: 'bardo_mobile', redirectUri: 'bardo://oauth/callback'});
+  const app = (path, method = 'GET', body) => fetchApp('/api/app/private-spaces' + path, {
+    method, body: JSON.stringify(body), headers: {...bearer(tokens.access_token).headers, 'content-type': 'application/json'},
+  });
+  assert.equal((await app('/invite', 'POST', {previewToken: token})).status, 200);
+  assert.equal((await app('/invite', 'POST', {token})).status, 200);
+  const {document} = await (await web(base + '/documents', 'POST', {title: 'Evento', markdown: 'Inicio'})).json();
+  const path = base + '/documents/' + document.id;
+  const edit = {title: 'Evento', markdown: 'Desde iPhone', baseUpdatedAt: document.updatedAt};
+  assert.equal((await app(path, 'PATCH', edit)).status, 403);
+  await web(path, 'PATCH', {permission: {role: 'editor', userId}});
+  assert.equal((await app(path, 'PATCH', edit)).status, 200);
+  assert.equal((await (await web(path, 'GET')).json()).document.markdown, edit.markdown);
+  await web(base, 'PATCH', {action: 'transfer', userId});
+  assert.equal((await app(base, 'PATCH', {action: 'archive'})).status, 200);
+  assert.equal((await web(path, 'PATCH', edit)).status, 403);
+  assert.equal((await app(base, 'PATCH', {action: 'restore'})).status, 200);
+  assert.equal((await web(base, 'DELETE')).status, 200);
+  assert.equal((await web(path, 'GET')).status, 404);
 });

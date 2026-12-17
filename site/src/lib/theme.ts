@@ -25,10 +25,14 @@ function apply(theme: 'dark' | 'light') {
 
 apply(preference() || (query.matches ? 'dark' : 'light'));
 document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]').forEach(button => {
-  button.addEventListener('click', () => {
+  button.addEventListener('click', event => {
     const next = root.classList.contains('dark') ? 'light' : 'dark';
     try { localStorage.setItem(key, next); } catch { /* The toggle still works when storage is unavailable. */ }
-    apply(next);
+    if (event.detail && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(() => apply(next));
+    } else {
+      apply(next);
+    }
   });
 });
 query.addEventListener('change', () => { if (!preference()) apply(query.matches ? 'dark' : 'light'); });

@@ -4,11 +4,11 @@ import LegalLayout from '@/layouts/LegalLayout.astro';
 <LegalLayout
   title="Privacidad"
   description="Qué datos usa Bardo, para qué y cómo pedir que se borren."
-  updated="16 de noviembre de 2026"
-  updatedIso="2026-11-16"
+  updated="16 de diciembre de 2026"
+  updatedIso="2026-12-16"
 >
   <p class="lead">
-    Bardo guarda lo justo para que tu equipo trabaje en su canal de Discord. Aquí está qué datos usa, para qué y cómo pedir que se borren.
+    Aquí puedes consultar qué datos usa Bardo en Discord y en tus espacios privados, para qué los usa y cómo pedir que se borren.
   </p>
 
   <h2>Este sitio informativo</h2>
@@ -26,10 +26,10 @@ import LegalLayout from '@/layouts/LegalLayout.astro';
   </ul>
   <p>Bardo no lee los mensajes del canal: solo publica avisos, tarjetas de documentos e hilos de tareas. Para saber si puedes ver un canal, consulta tus permisos a Discord.</p>
 
-  <h2>Bardo en el navegador</h2>
+  <h2>Bardo en el navegador y en la app de escritorio</h2>
   <p>
-    Inicias sesión con tu cuenta de Discord. Bardo pide el permiso <strong>identify</strong> para obtener tu identificador,
-    tu nombre visible (o tu nombre de usuario) y tu avatar. Bardo guarda esos datos en tu sesión y descarta el token de Discord después de consultar tu perfil.
+    Cuando eliges Discord, Bardo pide el permiso <strong>identify</strong> para obtener tu identificador,
+    tu nombre visible (o tu nombre de usuario) y tu avatar. Bardo guarda esos datos en tu sesión y descarta el token de Discord después de consultar tu perfil. Bardo conserva el identificador de la cuenta, el proveedor, el nombre visible y la fecha de creación del perfil.
   </p>
   <p>
     Bardo consulta los permisos de Discord para mostrarte los canales que puedes ver en los servidores donde está instalado el bot.
@@ -37,15 +37,28 @@ import LegalLayout from '@/layouts/LegalLayout.astro';
     Puedes usar <strong>Cerrar sesión</strong> en el menú de usuario para terminar esa sesión y el acceso a los canales desde ella.
   </p>
 
+  <h2>Espacios privados</h2>
+  <p>
+    Tus documentos personales son privados salvo que actives un enlace de lectura o edición. Cualquier persona
+    que inicie sesión y tenga ese enlace podrá usar el permiso elegido hasta que lo desactives.
+    Las invitaciones a un espacio permiten un solo uso y vencen en siete días. Si necesitas iniciar sesión
+    al abrir una invitación, el navegador conserva temporalmente el enlace en esa pestaña.
+  </p>
+  <p>
+    Al aceptar una invitación, Bardo registra tu cuenta, nombre, permiso y fecha de ingreso.
+    Las otras personas del espacio pueden ver tu nombre. Quien administra el espacio puede ajustar
+    los permisos de cada documento y retirar el acceso. En estos espacios no se envían avisos a Discord.
+  </p>
+
   <h2>Lo que creas en Bardo</h2>
   <ul>
     <li><strong>Docs:</strong> título, descripción, contenido, autoría y fecha del último cambio de cada documento. Los archivos que importas se convierten a documento y el archivo original se elimina.</li>
     <li><strong>Reuniones:</strong> agenda, tiempos, acuerdos y resumen.</li>
-    <li><strong>Tareas:</strong> tarjetas, responsables, fechas, etiquetas y subtareas. Al asignar una tarea, el bot de Bardo avisa en el canal y envía un mensaje directo sin la descripción.</li>
+    <li><strong>Tareas:</strong> tarjetas, responsables, fechas, etiquetas y subtareas. En Discord, según tus ajustes, el bot de Bardo avisa en el canal y envía un mensaje directo sin la descripción.</li>
     <li><strong>Ajustes:</strong> el nombre del espacio, la zona horaria del canal y tus preferencias.</li>
   </ul>
   <p>
-    Todo esto se guarda en Cloudflare (Workers y D1) y lo ve quien tenga acceso a ese canal en Discord.
+    Todo esto se guarda en Cloudflare (Workers y D1) y lo ve quien tenga acceso al canal de Discord, al espacio privado o al documento correspondiente.
     Los borradores y los audios grabados antes quedan en tu dispositivo, no en nuestros servidores.
   </p>
 

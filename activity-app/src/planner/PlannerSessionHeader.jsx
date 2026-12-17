@@ -203,9 +203,9 @@ export function PlannerSessionHeader({
                 <IconButton label="Copiar anuncio" onClick={onCopyAnnouncement}>
                   <CopyIcon className="size-4" />
                 </IconButton>
-                <IconButton label="Editar reunión" onClick={onToggleEditMode}>
+                {onToggleEditMode && <IconButton label="Editar reunión" onClick={onToggleEditMode}>
                   <Pencil className="size-4" />
-                </IconButton>
+                </IconButton>}
               </>
             )}
 
@@ -228,7 +228,7 @@ export function PlannerSessionHeader({
               >
                 <PlayIcon className="size-3.5" /> <span>Reanudar</span>
               </Button>
-            ) : isIdleView ? (
+            ) : isIdleView && onStartSession ? (
               <Button
                 variant="default"
                 size="sm"
@@ -245,7 +245,7 @@ export function PlannerSessionHeader({
                 variant="default"
                 size="sm"
                 onClick={() => onTabChange('recap')}
-                className="hidden sm:inline-flex font-medium h-8 px-3.5"
+                className={onStartSession ? 'hidden sm:inline-flex font-medium h-8 px-3.5' : 'inline-flex font-medium h-8 px-3.5'}
               >
                 <FileTextIcon className="size-3.5" /> <span>Ver resumen</span>
               </Button>
@@ -277,7 +277,7 @@ export function PlannerSessionHeader({
                     </DropdownMenuItem>
                   )}
                   {/* Idle view shows these as icon buttons; never while live (editing hides the dock). */}
-                  {!isIdleView && !isEditing && !isRunning && !isPaused && (
+                  {onToggleEditMode && !isIdleView && !isEditing && !isRunning && !isPaused && (
                     <DropdownMenuItem onClick={onToggleEditMode}>
                       <Pencil className="size-4 text-muted-foreground" />
                       <span>Editar reunión</span>
@@ -308,6 +308,7 @@ export function PlannerSessionHeader({
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuGroup>
+                {onNewCleanSession && <>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                   <DropdownMenuItem onClick={onNewCleanSession}>
@@ -326,6 +327,7 @@ export function PlannerSessionHeader({
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuGroup>
+                </>}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -578,7 +580,7 @@ export function PlannerSessionHeader({
             </div>
         )}
 
-        {!isEditing && !hasBlocks && !isRunning && !isPaused && !isCompleted && !isInterrupted && (
+        {onStartSession && !isEditing && !hasBlocks && !isRunning && !isPaused && !isCompleted && !isInterrupted && (
           <p id={startHintId} role="status" className="mt-2 text-xs text-muted-foreground">
             {MEETING_COPY.needsBlock} para poder iniciar la reunión.
           </p>

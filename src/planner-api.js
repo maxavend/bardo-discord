@@ -1,9 +1,10 @@
 import { canonicalMeetingZone, civilMeetingTime, resolveMeetingTime } from './meeting-time.js';
 import { requireDocsSession } from './discord-auth.js';
+import { canEditPrivateSpace, privateMembers } from './private-members.js';
 import { loadEffectiveSettings, loadUserSettings } from './settings-db.js';
 import { buildAgreementDmPayload } from './components.js';
 import { getChannel, sendDirectMessage } from './discord-bot.js';
-import { settingsDefaults } from './settings-api.js';
+import { sessionWorkspaceName, settingsDefaults } from './settings-api.js';
 import { MAX_DM_AGREEMENTS, MAX_DM_PEOPLE } from './limits.js';
 import { decodeHistoryCursor, encodeHistoryCursor } from './history-cursor.js';
 import {
@@ -25,7 +26,6 @@ import {
   loadLiveSessionState,
   loadPlannerSession,
   loadPlannerSessionOwner,
-  loadWorkspaceName,
   saveLiveSessionState,
   savePlannerSession,
   updatePlannerSession,
@@ -464,8 +464,10 @@ async function handleSingle(request, env, session, route) {
       return apiError(409, 'not_archived', 'Archiva la reunión antes de eliminarla definitivamente.');
     }
     const isAuthor = existing.createdBy && String(existing.createdBy) === String(session.userId);
-    if (!isAuthor && !(await createDiscordPermissionChecker(env, session.guildId, session.userId).canModerateDocuments(session.channelId))) {
-      return apiError(403, 'forbidden', 'Solo quien creó la reunión o quien modera el canal puede eliminarla definitivamente.');
+    const canDelete = isAuthor || (session.privateSpace ? session.privateSpace.role === 'owner'
+      : await createDiscordPermissionChecker(env, session.guildId, session.userId).canModerateDocuments(session.channelId));
+    if (!canDelete) {
+      return apiError(403, 'forbidden', 'Solo quien creó la reunión o quien administra el espacio puede eliminarla definitivamente.');
     }
     const deleted = await deletePlannerSessionPermanently(env.DB, sessionId, session.guildId, session.channelId);
     if (!deleted) return notFound();
@@ -520,6 +522,19 @@ async function handleSingle(request, env, session, route) {
   return methodNotAllowed();
 }
 
+async function privateContext(db, session) {
+  const {privateSpace, guildId, channelId} = session;
+  const {members, truncated} = await privateMembers(db, session);
+  const isOwner = privateSpace.role === 'owner';
+  const canEdit = canEditPrivateSpace(privateSpace);
+  return {
+    guildId, channelId, channelName: null, guildName: null, guildIcon: null,
+    memberDirectory: {mode: 'list', complete: !truncated},
+    roles: [], members,
+    permissions: {canView: true, canManage: isOwner && canEdit, isHost: canEdit, isOwner, canEdit},
+  };
+}
+
 async function routePlannerApi(request, url, env) {
   const isContextRoute = url.pathname === DISCORD_CONTEXT_PATH;
   const isMemberSearch = url.pathname === '/api/discord/members';
@@ -542,12 +557,23 @@ async function routePlannerApi(request, url, env) {
   const accessEnv = checkChannel || (freshRead && request.method === 'GET')
     ? {...env, DISCORD_PERMISSION_CACHE_TTL_MS: 0}
     : env;
-  const hasAccess = await canUserViewChannel(accessEnv, session.guildId, session.userId, session.channelId);
-  if (!hasAccess) {
+  if (session.privateSpace) {
+    if (plannerRoute?.action === 'agreements-dm') {
+      return apiError(403, 'discord_only', 'Los mensajes directos solo están disponibles en Discord.');
+    }
+    if (plannerRoute && request.method !== 'GET' && !canEditPrivateSpace(session.privateSpace)) {
+      return apiError(403, 'forbidden', 'Solo puedes consultar las reuniones de este espacio.');
+    }
+  } else if (!(await canUserViewChannel(accessEnv, session.guildId, session.userId, session.channelId))) {
     return apiError(403, 'forbidden', 'No tienes permiso para acceder a este canal de Discord.');
   }
   if (checkChannel) {
-    return new Response(null, {status: 200, headers: {'Cache-Control': 'private, no-store'}});
+    const headers = new Headers({'Cache-Control': 'private, no-store'});
+    if (session.privateSpace) {
+      headers.set('X-Bardo-Space-Role', session.privateSpace.role);
+      headers.set('X-Bardo-Space-Archived', session.privateSpace.archivedAt ? '1' : '0');
+    }
+    return new Response(null, {status: 200, headers});
   }
 
   if (isMemberSearch) {
@@ -556,21 +582,23 @@ async function routePlannerApi(request, url, env) {
     if (query.length < 2 || query.length > 100) return apiError(400, 'invalid_query', 'Escribe entre 2 y 100 caracteres para buscar por nombre o apodo.');
     const waitMs = memberSearchWaitMs(session.userId);
     if (waitMs) return apiError(429, 'rate_limited', 'Estás buscando muy rápido. Espera unos segundos.', { retryAfterMs: waitMs });
-    return json(await searchGuildMembers(env, session.guildId, query));
+    return json(session.privateSpace ? await privateMembers(env.DB, session, {query})
+      : await searchGuildMembers(env, session.guildId, query));
   }
 
   // 1. Channel Context: roles, members, permissions
   if (isContextRoute && request.method === 'GET') {
-    const context = await getUserChannelContext(env, session.guildId, session.userId, session.channelId);
+    const context = session.privateSpace ? await privateContext(env.DB, session)
+      : await getUserChannelContext(env, session.guildId, session.userId, session.channelId);
     const [workspaceName, settings] = env.DB
       ? await Promise.all([
-        loadWorkspaceName(env.DB, session.guildId, session.channelId),
+        sessionWorkspaceName(env.DB, session),
         loadEffectiveSettings(env.DB, session.guildId, session.channelId, settingsDefaults(env)),
       ])
       : [null, null];
     return json({
       ...context,
-      workspaceName: workspaceName || null,
+      workspaceName,
       timeZone: settings?.timeZone || null,
       timeZoneSource: settings?.sources?.timeZone || null,
     });

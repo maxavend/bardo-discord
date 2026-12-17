@@ -232,7 +232,7 @@ function KanbanColumnImpl({
           </h2>
           <span className="text-xs tabular-nums text-muted-foreground" aria-label={totalCount === 1 ? '1 tarea' : `${totalCount} tareas`}>{totalCount}</span>
           <span className="ml-auto">
-            <ColumnMenu column={column} index={index} columnCount={columnCount} {...columnActions} />
+            {columnActions && <ColumnMenu column={column} index={index} columnCount={columnCount} {...columnActions} />}
           </span>
         </header>
       )}
@@ -263,7 +263,7 @@ function KanbanColumnImpl({
           {visibleIds.slice(visibleCount).map(renderCard)}
         </ul>
       </SortableContext>
-      {!column.isDone && (
+      {columnActions && !column.isDone && (
         <QuickAddCard
           columnId={column.id}
           columnName={column.name}

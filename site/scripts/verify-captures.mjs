@@ -10,7 +10,7 @@ const pinned = sourceMode === 'pinned';
 const sourceRef = pinned ? manifest.source.sha : manifest.source.ref;
 const git = args => execFileSync('git', args, {cwd: site, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trim();
 const files = [];
-for (const scene of ['03-lector', '05-agenda', '07-resumen', '09-tablero']) {
+for (const scene of ['inicio', 'personal', 'invitacion', 'documento', 'calendario', 'tablero']) {
   for (const theme of ['light', 'dark']) for (const device of ['desktop', 'mobile']) {
     const frame = manifest.captures[scene]?.[theme]?.[device];
     if (!frame || !frame.src.startsWith(`/capturas/${manifest.source.sha.slice(0, 12)}/`) || !existsSync(resolve(site, `public${frame.src}`))) {
@@ -40,7 +40,7 @@ if (pinned) {
     catch { throw new Error(`Pinned capture is not committed: ${file}`); }
     if (git(['hash-object', '--no-filters', '--', file]) !== committed) throw new Error(`Pinned capture changed: ${file}`);
   }
-  console.log(`16 historical captures verified · pinned ${sourceRef} · Activity tree and committed image hashes match; screenshots were not refreshed`);
+  console.log(`24 historical captures verified · pinned ${sourceRef} · Activity tree and committed image hashes match; screenshots were not refreshed`);
 } else {
-  console.log(`16 captures verified · ${sourceRef} · ${manifest.source.sha.slice(0, 7)}`);
+  console.log(`24 captures verified · ${sourceRef} · ${manifest.source.sha.slice(0, 7)}`);
 }

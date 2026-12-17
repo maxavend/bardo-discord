@@ -123,7 +123,13 @@ export function PlannerHomeView({
   const [switchedView, setSwitchedView] = useState(false);
   const [draft, setDraft] = useState(null);
   // A second click can open another meeting while the previous dialog exits.
-  const edit = fields => setDraft({...fields, key: crypto.randomUUID()});
+  const edit = fields => {
+    if (!onNewCleanSession) {
+      if (fields.meeting) onSelectEvent?.(fields.meeting.row);
+      return;
+    }
+    setDraft({...fields, key: crypto.randomUUID()});
+  };
   const page = calendar.open ? '2' : '1';
   const moveFocusAfter = useRef(null);
   const fetchPage = (event) => {
@@ -198,10 +204,10 @@ export function PlannerHomeView({
               <ToggleGroupItem value="list"><List data-icon="inline-start" aria-hidden="true" />Lista</ToggleGroupItem>
               <ToggleGroupItem value="calendar"><Calendar data-icon="inline-start" aria-hidden="true" />Calendario</ToggleGroupItem>
             </MeetingOptions>
-            <Button size="lg" className="max-sm:size-11 max-sm:p-0 max-sm:has-data-[icon=inline-start]:pl-0"
+            {onNewCleanSession && <Button size="lg" className="max-sm:size-11 max-sm:p-0 max-sm:has-data-[icon=inline-start]:pl-0"
               onClick={() => calendar.open ? edit({}) : onNewCleanSession()} aria-label="Nueva reunión">
               <Plus data-icon="inline-start" aria-hidden="true" /> <span className="max-sm:sr-only">Nueva reunión</span>
-            </Button>
+            </Button>}
           </div>
         </header>
         {upcomingBanner}

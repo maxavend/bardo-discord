@@ -1,3 +1,4 @@
+import {privateSpace, workspaceAccessLabel} from './private-workspace.js';
 import {useState} from 'react';
 import {ArrowLeft, ArrowRightLeft as ArrowRightArrowLeft, ChevronDown, Settings as Gear} from '@keyline-icons/react';
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
@@ -28,9 +29,9 @@ export function WorkspaceName({moduleLabel, onOpenSettings}) {
   const [open, setOpen] = useState(false);
   // Dónde estás: con nombre propio, «#canal en Servidor»; sin él, el nombre
   // ya es «#canal» y basta el servidor.
-  const where = workspace.customName && workspace.channelName
+  const where = workspaceAccessLabel() || (workspace.customName && workspace.channelName
     ? `#${workspace.channelName}${workspace.guildName ? ` en ${workspace.guildName}` : ''}`
-    : workspace.guildName;
+    : workspace.guildName);
 
   return (
     <span className="header-identity">
@@ -65,8 +66,14 @@ export function WorkspaceName({moduleLabel, onOpenSettings}) {
           {isWebApp() && (
             <button type="button" className="workspace-popover-action" onClick={goToChannelPicker}>
               <ArrowRightArrowLeft width={16} height={16} aria-hidden="true" />
-              Mis servidores
+              {privateSpace() ? 'Espacios privados' : 'Mis servidores'}
             </button>
+          )}
+          {privateSpace() && (
+            <a href={`/?private=${encodeURIComponent(privateSpace().id)}`} className="workspace-popover-action">
+              <Gear width={16} height={16} aria-hidden="true" />
+              {privateSpace().role === 'owner' && privateSpace().id !== 'personal' ? 'Miembros e invitaciones' : 'Ver espacio'}
+            </a>
           )}
           {onOpenSettings && (
             <button type="button" className="workspace-popover-action" onClick={() => { setOpen(false); onOpenSettings('space'); }}>
@@ -76,7 +83,7 @@ export function WorkspaceName({moduleLabel, onOpenSettings}) {
           )}
         </PopoverContent>
       </Popover>
-      {isWebApp() && <a href={channelPickerHref()} className="workspace-account-home"><ArrowLeft width={16} height={16} aria-hidden="true" />Mis servidores</a>}
+      {isWebApp() && <a href={channelPickerHref()} className="workspace-account-home"><ArrowLeft width={16} height={16} aria-hidden="true" />{privateSpace() ? 'Espacios privados' : 'Mis servidores'}</a>}
       <span className="max-md:hidden"><BetaChip /></span>
     </span>
   );

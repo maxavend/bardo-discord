@@ -1,13 +1,16 @@
 // Datos de la web y del servidor MCP (migración 0020). Solo hashes de tokens.
 
 export async function saveWebSession(db, tokenHash, session) {
-  await db
-    .prepare(
+  await db.batch([
+    db.prepare(`INSERT INTO bardo_accounts (user_id, provider, name, created_at)
+      VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET name = excluded.name`)
+      .bind(session.userId, 'discord', session.username || null, session.createdAt),
+    db.prepare(
       `INSERT INTO web_sessions (token_hash, user_id, username, avatar, created_at, expires_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
     )
     .bind(tokenHash, session.userId, session.username || null, session.avatar || null, session.createdAt, session.expiresAt)
-    .run();
+  ]);
 }
 
 export async function loadWebSession(db, tokenHash) {

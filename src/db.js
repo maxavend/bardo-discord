@@ -185,12 +185,17 @@ function searchPatterns(query) {
   return JSON.stringify(words.map(wordPattern));
 }
 
-function documentAudience({guildId, channelId, userId, space}) {
+function documentAudience({guildId, channelId, userId, space, privateSpace}) {
   if (space === 'personal') return {
     from: 'documents d JOIN personal_documents p ON p.document_id = d.id',
     where: `(p.owner_id = ? OR (d.archived_at IS NULL AND p.link_access != 'none' AND EXISTS (
       SELECT 1 FROM personal_document_visitors v WHERE v.document_id = d.id AND v.user_id = ?)))`,
     args: [userId, userId],
+  };
+  if (privateSpace) return {
+    from: 'private_document_access a JOIN documents d ON d.id = a.document_id',
+    where: 'a.space_id = ? AND a.user_id = ?',
+    args: [privateSpace.id, userId],
   };
   return {
     from: 'document_channel_access a JOIN documents d ON d.id = a.document_id',
@@ -208,7 +213,7 @@ export async function countDocumentScope(db, scope) {
   return {active: Number(row.active), archived: Number(row.archived)};
 }
 
-async function listDocumentScope(db, scope, {archived = false, limit = 150, summary = false, after = null, query = ''} = {}) {
+export async function listDocumentScope(db, scope, {archived = false, limit = 150, summary = false, after = null, query = ''} = {}) {
   const {from, where, args} = documentAudience(scope);
   const time = archived ? 'd.archived_at' : "COALESCE(NULLIF(d.updated_at, ''), d.created_at)";
   const filters = [where, archived ? 'd.archived_at IS NOT NULL' : 'd.archived_at IS NULL'];
@@ -224,6 +229,7 @@ async function listDocumentScope(db, scope, {archived = false, limit = 150, summ
   const personal = scope.space === 'personal';
   const metadata = personal
     ? 'p.owner_id AS personal_owner_id, p.link_access AS personal_link_access'
+    : scope.privateSpace ? 'a.role AS private_role'
     : `(SELECT GROUP_CONCAT(c.channel_id) FROM document_channel_access c
         WHERE c.document_id = d.id AND c.guild_id = a.guild_id) AS access_channel_ids`;
   const columns = summary ? DOCUMENT_SUMMARY_COLUMNS : DOCUMENT_COLUMNS;
@@ -234,6 +240,7 @@ async function listDocumentScope(db, scope, {archived = false, limit = 150, summ
     ...mapDocumentRow(row),
     ...(personal
       ? {personal: {ownerId: String(row.personal_owner_id), linkAccess: row.personal_link_access || 'none'}}
+      : scope.privateSpace ? {role: row.private_role}
       : {accessChannels: String(row.access_channel_ids || '').split(',').filter(Boolean)}),
   }));
 }
@@ -243,6 +250,22 @@ export async function listDocumentsForChannel(db, guildId, channelId, options) {
   return listDocumentScope(db, {space: 'channel', guildId, channelId}, options);
 }
 
+// Revisar el permiso en la misma escritura que modifica el documento. Una
+// revocación, un traslado o un archivo concurrentes no pueden dejarlo editable.
+function writeGuard(scope, ownerOnly = false) {
+  if (!scope) return {sql: '', args: []};
+  if (scope.spaceId === 'personal') return {
+    sql: ` AND EXISTS (SELECT 1 FROM personal_documents p WHERE p.document_id = documents.id
+      AND (p.owner_id = ? ${ownerOnly ? '' : "OR (p.link_access = 'edit' AND documents.archived_at IS NULL)"}))`,
+    args: [scope.userId],
+  };
+  return {
+    sql: ` AND EXISTS (SELECT 1 FROM private_document_access a WHERE a.document_id = documents.id
+      AND a.space_id = ? AND a.user_id = ? AND a.role IN (${ownerOnly ? "'owner'" : "'owner','editor'"}))`,
+    args: [scope.spaceId, scope.userId],
+  };
+}
+
 /**
  * Optimistic-concurrency update. With `baseUpdatedAt` the row is only written
  * if nobody saved in between. It never touches `archived_at`, never writes over
@@ -250,7 +273,8 @@ export async function listDocumentsForChannel(db, guildId, channelId, options) {
  * when keeping it would push the row past D1's size limit.
  * Returns true when the row was written.
  */
-export async function updateDocumentContent(db, documentId, document, {baseUpdatedAt = null} = {}) {
+export async function updateDocumentContent(db, documentId, document, {baseUpdatedAt = null, scope} = {}) {
+  const guard = writeGuard(scope);
   const updatedAt = document.updatedAt || new Date().toISOString();
   const markdown = document.originalMarkdown || '';
   const markdownBytes = new TextEncoder().encode(markdown).byteLength;
@@ -265,7 +289,7 @@ export async function updateDocumentContent(db, documentId, document, {baseUpdat
            END
        WHERE id = ?
          AND COALESCE(import_status, 'ready') != 'pending'
-         AND (? IS NULL OR COALESCE(NULLIF(updated_at, ''), created_at) = ?)`,
+         AND (? IS NULL OR COALESCE(NULLIF(updated_at, ''), created_at) = ?)${guard.sql}`,
     )
     .bind(
       document.title || 'Sin título',
@@ -280,6 +304,7 @@ export async function updateDocumentContent(db, documentId, document, {baseUpdat
       documentId,
       baseUpdatedAt,
       baseUpdatedAt,
+      ...guard.args,
     )
     .run();
   return Number(result?.meta?.changes ?? 1) > 0;
@@ -291,15 +316,18 @@ export async function archiveDocument(
   archivedAt = new Date().toISOString(),
   updatedBy = null,
   updatedByName = null,
+  scope = null,
 ) {
-  await db
+  const guard = writeGuard(scope, true);
+  const result = await db
     .prepare(
       `UPDATE documents
        SET archived_at = ?, updated_at = ?, updated_by = ?, updated_by_name = ?
-       WHERE id = ?`,
+       WHERE id = ?${guard.sql}`,
     )
-    .bind(archivedAt, archivedAt, updatedBy, updatedByName, documentId)
+    .bind(archivedAt, archivedAt, updatedBy, updatedByName, documentId, ...guard.args)
     .run();
+  return Number(result?.meta?.changes ?? 1) > 0;
 }
 
 /**
@@ -308,7 +336,14 @@ export async function archiveDocument(
  * archived" condition, so a concurrent restore can never leave an orphaned
  * document or ACL. Returns true when the document row was deleted.
  */
-export async function deleteDocumentPermanently(db, documentId) {
+export async function deleteDocumentPermanently(db, documentId, scope = null) {
+  // Tanto el vínculo con el espacio como sus excepciones se borran en cascada.
+  if (scope && scope.spaceId !== 'personal') {
+    const guard = writeGuard(scope, true);
+    const result = await db.prepare(`DELETE FROM documents WHERE id = ? AND archived_at IS NOT NULL${guard.sql}`)
+      .bind(documentId, ...guard.args).run();
+    return Number(result.meta.changes) > 0;
+  }
   const archivedGuard = 'EXISTS (SELECT 1 FROM documents WHERE id = ? AND archived_at IS NOT NULL)';
   const results = await db.batch([
     db.prepare(`DELETE FROM document_channel_access WHERE document_id = ? AND ${archivedGuard}`)
@@ -328,12 +363,14 @@ export async function deleteDocumentPermanently(db, documentId) {
   return Number(results?.at(-1)?.meta?.changes || 0) > 0;
 }
 
-export async function restoreDocument(db, documentId) {
+export async function restoreDocument(db, documentId, scope = null) {
+  const guard = writeGuard(scope, true);
   const updatedAt = new Date().toISOString();
-  await db
-    .prepare('UPDATE documents SET archived_at = NULL, updated_at = ? WHERE id = ?')
-    .bind(updatedAt, documentId)
+  const result = await db
+    .prepare(`UPDATE documents SET archived_at = NULL, updated_at = ? WHERE id = ?${guard.sql}`)
+    .bind(updatedAt, documentId, ...guard.args)
     .run();
+  return Number(result?.meta?.changes ?? 1) > 0;
 }
 
 const SOURCE_MIME_TYPES = {
@@ -369,6 +406,7 @@ export async function loadDocumentSource(db, documentId) {
  * Returns true when the row was written.
  */
 export async function cacheNormalizedDocument(db, documentId, markdown, pages, metadata = {}) {
+  const guard = writeGuard(metadata.scope);
   const updatedAt = metadata.updatedAt || new Date().toISOString();
   const markdownBytes = new TextEncoder().encode(markdown || '').byteLength;
   const result = await db
@@ -380,7 +418,7 @@ export async function cacheNormalizedDocument(db, documentId, markdown, pages, m
              ELSE source_blob
            END,
            updated_at = ?, updated_by = ?, updated_by_name = ?
-       WHERE id = ? AND import_status = 'pending'`,
+       WHERE id = ? AND import_status = 'pending'${guard.sql}`,
     )
     .bind(
       markdown,
@@ -391,19 +429,24 @@ export async function cacheNormalizedDocument(db, documentId, markdown, pages, m
       metadata.updatedBy || null,
       metadata.updatedByName || null,
       documentId,
+      ...guard.args,
     )
     .run();
   return Number(result?.meta?.changes ?? 1) > 0;
 }
 
+// Un botón antiguo de Discord puede volver a apuntar a un id reutilizado.
+// Nunca debe adoptar documentos privados como si carecieran de permisos.
+const allowDiscordGrant = 'NOT EXISTS (SELECT 1 FROM private_space_documents WHERE document_id = ?)';
+
 export function grantDocumentGuildAccessStatement(db, documentId, guildId, addedBy = null) {
   return db
     .prepare(
       `INSERT INTO document_guild_access (document_id, guild_id, added_at, added_by)
-       VALUES (?, ?, ?, ?)
+       SELECT ?, ?, ?, ? WHERE ${allowDiscordGrant}
        ON CONFLICT(document_id, guild_id) DO NOTHING`,
     )
-    .bind(documentId, guildId, new Date().toISOString(), addedBy || null);
+    .bind(documentId, guildId, new Date().toISOString(), addedBy || null, documentId);
 }
 
 export async function grantDocumentGuildAccess(db, documentId, guildId, addedBy = null) {
@@ -415,10 +458,10 @@ export function grantDocumentChannelAccessStatement(db, documentId, guildId, cha
   return db
     .prepare(
       `INSERT INTO document_channel_access (document_id, guild_id, channel_id, added_at, added_by)
-       VALUES (?, ?, ?, ?, ?)
+       SELECT ?, ?, ?, ?, ? WHERE ${allowDiscordGrant}
        ON CONFLICT(document_id, channel_id) DO NOTHING`,
     )
-    .bind(documentId, guildId, channelId, new Date().toISOString(), addedBy || null);
+    .bind(documentId, guildId, channelId, new Date().toISOString(), addedBy || null, documentId);
 }
 
 export async function grantDocumentChannelAccess(db, documentId, guildId, channelId, addedBy = null) {
@@ -478,6 +521,9 @@ export async function adoptLegacyDocumentsForGuild(db, guildId, userId = null) {
            )
            AND NOT EXISTS (
              SELECT 1 FROM personal_documents p WHERE p.document_id = d.id
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM private_space_documents p WHERE p.document_id = d.id
            )`,
       )
       .bind(guildId, addedAt, userId)
@@ -531,21 +577,15 @@ export function insertPersonalDocumentStatement(db, documentId, ownerId, now = n
 // Revalidar el permiso dentro de cada sentencia, incluso si el rol cambió
 // entre la apertura del espacio y la escritura. Solo se interpolan fragmentos fijos.
 const writableSpace = `SELECT id FROM private_spaces
-  WHERE id = ? AND (owner_id = ? OR EXISTS (
+  WHERE id = ? AND archived_at IS NULL AND (owner_id = ? OR EXISTS (
     SELECT 1 FROM private_space_members WHERE space_id = private_spaces.id AND user_id = ? AND role = 'editor'
   ))`;
 
-function spaceDocumentScope(space, userId, write = false) {
+function spaceDocumentScope(space, userId) {
   if (space.id === 'personal') {
-    return {sql: 'SELECT document_id FROM personal_documents WHERE owner_id = ?', args: [userId]};
+    return {sql: "SELECT document_id, 'owner' AS role, link_access FROM personal_documents WHERE owner_id = ?", args: [userId]};
   }
-  if (write) {
-    return {sql: `SELECT document_id FROM private_space_documents WHERE space_id IN (${writableSpace})`, args: [space.id, userId, userId]};
-  }
-  return {sql: `SELECT d.document_id FROM private_space_documents d
-    JOIN private_spaces s ON s.id = d.space_id WHERE d.space_id = ? AND (s.owner_id = ? OR EXISTS (
-      SELECT 1 FROM private_space_members m WHERE m.space_id = s.id AND m.user_id = ?
-    ))`, args: [space.id, userId, userId]};
+  return {sql: 'SELECT document_id, role FROM private_document_access WHERE space_id = ? AND user_id = ?', args: [space.id, userId]};
 }
 
 export function insertSpaceDocumentStatement(db, id, spaceId, userId) {
@@ -553,24 +593,45 @@ export function insertSpaceDocumentStatement(db, id, spaceId, userId) {
     .bind(id, spaceId, userId, userId);
 }
 
+export function privateDocumentRole(db, spaceId, userId, documentId) {
+  return db.prepare('SELECT role FROM private_document_access WHERE space_id = ? AND user_id = ? AND document_id = ?')
+    .bind(spaceId, userId, documentId).first('role');
+}
+
+export async function movePersonalDocumentToSpace(db, documentId, ownerId, spaceId) {
+  const moved = 'EXISTS (SELECT 1 FROM private_space_documents WHERE document_id = ? AND space_id = ?)';
+  const [inserted] = await db.batch([
+    db.prepare(`INSERT INTO private_space_documents (document_id, space_id)
+      SELECT p.document_id, s.id FROM personal_documents p JOIN documents d ON d.id = p.document_id
+      CROSS JOIN (${writableSpace}) s WHERE p.document_id = ? AND p.owner_id = ? AND d.archived_at IS NULL`)
+      .bind(spaceId, ownerId, ownerId, documentId, ownerId),
+    db.prepare(`DELETE FROM personal_document_visitors WHERE document_id = ? AND ${moved}`)
+      .bind(documentId, documentId, spaceId),
+    db.prepare(`DELETE FROM personal_documents WHERE document_id = ? AND owner_id = ? AND ${moved}`)
+      .bind(documentId, ownerId, documentId, spaceId),
+  ]);
+  return Number(inserted.meta.changes) > 0;
+}
+
 export async function listSpaceDocuments(db, space, userId) {
   const scope = spaceDocumentScope(space, userId);
-  const {results} = await db.prepare(`SELECT id, title, updated_at AS updatedAt FROM documents
-    WHERE id IN (${scope.sql}) AND archived_at IS NULL ORDER BY updated_at DESC`).bind(...scope.args).all();
+  const {results} = await db.prepare(`SELECT id, title, updated_at AS updatedAt, access.role FROM documents
+    JOIN (${scope.sql}) access ON access.document_id = documents.id WHERE archived_at IS NULL ORDER BY updated_at DESC`).bind(...scope.args).all();
   return results;
 }
 
 export function loadSpaceDocument(db, space, userId, id, {onlyId = false} = {}) {
   const scope = spaceDocumentScope(space, userId);
-  const fields = onlyId ? 'id' : 'id, title, original_markdown AS markdown, updated_at AS updatedAt';
-  return db.prepare(`SELECT ${fields} FROM documents WHERE id IN (${scope.sql}) AND archived_at IS NULL AND id = ?`)
+  const fields = onlyId ? 'id' : 'id, title, original_markdown AS markdown, updated_at AS updatedAt'
+    + (space.id === 'personal' ? ', access.link_access AS linkAccess' : '');
+  return db.prepare(`SELECT ${fields}, access.role FROM documents JOIN (${scope.sql}) access ON access.document_id = documents.id WHERE archived_at IS NULL AND id = ?`)
     .bind(...scope.args, id).first();
 }
 
 export function updateSpaceDocument(db, space, userId, id, {title, markdown, pages, updatedAt, displayName, baseUpdatedAt}) {
-  const scope = spaceDocumentScope(space, userId, true);
+  const scope = spaceDocumentScope(space, userId);
   return db.prepare(`UPDATE documents SET title = ?, original_markdown = ?, pages = ?, updated_at = ?, updated_by = ?, updated_by_name = ?
-    WHERE id = ? AND updated_at = ? AND archived_at IS NULL AND import_status = 'ready' AND id IN (${scope.sql}) RETURNING id`)
+    WHERE id = ? AND updated_at = ? AND archived_at IS NULL AND import_status = 'ready' AND id IN (SELECT document_id FROM (${scope.sql}) WHERE role IN ('owner', 'editor')) RETURNING id`)
     .bind(title, markdown, JSON.stringify(pages), updatedAt, userId, displayName, id, baseUpdatedAt, ...scope.args).first();
 }
 

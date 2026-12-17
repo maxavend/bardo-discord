@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/command';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {channelPickerHref, goToChannel, readRecentChannels} from '../web/web-session.js';
+import {privateSpace, workspaceReadOnly} from '../private-workspace.js';
 import {desktopBridge, gateFetch} from './desktop-bridge.js';
 import {desktopShortcuts, ShortcutKeys} from './shortcuts.jsx';
 
@@ -37,15 +38,20 @@ function useThemeToWindow(bridge) {
 function QuickSwitcher({open, onOpenChange}) {
   const [state, setState] = useState({status: 'idle', guilds: []});
   const user = window.__BARDO_USER__;
+  const spaces = Boolean(privateSpace());
 
   useEffect(() => {
-    if (!open || state.status === 'ready' || state.status === 'loading') return;
+    if (!open) return;
     let cancelled = false;
     setState(previous => ({...previous, status: 'loading'}));
-    gateFetch('channels')
+    gateFetch(spaces ? 'private-spaces' : 'channels')
       .then(async response => {
         const payload = await response.json().catch(() => null);
         if (cancelled) return;
+        if (spaces && response.ok && Array.isArray(payload?.spaces)) {
+          setState({status: 'ready', guilds: [], spaces: payload.spaces});
+          return;
+        }
         if (!response.ok || !Array.isArray(payload?.guilds)) throw new Error(payload?.message);
         setState({status: 'ready', guilds: payload.guilds});
       })
@@ -53,7 +59,7 @@ function QuickSwitcher({open, onOpenChange}) {
         if (!cancelled) setState({status: 'error', guilds: [], message: error?.message || 'No pudimos leer tus canales. Inténtalo de nuevo.'});
       });
     return () => { cancelled = true; };
-  }, [open, state.status]);
+  }, [open, spaces]);
 
   const recents = useMemo(() => (user?.id ? readRecentChannels(user.id) : []).flatMap(({guildId, channelId}) => {
     const guild = state.guilds.find(item => item.id === guildId);
@@ -77,22 +83,28 @@ function QuickSwitcher({open, onOpenChange}) {
   };
 
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Ir a un canal" description="Busca un canal de tus servidores para abrirlo.">
+    <CommandDialog open={open} onOpenChange={onOpenChange} title={spaces ? 'Ir a un espacio' : 'Ir a un canal'} description={spaces ? 'Busca un espacio privado para abrirlo.' : 'Busca un canal de tus servidores para abrirlo.'}>
       <Command>
-      <CommandInput placeholder="Buscar canal o servidor…" />
+      <CommandInput placeholder={spaces ? 'Buscar espacio…' : 'Buscar canal o servidor…'} />
       <CommandList>
-        <CommandEmpty>Ningún canal coincide.</CommandEmpty>
+        <CommandEmpty>{spaces ? 'Ningún espacio coincide.' : 'Ningún canal coincide.'}</CommandEmpty>
         {state.status !== 'ready' && <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
-          {state.status === 'error' ? state.message : 'Buscando tus canales…'}
+          {state.status === 'error' ? state.message : spaces ? 'Buscando tus espacios…' : 'Buscando tus canales…'}
         </p>}
         <CommandGroup heading="Acciones">
-          {inChannel() && <CommandItem value="acción nuevo documento" onSelect={() => { onOpenChange(false); window.dispatchEvent(new CustomEvent('bardo:desktop-command', {detail: 'new-document'})); }}>
+          {inChannel() && !workspaceReadOnly() && <CommandItem value="acción nuevo documento" onSelect={() => { onOpenChange(false); window.dispatchEvent(new CustomEvent('bardo:desktop-command', {detail: 'new-document'})); }}>
             <FilePlus aria-hidden="true" className="text-muted-foreground" />Nuevo documento<CommandShortcut><ShortcutKeys keys={desktopShortcuts()[1].keys} /></CommandShortcut>
           </CommandItem>}
           <CommandItem value="acción mis servidores" onSelect={() => { onOpenChange(false); window.location.assign(channelPickerHref()); }}>
-            <Server aria-hidden="true" className="text-muted-foreground" />Mis servidores<CommandShortcut><ShortcutKeys keys={desktopShortcuts()[6].keys} /></CommandShortcut>
+            <Server aria-hidden="true" className="text-muted-foreground" />{spaces ? 'Espacios privados' : 'Mis servidores'}<CommandShortcut><ShortcutKeys keys={desktopShortcuts()[6].keys} /></CommandShortcut>
           </CommandItem>
         </CommandGroup>
+        {state.spaces?.length > 0 && <CommandGroup heading="Espacios privados">
+          {state.spaces.map(space => <CommandItem key={space.id} value={space.name + ' ' + space.id}
+            onSelect={() => window.location.assign('/?workspace=' + encodeURIComponent(space.id))}>
+            <span className="truncate">{space.name}</span>{space.archivedAt && ' (archivado)'}
+          </CommandItem>)}
+        </CommandGroup>}
         {recents.length > 0 && <CommandGroup heading="Recientes">{recents.map(({guild, channel}) => channelItem(guild, channel, 'reciente'))}</CommandGroup>}
         {state.guilds.map(guild => guild.channels.length > 0 && (
           <CommandGroup key={guild.id} heading={guild.name}>{guild.channels.map(channel => channelItem(guild, channel, 'canal'))}</CommandGroup>
@@ -133,7 +145,7 @@ export function DesktopShell() {
       return;
     }
     if (command === 'new-document') {
-      if (inChannel()) window.dispatchEvent(new CustomEvent('bardo:desktop-command', {detail: 'new-document'}));
+      if (inChannel() && !workspaceReadOnly()) window.dispatchEvent(new CustomEvent('bardo:desktop-command', {detail: 'new-document'}));
       else setSwitcherOpen(true);
       return;
     }

@@ -174,7 +174,7 @@ async function startLogin(request, url, env) {
   const state = randomToken();
   const binding = randomToken();
   const codeVerifier = randomToken(48);
-  await saveOauthState(env.DB, await hashToken(state), {
+  await saveOauthState(env.DB, await hashToken(`discord:${state}`), {
     bindingHash: await hashToken(binding),
     codeVerifier,
     returnTo: safeReturnTo(url.searchParams.get('return_to')),
@@ -225,16 +225,23 @@ async function discordIdentity(code, codeVerifier, env) {
 async function finishLogin(request, url, env) {
   const {session: sessionName, binding: bindingName, attributes} = cookieSettings(env);
   const clearBinding = setCookie(bindingName, '', 0, attributes);
-  const fail = code => redirect(`/?auth_error=${code}`, [clearBinding]);
+  let retryPath = '/';
+  const fail = code => {
+    const retry = new URL(retryPath, webOrigin(env));
+    retry.searchParams.set('auth_error', code);
+    return redirect(retry.pathname + retry.search + retry.hash, [clearBinding]);
+  };
 
   const state = url.searchParams.get('state');
   const binding = readCookie(request, bindingName);
   if (!state || !binding) return fail('expired');
-  const record = await consumeOauthState(env.DB, await hashToken(state));
+  const record = await consumeOauthState(env.DB, await hashToken(`discord:${state}`));
   if (!record || !(Date.parse(record.expiresAt) > Date.now())) return fail('expired');
   // El state debe volver al mismo navegador que empezó (anti login-CSRF).
   if (record.bindingHash !== await hashToken(binding)) return fail('expired');
 
+  // Conservar invitaciones y enlaces internos incluso al cancelar.
+  if (record.returnTo.startsWith('/?')) retryPath = safeReturnTo(record.returnTo);
   if (url.searchParams.get('error')) return fail('cancelled');
   const code = url.searchParams.get('code');
   if (!code) return fail('cancelled');
@@ -249,6 +256,8 @@ async function finishLogin(request, url, env) {
 
   const token = randomToken();
   const now = Date.now();
+  const previous = await readWebSession(request, env);
+  if (previous) await deleteWebSession(env.DB, previous.tokenHash);
   await saveWebSession(env.DB, await hashToken(token), {
     userId: String(me.id),
     username: me.global_name || me.username || null,

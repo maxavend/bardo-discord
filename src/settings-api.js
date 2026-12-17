@@ -52,6 +52,9 @@ async function readBody(request) {
 }
 
 async function userPermissions(env, session) {
+  if (session.privateSpace) {
+    return {canEditServer: false, canEditSpace: session.privateSpace.role === 'owner' && !session.privateSpace.archivedAt};
+  }
   const bits = await createDiscordPermissionChecker(env, session.guildId, session.userId)
     .computeChannelPermissions(session.channelId)
     .catch(error => {
@@ -67,7 +70,7 @@ async function userPermissions(env, session) {
 }
 
 async function botChecks(env, session) {
-  if (!String(env.DISCORD_TOKEN || '').trim()) {
+  if (session.privateSpace || !String(env.DISCORD_TOKEN || '').trim()) {
     return {available: false, checks: []};
   }
   try {
@@ -106,19 +109,29 @@ async function botChecks(env, session) {
   }
 }
 
+export async function sessionWorkspaceName(db, session) {
+  if (session.privateSpace && session.privateSpace.id !== 'personal') return session.privateSpace.name;
+  const name = await loadWorkspaceName(db, session.guildId, session.channelId);
+  return name || session.privateSpace?.name || null;
+}
+
 async function snapshot(env, session) {
   const [server, space, personal, name, permissions, bot] = await Promise.all([
     loadGuildSettings(env.DB, session.guildId),
     loadChannelSettings(env.DB, session.guildId, session.channelId),
     loadUserSettings(env.DB, session.userId),
-    loadWorkspaceName(env.DB, session.guildId, session.channelId),
+    sessionWorkspaceName(env.DB, session),
     userPermissions(env, session),
     botChecks(env, session),
   ]);
   const defaults = settingsDefaults(env);
+  if (session.privateSpace) {
+    defaults.taskChannelNotices = false;
+    defaults.taskDmNotices = false;
+  }
   return {
     personal,
-    space: {...space, name: name || null},
+    space: {...space, name},
     server,
     defaults,
     effective: resolveSettings(server, space, defaults),
@@ -164,7 +177,7 @@ async function routeSettingsApi(request, url, env) {
   if (auth.error) return auth.error;
   const {session} = auth;
   if (!session.guildId || !session.channelId) return apiError(403, 'channel_required', 'Abre Bardo desde un canal de Discord.');
-  if (!(await canUserViewChannel(env, session.guildId, session.userId, session.channelId))) {
+  if (!session.privateSpace && !(await canUserViewChannel(env, session.guildId, session.userId, session.channelId))) {
     return apiError(403, 'forbidden', 'No tienes acceso a este canal en Discord.');
   }
 
@@ -182,6 +195,7 @@ async function routeSettingsApi(request, url, env) {
     // La primera persona que abre Bardo en un servidor sin zona horaria la define
     // con la de su dispositivo. Nunca pisa una ya elegida.
     if (request.method !== 'POST') return methodNotAllowed();
+    if (session.privateSpace && !(await userPermissions(env, session)).canEditSpace) return json({saved: false});
     const body = await readBody(request);
     if (body.error) return body.error;
     if (!isValidTimeZone(body.payload.timeZone)) return apiError(422, 'invalid_time_zone', 'Zona horaria no válida.');
@@ -192,6 +206,9 @@ async function routeSettingsApi(request, url, env) {
   if (request.method !== 'PATCH') return methodNotAllowed();
   const body = await readBody(request);
   if (body.error) return body.error;
+  if (session.privateSpace && (section === 'server' || has(body.payload, 'taskDmNotices') || has(body.payload, 'taskChannelNotices'))) {
+    return apiError(403, 'discord_only', 'Estos ajustes solo están disponibles en Discord.');
+  }
 
   if (section === 'personal') {
     const fields = {};
@@ -213,15 +230,28 @@ async function routeSettingsApi(request, url, env) {
   const permissions = await userPermissions(env, session);
   if (section === 'space') {
     if (!permissions.canEditSpace) {
-      return apiError(403, 'space_settings_forbidden', 'Solo quien gestiona este canal en Discord puede cambiar los ajustes del espacio.');
+      return apiError(403, 'space_settings_forbidden', 'Solo quien administra el espacio puede cambiar sus ajustes.');
     }
     const parsed = cleanFields(body.payload, {allowName: true});
     if (parsed.error) return parsed.error;
     const {name, ...fields} = parsed.fields;
     const changes = [];
-    if (name !== undefined) changes.push(workspaceNameStatement(env.DB, session.guildId, session.channelId, name, session.userId));
+    const shared = session.privateSpace && session.privateSpace.id !== 'personal';
+    if (name !== undefined && shared) {
+      if (!name) return apiError(422, 'name_required', 'Escribe un nombre para el espacio.');
+      changes.push(env.DB.prepare('UPDATE private_spaces SET name = ? WHERE id = ? AND owner_id = ? AND archived_at IS NULL')
+        .bind(name, session.privateSpace.id, session.userId));
+    } else if (name !== undefined) {
+      changes.push(workspaceNameStatement(env.DB, session.guildId, session.channelId, name, session.userId));
+    }
     if (Object.keys(fields).length) changes.push(channelSettingsStatement(env.DB, session.guildId, session.channelId, fields, session.userId));
-    if (changes.length) await env.DB.batch(changes);
+    if (changes.length) {
+      const [first] = await env.DB.batch(changes);
+      if (shared && name !== undefined) {
+        if (!first.meta.changes) return apiError(403, 'space_settings_forbidden', 'Ya no puedes editar este espacio.');
+        session.privateSpace.name = name;
+      }
+    }
     return json(await snapshot(env, session));
   }
 

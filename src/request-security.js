@@ -25,7 +25,9 @@ export async function boundRequestBody(request) {
   if (!request.body) return request;
   const {pathname} = new URL(request.url);
   let maxBytes = 256 * KIB; // Signed Discord interactions and unknown routes.
-  if (pathname === '/api/csp-report' || pathname === '/api/client-error' || pathname.startsWith('/oauth/')
+  if (/^\/api\/(web|app)\/private-spaces\/[\w-]{1,80}\/documents(?:\/[\w-]{1,80})?$/.test(pathname)) {
+    maxBytes = 500_000;
+  } else if (pathname === '/api/csp-report' || pathname === '/api/client-error' || pathname.startsWith('/oauth/')
       || pathname.startsWith('/auth/') || pathname.startsWith('/api/auth/')
       || pathname.startsWith('/api/settings') || pathname.startsWith('/api/web/')
       || pathname.startsWith('/api/app/')) {
@@ -56,7 +58,7 @@ async function enforceLimit(binding, key) {
   }
 }
 
-/** Only call with an authenticated Discord user ID, never caller input. */
+/** Only call with an authenticated Bardo user ID, never caller input. */
 export function enforceUserRateLimit(env, userId) {
   return enforceLimit(env.API_RATE_LIMITER, `bardo:user:${userId}`);
 }

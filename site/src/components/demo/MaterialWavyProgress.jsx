@@ -16,6 +16,7 @@ export function MaterialWavyProgress({
   amplitude = 3.5,
   color = 'accent',
   isPaused = false,
+  staticProgress = false,
   showStopDot = true,
   className = '',
 }) {
@@ -61,6 +62,14 @@ export function MaterialWavyProgress({
 
   // Smooth continuous phase animation + sub-pixel fluid fill loop (60fps)
   useEffect(() => {
+    // Keep progress accurate without scheduling frames off screen or in reduced motion.
+    if (staticProgress) {
+      currentLengthRef.current = targetLength;
+      currentAmplitudeRef.current = 0;
+      setAnimatedLength(targetLength);
+      setAnimatedAmplitude(0);
+      return;
+    }
     let rafId;
     let lastTime = performance.now();
     const speed = effectiveWavelength / cycleDuration; // px per ms
@@ -109,7 +118,7 @@ export function MaterialWavyProgress({
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [isPaused, targetAmplitude, effectiveWavelength, cycleDuration, targetLength]);
+  }, [isPaused, staticProgress, targetAmplitude, effectiveWavelength, cycleDuration, targetLength]);
 
   // Generate physics-based envelope sine path with animatedLength and animatedAmplitude
   const wavePath = useMemo(() => {

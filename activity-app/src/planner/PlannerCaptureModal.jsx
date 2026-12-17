@@ -1,3 +1,4 @@
+import {isMemberId} from '../private-workspace.js';
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -45,7 +46,7 @@ export function PlannerCaptureModal({
         content: content.trim(),
         owner: cleanOwner || null,
         // Real Discord id when picked from the directory: Tareas and MD use it.
-        ownerId: cleanOwner && /^\d+$/.test(String(ownerMember?.id || '')) ? String(ownerMember.id) : null,
+        ownerId: cleanOwner && isMemberId(ownerMember?.id || '') ? String(ownerMember.id) : null,
       });
       onClose();
     } finally {

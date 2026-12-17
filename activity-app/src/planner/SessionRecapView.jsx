@@ -1,3 +1,4 @@
+import {privateSpace} from '../private-workspace.js';
 import { lazy, Suspense, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -134,7 +135,7 @@ export function SessionRecapView({
       });
     }
     const copied = await copyTextWithFallback(text);
-    toast(copied ? 'Resumen copiado. Pégalo en el canal de Discord.' : 'No se pudo copiar el resumen. Inténtalo de nuevo.');
+    toast(copied ? privateSpace() ? 'Resumen copiado.' : 'Resumen copiado. Pégalo en el canal de Discord.' : 'No se pudo copiar el resumen. Inténtalo de nuevo.');
   };
 
   const schedule = getPlannedSchedule(plannerState || {});
@@ -175,7 +176,7 @@ export function SessionRecapView({
                 <FileTextIcon className="size-3.5" /> <span className="truncate">Guardar acta en Documentos</span>
               </Button>
             ) : null}
-            <DropdownMenu>
+            {onNewSession && <DropdownMenu>
               <DropdownMenuTrigger
                 render={
                   <Button
@@ -209,7 +210,7 @@ export function SessionRecapView({
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
-            </DropdownMenu>
+            </DropdownMenu>}
           </div>
         </header>
 
@@ -220,9 +221,9 @@ export function SessionRecapView({
                   <CheckCircle2 className="size-3.5 text-primary" />
                   Acuerdos ({recap.decisions.length})
                 </h2>
-                <Button variant="secondary" size="sm" onClick={() => setTasksOpen(true)} className="h-7 px-2.5 text-xs gap-1.5">
+                {onTriageAgreements && <Button variant="secondary" size="sm" onClick={() => setTasksOpen(true)} className="h-7 px-2.5 text-xs gap-1.5">
                   <ListChecks className="size-3.5" aria-hidden="true" /> {pendingAgreements > 0 ? `Revisar acuerdos (${pendingAgreements})` : 'Revisar acuerdos'}
-                </Button>
+                </Button>}
               </div>
               <div className="flex flex-col gap-2">
                 {recap.decisions.map((decision, index) => {

@@ -1,3 +1,4 @@
+import {privateSpace} from './private-workspace.js';
 import {markdownToHtml} from './editor/bardo-markdown.js';
 import {
   DOCS_STORE_KEY as STORE_KEY,
@@ -235,6 +236,8 @@ export async function prepareBardoProduction(options = {}) {
       libraryLoaded = true;
     } else {
       if ([401, 403].includes(result.error?.status)) throw result.error;
+      // Las excepciones por documento pueden haber cambiado mientras no había conexión.
+      if (privateSpace()) throw new Error('No pudimos verificar tus permisos sobre los documentos. Revisa tu conexión y vuelve a intentarlo.');
       console.warn('Bardo Docs: no se pudo hidratar la biblioteca', result.error);
     }
   }
@@ -675,7 +678,7 @@ export async function prepareBardoProduction(options = {}) {
   /** Lleva un documento personal al canal actual: desde ahí es del canal. */
   window.__bardoMoveDocumentToChannel = documentId => personalDocumentRequest(
     documentId, 'move', {method:'POST'},
-    'No se pudo llevar el documento a este canal. Inténtalo de nuevo.',
+    privateSpace() ? 'No se pudo llevar el documento a este espacio. Inténtalo de nuevo.' : 'No se pudo llevar el documento a este canal. Inténtalo de nuevo.',
   );
 
   /**

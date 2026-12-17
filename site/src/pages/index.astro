@@ -1,135 +1,89 @@
 ---
-// Static HTML; the live meeting hydrates on load. Other controls hydrate in
-// idle time, so keyboard navigation and direct section links stay usable.
 import Layout from '@/layouts/Layout.astro';
-import { LiveMeetingDemo } from '@/components/demo/LiveMeetingDemo';
-import { AgreementsDemo } from '@/components/demo/AgreementsDemo';
+import { ArrowUpRight, Plus } from 'lucide-react';
+import { DiscordMark } from '../../../activity-app/src/web/DiscordMark.jsx';
 import { SpacesShowcase } from '@/components/SpacesShowcase';
 import { Shot } from '@/components/Shot';
+import ChannelStory from '@/components/ChannelStory.astro';
 import Footer from '@/components/Footer.astro';
 import BrandMark from '@/components/BrandMark.astro';
 import ThemeToggle from '@/components/ThemeToggle.astro';
-import { INSTALL_URL, WEB_APP_URL, container, h2, lead, navCta, primaryCta, quietCta } from '@/lib/site';
-import { cn } from '@/lib/utils';
+import { INSTALL_URL, WEB_APP_URL, container, primaryCta, quietCta } from '@/lib/site';
 
-const WHERE = [
-  'Discord en escritorio y navegador',
-  'Discord en el móvil',
+const questions = [
+  ['¿Necesito un servidor de Discord?', 'No. Basta con tu cuenta de Discord para abrir Personal y crear espacios privados por invitación. Para usar Bardo en un canal, alguien con el permiso Gestionar servidor debe agregarlo al servidor.'],
+  ['¿Quién puede leer mis documentos?', 'En Personal, solo tú puedes abrirlos mientras no los compartas. En un espacio privado eliges a quién invitar y si puede leer o editar. Si llevas un documento personal al canal, Bardo te pide confirmar el cambio de acceso.'],
+  ['¿Qué puedo hacer con una nota de voz?', 'En Bardo Web puedes grabar o importar audio, recortar un fragmento y añadirlo a un documento. El audio se reproduce en la cuenta y el dispositivo donde lo guardaste. Al compartir el documento, compartes la referencia a la nota. El archivo de audio se queda en tu dispositivo.'],
+  ['¿Puedo seguir desde el teléfono?', 'Sí. Entra con la misma cuenta desde el navegador y abre tu espacio privado o tu canal. También puedes abrir el canal en Discord móvil. Los borradores locales y las grabaciones se quedan en el dispositivo de origen.'],
+  ['¿Cómo abro Bardo dentro de Discord?', 'Una vez que Bardo esté en tu servidor, escribe /bardo en el canal donde quieres trabajar. También puedes entrar desde Bardo Web, elegir el servidor y abrir el canal desde allí.'],
 ];
 ---
 <Layout
-  title="Bardo: documentos, reuniones y tareas en Discord"
-  description="Documentos, reuniones y tareas dentro de tu canal de Discord, sin abrir otra herramienta."
+  title="Bardo · Tu espacio de trabajo personal y compartido"
+  description="Escribe en privado, invita a otras personas y organiza documentos, reuniones y tareas en tu canal de Discord con Bardo."
 >
-  <a href="#contenido" class="fixed top-4 left-4 z-50 -translate-y-[200%] rounded-full bg-foreground px-4 py-2 text-background focus-visible:translate-y-0">
+  <a href="#contenido" class="skip-main fixed top-4 left-4 z-50 -translate-y-[200%] rounded-full bg-foreground px-4 py-2 text-background focus-visible:translate-y-0">
     Saltar al contenido
   </a>
-
-  <header class={cn(container, 'site-header flex min-h-18 items-center justify-between gap-x-6 gap-y-3 max-sm:flex-wrap max-sm:py-4')}>
-    <a href="/" aria-label="Bardo, inicio" class="site-brand inline-flex rounded-sm">
-      <BrandMark />
-    </a>
-    <nav aria-label="Principal" class="flex items-center gap-2 max-sm:w-full max-sm:justify-between sm:gap-6">
-      <a href={WEB_APP_URL} class="text-sm text-secondary-foreground underline-offset-4 hover:text-primary hover:underline active:text-primary whitespace-nowrap">Bardo Web</a>
-      <a href={INSTALL_URL} class={navCta}>Agregar a Discord</a>
-      <ThemeToggle />
+  <header class:list={[container, 'site-header landing-header']}>
+    <a href="/" aria-label="Bardo, inicio" class="site-brand inline-flex rounded-sm"><BrandMark /></a>
+    <nav aria-label="Principal">
+      <a href="#docs">Espacios</a>
+      <a href="#reuniones">Reuniones</a>
+      <a href="#demo">Demos</a>
+      <a href="#preguntas">Preguntas</a>
     </nav>
+    <div class="flex items-center gap-2">
+      <ThemeToggle />
+      <a href={WEB_APP_URL} class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold hover:text-primary">Ingresar <ArrowUpRight size={16} aria-hidden="true" /></a>
+    </div>
   </header>
-
   <main id="contenido" class="site-home">
-    <!-- Hero: Banner, the text on five columns, the live meeting on seven. -->
-    <section data-entry-reveal aria-labelledby="hero-title" class={cn(container, 'site-hero grid items-center gap-x-24 gap-y-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]')}>
-      <div data-motion-group class="grid gap-6">
-        <h1 data-motion-item id="hero-title" class="max-w-[12ch] text-[clamp(2.75rem,3.6vw+0.75rem,4.25rem)] leading-[1.04]">
-          Lo hablado en Discord queda escrito<span class="text-punto">.</span>
-        </h1>
-        <p data-motion-item class={cn(lead, 'max-w-[34ch]')}>Documentos, reuniones y tareas dentro de tu canal, sin abrir otra herramienta.</p>
-        <div data-motion-item class="hero-actions mt-2 flex flex-wrap gap-3">
-          <a href={INSTALL_URL} class={primaryCta}>Agregar a Discord</a>
-          <a href="#web" class={quietCta}>Ver disponibilidad</a>
+    <section class="site-hero" aria-labelledby="hero-title" data-entry-reveal>
+      <div class:list={[container, 'hero-copy']} data-motion-group>
+        <h1 id="hero-title" data-motion-item>Tu espacio de trabajo<span class="heading-stop">.</span></h1>
+        <p data-motion-item>Escribe en privado y organiza documentos, reuniones y tareas con tu equipo en Discord.</p>
+        <div data-motion-item class="hero-actions">
+          <a href={WEB_APP_URL} class={primaryCta}>Abrir Bardo Web</a>
+          <a href={INSTALL_URL} class="discord-link"><DiscordMark /> Agregar a Discord</a>
         </div>
       </div>
-      <figure data-motion-reveal class="m-0">
-        <LiveMeetingDemo client:load />
-        <figcaption class="mt-3 text-sm text-muted-foreground">Datos de ejemplo. Prueba Siguiente tema.</figcaption>
+      <figure class="hero-product">
+        <Shot name="inicio" priority
+          alt="Inicio de Bardo con la próxima reunión, un borrador para retomar, tus tareas y los documentos recientes." />
       </figure>
     </section>
 
-    <!-- Three alternating product stories in normal page flow. -->
-    <section aria-labelledby="spaces-title" class="spaces-section relative py-24 lg:py-32">
-      <div class={container}><SpacesShowcase /></div>
+    <section id="docs" aria-labelledby="spaces-title" class="spaces-section">
+      <div data-motion-reveal class={container}><SpacesShowcase /></div>
     </section>
+    <ChannelStory />
 
-    <!-- The signature: agreements that become tasks. -->
-    <section aria-labelledby="agreements-title" class="bg-paper py-30">
-      <div class={cn(container, 'grid items-center gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]')}>
-        <div data-motion-group class="grid content-center gap-6">
-          <h2 data-motion-item id="agreements-title" class={h2}>Cada acuerdo, con responsable<span class="heading-stop">.</span></h2>
-          <p data-motion-item class={lead}>Al cerrar la reunión, los acuerdos pasan al tablero en un paso.</p>
-        </div>
-        <figure data-motion-reveal class="m-0 lg:mx-auto lg:w-full lg:max-w-[40rem]">
-          <AgreementsDemo client:idle={{timeout: 500}} />
-          <figcaption class="mt-3 text-sm text-muted-foreground">Datos de ejemplo. Desmarca un acuerdo y crea las tareas.</figcaption>
-        </figure>
+    <section data-motion-reveal id="preguntas" class:list={[container, 'faq']} aria-labelledby="faq-title">
+      <h2 id="faq-title">Preguntas frecuentes<span class="heading-stop">.</span></h2>
+      <div>
+        {questions.map(([question, answer]) => (
+          <details>
+            <summary>{question}<Plus aria-hidden="true" size={21} /></summary>
+            <div class="faq-answer"><p>{answer}</p></div>
+          </details>
+        ))}
       </div>
     </section>
-
-    <!-- Where Bardo runs and how to open the web app. -->
-    <section id="web" aria-labelledby="where-title" class={cn(container, 'site-availability grid items-center justify-between gap-x-16 gap-y-12 pt-24 pb-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]')}>
-      <div data-motion-group class="grid gap-8">
-        <h2 data-motion-item id="where-title" class={h2}>En Discord y en tu navegador<span class="heading-stop">.</span></h2>
-        <table data-motion-item class="w-full border-collapse">
-          <caption class="sr-only">Dónde funciona Bardo</caption>
-          <thead>
-            <tr class="text-left text-sm text-muted-foreground">
-              <th scope="col" class="pb-3 font-normal">Dónde</th>
-              <th scope="col" class="pb-3 text-right font-normal">Estado</th>
-            </tr>
-          </thead>
-          <tbody>
-            {WHERE.map(where => (
-              <tr class="border-t border-border">
-                <th scope="row" class="py-4 text-left font-semibold">{where}</th>
-                <td class="py-4 pl-4 text-right text-secondary-foreground">Disponible</td>
-              </tr>
-            ))}
-            <tr class="border-t border-border">
-              <th scope="row" class="py-4 text-left font-semibold">
-                <a href={WEB_APP_URL} class="text-primary underline underline-offset-4 hover:text-foreground">Abrir Bardo en la web</a>
-              </th>
-              <td class="py-4 pl-4 text-right text-secondary-foreground">Disponible</td>
-            </tr>
-          </tbody>
-        </table>
-        <p data-motion-item class="text-sm text-secondary-foreground">Entra con tu cuenta de Discord para acceder a tus canales de Bardo.</p>
-      </div>
-      <div data-motion-reveal class="w-full max-w-[22rem] justify-self-end max-lg:justify-self-start"><Shot
-        name="09-tablero"
-        device="mobile"
-        frame="phone"
-        phone={false}
-        alt="El tablero de tareas de Bardo en Discord para móvil"
-        className="w-full"
-      /></div>
-    </section>
-
-    <!-- Close: the action again, beside one last screen. -->
-    <section aria-labelledby="close-title" class="site-close pt-12 pb-24">
-      <div class={cn(container, 'grid items-center gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]')}>
-        <div data-motion-group class="grid gap-6">
-          <h2 data-motion-item id="close-title" class={h2}>Abre Bardo en tu canal<span class="heading-stop">.</span></h2>
-          <p data-motion-item class={lead}>Agrégalo a tu servidor y escribe /bardo en cualquier canal.</p>
-          <div data-motion-item><a href={INSTALL_URL} class={primaryCta}>Agregar a Discord</a></div>
-          <p data-motion-item class="text-sm text-muted-foreground">Para agregarlo necesitas el permiso Gestionar servidor.</p>
+    <section data-motion-reveal id="web" class="site-close" aria-labelledby="start-title">
+      <div class={container}>
+        <h2 id="start-title">Empieza con un documento<span class="heading-stop">.</span></h2>
+        <p>Entra con Discord y abre Personal en Espacios privados. Si ya trabajas en un servidor, elige el canal o escribe <code>/bardo</code> en Discord.</p>
+        <div class="hero-actions">
+          <a class={primaryCta} href={WEB_APP_URL}>Abrir Bardo Web <ArrowUpRight aria-hidden="true" /></a>
+          <a class={quietCta} href={INSTALL_URL}><DiscordMark /> Agregar a Discord</a>
         </div>
-        <div data-motion-reveal><Shot name="07-resumen" frame="monitor" alt="El recap de una reunión en Bardo con sus acuerdos, responsables y tiempos" /></div>
+        <small>Para agregar Bardo a un servidor necesitas el permiso Gestionar servidor.</small>
       </div>
     </section>
   </main>
-
   <Footer />
   <script>
-    import '@/lib/scroll-motion';
     import '@/lib/shot-loading';
   </script>
 </Layout>

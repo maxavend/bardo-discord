@@ -59,6 +59,11 @@
 .mc-toolbar h2 { font-size: clamp(1.125rem, 2.4cqi, 1.5rem); overflow-wrap: anywhere; }
 .mc-toolbar h2::first-letter, .mc-agenda h3::first-letter { text-transform: uppercase; }
 .mc-compact-title { display: none; }
+.mc-panel[data-view="month"] .mc-toolbar h2 { container: month-title / inline-size; }
+@container month-title (max-width: 12em) {
+  .mc-full-title { display: none; }
+  .mc-compact-title { display: inline; }
+}
 .mc-meta { flex-wrap: wrap; justify-content: space-between; color: var(--muted-foreground); font-size: .8125rem; }
 .mc-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 25%); gap: 1.5rem; }
 .mc-month, .mc-scroll {

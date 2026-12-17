@@ -9,7 +9,7 @@ const GROUPS = [
   {
     label: 'Bardo',
     links: [
-      { href: '/#docs', text: 'Docs' },
+      { href: '/#docs', text: 'Espacios' },
       { href: '/#reuniones', text: 'Reuniones' },
       { href: '/#tareas', text: 'Tareas' },
     ],
@@ -18,7 +18,8 @@ const GROUPS = [
     label: 'Empezar',
     links: [
       { href: INSTALL_URL, text: 'Agregar a Discord' },
-      { href: '/#web', text: 'Versión web' },
+      { href: '/#preguntas', text: 'Preguntas frecuentes' },
+      { href: '/#web', text: 'Cómo entrar' },
     ],
   },
   {
@@ -33,18 +34,18 @@ const link = 'rounded-sm text-night-ink underline-offset-4 decoration-punto-nigh
 ---
 <footer class="footer-night bg-night pt-28 pb-10 text-night-ink">
   <div class={container}>
-    <div data-motion-group><p data-motion-item class="max-w-[22ch] font-heading font-medium text-[clamp(2rem,3vw+1rem,3.5rem)] leading-[1.08] tracking-[-0.025em] text-balance">
-      Lo que se conversa en el canal queda escrito, y punto<span class="text-punto-night">.</span>
+    <div data-motion-reveal><p class="max-w-[22ch] font-heading font-medium text-[clamp(2rem,3vw+1rem,3.5rem)] leading-[1.08] tracking-[-0.025em] text-balance">
+      Lo que es tuyo, lo compartes tú<span class="text-punto-night">.</span>
     </p></div>
 
-    <FooterSignature client:idle />
+    <FooterSignature client:visible={{rootMargin: '300px'}} />
 
     <div data-motion-reveal class="mt-16 grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_auto]">
       <div class="grid content-start justify-items-start gap-4">
         <a href="/" aria-label="Bardo, inicio" class="inline-flex rounded-sm">
           <img src="/marca/bardo-horizontal-oscuro.svg" alt="Bardo" width="923" height="256" loading="lazy" class="w-40" />
         </a>
-        <p class="max-w-[30ch] text-night-muted">Documentos, reuniones y tareas dentro de tu canal de Discord.</p>
+        <p class="max-w-[30ch] text-night-muted">Tu espacio de trabajo personal y compartido.</p>
       </div>
       <div class="footer-links grid min-w-0 grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-3 lg:gap-x-16">
         {GROUPS.map(group => (

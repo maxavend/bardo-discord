@@ -3,7 +3,7 @@
 // tokens ni abrir nada. Los errores vuelven como datos, no como excepciones.
 import {app, ipcMain, shell} from 'electron';
 import {isAppUrl, isExternalWebUrl, ORIGIN} from './config.js';
-import {OfflineError} from './session.js';
+import {OfflineError, PRIVATE_SPACES_PATH} from './session.js';
 import {setWindowTheme} from './window.js';
 
 function fromBardo(event) {
@@ -69,6 +69,11 @@ export function registerIpc({sessionManager, getWindow}) {
 
   handle('bardo:api', (event, path, options = {}) => {
     const method = String(options?.method || 'GET').toUpperCase();
+    if (typeof path === 'string' && PRIVATE_SPACES_PATH.test(path)) {
+      if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method)) return {status: 400, body: null};
+      const body = ['POST', 'PATCH'].includes(method) ? options.body : undefined;
+      return sessionManager.api(path, {method, body});
+    }
     if (typeof path !== 'string' || !API_METHODS.has(method)) return {status: 400, body: null};
     const query = options?.query && typeof options.query === 'object' ? {guild_id: options.query.guild_id} : null;
     const body = method === 'POST' && options?.body && typeof options.body === 'object'

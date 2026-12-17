@@ -120,3 +120,87 @@ test('un cambio concurrente o la revocación del permiso conserva el último doc
     assert.deepEqual((await (await request(owner, resource)).json()).document, current);
   }
 });
+
+async function sharedFixture() {
+  const {env} = createWebEnv();
+  const owner = await signedIn(env, USER);
+  const userId = '222222222222222222';
+  const member = await signedIn(env, userId);
+  const {space} = await (await request(owner, '', 'POST', {name: 'Estudio'})).json();
+  const base = '/' + space.id;
+  const collection = base + '/documents';
+  const {document} = await (await request(owner, collection, 'POST', {title: 'Privado', markdown: 'original'})).json();
+  const invite = async () => (await (await request(owner, base + '/invites', 'POST', {role: 'viewer'})).json()).token;
+  const token = await invite();
+  const preview = await (await request(member, '/invite', 'POST', {previewToken: token})).json();
+  assert.equal(preview.invitation.name, space.name);
+  assert.equal(preview.invitation.role, 'viewer');
+  assert.equal((await request(member, base)).status, 404);
+  assert.equal((await request(member, '/invite', 'POST', {token})).status, 200);
+  const path = collection + '/' + document.id;
+  const set = (role, actor = owner) => request(actor, path, 'PATCH', {permission: {userId, role}});
+  return {owner, member, userId, base, collection, path, document, set, invite, env};
+}
+
+test('los permisos del documento se aplican a listado, lectura y escritura y caducan al salir', async () => {
+  const {owner, member, userId, base, collection, path, document, set, invite} = await sharedFixture();
+  const edit = {title: 'Nuevo', markdown: 'cambio', baseUpdatedAt: document.updatedAt};
+  assert.equal((await set('editor', member)).status, 403);
+  assert.equal((await set('owner')).status, 400);
+  assert.equal((await set('editor')).status, 200);
+  assert.deepEqual((await (await request(owner, path)).json()).permissions, [{userId, role: 'editor'}]);
+  assert.equal((await request(member, collection, 'POST', edit)).status, 403);
+  assert.equal((await request(member, path, 'PATCH', edit)).status, 200);
+  assert.equal((await request(owner, base + '/members/' + userId, 'PATCH', {role: 'editor'})).status, 200);
+  assert.equal((await set('viewer')).status, 200);
+  assert.equal((await request(member, path, 'PATCH', edit)).status, 403);
+  assert.equal((await set('none')).status, 200);
+  assert.deepEqual((await (await request(member, collection)).json()).documents, []);
+  assert.equal((await request(member, path)).status, 404);
+  assert.equal((await request(member, path, 'PATCH', edit)).status, 404);
+  assert.equal((await set('inherit')).status, 200);
+  assert.equal((await (await request(member, path)).json()).document.role, 'editor');
+  await set('editor');
+  assert.equal((await request(member, base, 'DELETE')).status, 200);
+  assert.equal((await request(member, path)).status, 404);
+  assert.equal((await set('editor')).status, 404);
+  await request(member, '/invite', 'POST', {token: await invite()});
+  assert.equal((await (await request(member, path)).json()).document.role, 'viewer');
+});
+
+test('archivar conserva lecturas y excepciones, congela cambios e invalida invitaciones', async () => {
+  const {owner, member, base, path, document, set, invite, env} = await sharedFixture();
+  const other = await signedIn(env, '333333333333333333');
+  const token = await invite();
+  await set('editor');
+  const archive = {action: 'archive'};
+  assert.equal((await request(member, base, 'PATCH', archive)).status, 403);
+  assert.equal((await request(owner, '/personal', 'PATCH', archive)).status, 403);
+  assert.equal((await request(owner, base, 'PATCH', archive)).status, 200);
+  assert.ok((await (await request(member)).json()).spaces[1].archivedAt);
+  for (const actor of [member, owner]) {
+    assert.equal((await (await request(actor, path)).json()).document.role, 'viewer');
+    assert.equal((await request(actor, path, 'PATCH', {...document, baseUpdatedAt: document.updatedAt})).status, 403);
+    assert.equal((await request(actor, base + '/documents', 'POST', document)).status, 403);
+  }
+  assert.equal((await set('viewer')).status, 403);
+  assert.equal((await request(owner, base, 'PATCH', {action: 'restore'})).status, 200);
+  assert.equal((await request(other, '/invite', 'POST', {token})).status, 404);
+  assert.equal((await (await request(member, path)).json()).document.role, 'editor');
+});
+
+test('la transferencia solo admite miembros y el anterior propietario conserva acceso de edición', async () => {
+  const {owner, member, base, userId, path, set} = await sharedFixture();
+  const transfer = {action: 'transfer', userId};
+  assert.equal((await request(owner, base, 'DELETE')).status, 403);
+  assert.equal((await request(member, base, 'PATCH', transfer)).status, 403);
+  assert.equal((await request(owner, base, 'PATCH', {...transfer, userId: 'nadie'})).status, 404);
+  await set('none');
+  assert.equal((await request(owner, base, 'PATCH', transfer)).status, 200);
+  assert.equal((await (await request(member, path)).json()).document.role, 'owner');
+  assert.equal((await (await request(owner, path)).json()).document.role, 'editor');
+  assert.equal((await request(owner, base, 'PATCH', {name: 'No'})).status, 403);
+  assert.equal((await request(member, base, 'DELETE')).status, 403);
+  assert.equal((await request(member, base, 'PATCH', {action: 'transfer', userId: USER})).status, 200);
+  assert.equal((await (await request(member, path)).json()).document.role, 'editor');
+});

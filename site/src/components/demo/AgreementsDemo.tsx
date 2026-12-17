@@ -26,6 +26,7 @@ export function AgreementsDemo({ className }: { className?: string }) {
   const timer = useRef(0);
   const moveFocus = useRef(false);
   const first = useRef(true);
+  const instant = useRef(false);
   const count = checked.size;
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -33,20 +34,23 @@ export function AgreementsDemo({ className }: { className?: string }) {
     if (first.current) { first.current = false; return; }
     const element = scene.current;
     if (!element) return;
-    const list = element.querySelector('.t-stagger');
-    element.dataset.open = 'false';
-    list?.classList.remove('is-shown');
-    void element.offsetHeight;
-    element.dataset.open = 'true';
-    list?.classList.add('is-shown');
+    if (!instant.current) {
+      const list = element.querySelector('.t-stagger');
+      element.dataset.open = 'false';
+      list?.classList.remove('is-shown');
+      void element.offsetHeight;
+      element.dataset.open = 'true';
+      list?.classList.add('is-shown');
+    }
     if (moveFocus.current) element.querySelector<HTMLButtonElement>('[data-agreement-action]')?.focus({preventScroll: true});
   }, [created]);
 
-  const switchView = (next: Agreement[] | null) => {
+  const switchView = (next: Agreement[] | null, keyboard: boolean) => {
     if (timer.current) return;
     moveFocus.current = Boolean(scene.current?.contains(document.activeElement));
     const finish = () => { setCreated(next); setLeaving(false); timer.current = 0; };
-    if (reduced) { finish(); return; }
+    instant.current = keyboard || reduced;
+    if (instant.current) { finish(); return; }
     setLeaving(true);
     timer.current = window.setTimeout(finish, scene.current ? motionMs(scene.current, '--panel-close-dur') : 0);
   };
@@ -63,7 +67,7 @@ export function AgreementsDemo({ className }: { className?: string }) {
           <h3 className="text-base font-semibold tracking-tight">
             Por hacer <span className="ml-1 font-normal text-muted-foreground tabular-nums">{created.length}</span>
           </h3>
-          <Button data-agreement-action size="sm" variant="ghost" className="rounded-full text-muted-foreground" disabled={!ready || leaving} onClick={() => switchView(null)}>
+          <Button data-agreement-action size="sm" variant="ghost" className="rounded-full text-muted-foreground" disabled={!ready || leaving} onClick={event => switchView(null, event.detail === 0)}>
             <RotateCcw /> Volver a los acuerdos
           </Button>
         </div>
@@ -96,7 +100,7 @@ export function AgreementsDemo({ className }: { className?: string }) {
     ) : (
     <div className="rounded-3xl border border-border/70 bg-card p-4 shadow-paper sm:p-5">
       <h3 className="text-base font-semibold tracking-tight">Crear tareas desde los acuerdos</h3>
-      <p className="mt-0.5 text-[13px] text-muted-foreground">Cada responsable recibe un aviso.</p>
+      <p className="mt-0.5 text-[13px] text-muted-foreground">Selecciona los acuerdos que quieras llevar al tablero.</p>
 
       <ul className="mt-4 grid gap-2">
         {AGREEMENTS.map(item => {
@@ -123,7 +127,7 @@ export function AgreementsDemo({ className }: { className?: string }) {
           data-agreement-action
           className="rounded-full font-semibold"
           disabled={!ready || count === 0 || leaving}
-          onClick={() => switchView(AGREEMENTS.filter(item => checked.has(item.id)))}
+          onClick={event => switchView(AGREEMENTS.filter(item => checked.has(item.id)), event.detail === 0)}
         >
           <ListChecks />
           <MotionText text={count === 0 ? 'Elige un acuerdo' : count === 1 ? 'Crear 1 tarea' : `Crear ${count} tareas`} />
@@ -138,7 +142,7 @@ export function AgreementsDemo({ className }: { className?: string }) {
           {view}
         </div>
       </div>
-      <span className="sr-only" role="status">{created ? `${created.length} tareas creadas desde los acuerdos.` : ''}</span>
+      <span className="sr-only" role="status">{created ? `${created.length} ${created.length === 1 ? 'tarea creada' : 'tareas creadas'} desde los acuerdos.` : ''}</span>
     </div>
   );
 }

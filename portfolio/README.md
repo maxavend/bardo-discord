@@ -1,70 +1,48 @@
-# Bardo · Material de portafolio
+# Bardo · Portafolio con calendario
 
-Capturas en alta resolución de Bardo con datos ficticios, realistas y coherentes, tomadas recorriendo la app de verdad (no son maquetas): cada pantalla es el resultado de interacciones reales sobre el build de producción.
+La portada muestra el tablero filtrado por **Piloto móvil**. El recorrido pasa por el detalle de una tarea, la biblioteca de voz, el recorte de audio, la inserción de notas, el editor, el calendario semanal, la búsqueda de horario, la reunión en vivo y los acuerdos. La lámina móvil reúne Inicio, Personal y el resumen de la reunión. El cierre presenta la marca y las tecnologías.
+
+## Ver y usar
+
+- [Caso en español](behance/index.es.html) y [caso en inglés](behance/index.html). Los HTML llevan las imágenes, el ícono y Outfit incrustados. Funcionan sin conexión. La interfaz capturada conserva el español.
+- [PNG en español](behance/png-es/) y [PNG en inglés](behance/png/). Cada serie contiene doce láminas en orden de lectura, con un ancho de 2800 px. Para Behance, sube una serie en orden y selecciona la portada aparte.
+- [Portada ES](behance/behance-cover-es-1616x1264@2x.png) y [portada EN](behance/behance-cover-1616x1264@2x.png). Hay versiones de 808 × 632 y 1616 × 1264 px, además de los HTML de cada idioma.
+- [Vista general](vista-general-slides.png) con las láminas y las portadas a 404 px. La [hoja de contacto](hoja-de-contacto.png) reúne las 34 vistas exploradas. La [selección](seleccion.png) conserva los números de origen para localizar las capturas.
+- [Capturas](capturas/). Trece vistas en claro y oscuro. Escritorio a 1440 × 900 @2× y móvil a 390 × 844 @3×. Hay 52 pantallas y dieciséis PNG transparentes de diálogos. Para las piezas largas se amplió la altura disponible, conservando el ancho.
+- [Piezas para la web](web/). Trece pares de WebP sin pérdida y un [índice](web/bardo.json) con dimensiones, orden y textos alternativos. El primer par corresponde a la portada. La versión web está en [español](https://www.maxavend.com/proyectos/bardo) e [inglés](https://www.maxavend.com/en/projects/bardo).
 
 ## Escenario ficticio
 
-**Lumen**, una fintech chilena para trabajadores independientes (boletas de honorarios, cobros y ahorro para impuestos). Su **Squad Onboarding** usa Bardo en el canal `#producto` para documentar, conducir reuniones y seguir tareas mientras rediseña el registro de la app.
+Lumen es una fintech chilena ficticia para trabajadores independientes. El lunes 19 de octubre de 2026 a las 09:40 en Santiago, el equipo de producto revisa cómo retomar el registro tras un error al escanear la cédula. Los proyectos son Piloto móvil y Onboarding v3. Las láminas 7 y 8 muestran la semana del canal y el aviso que recibe Sofía al intentar reservar una hora para probar el piloto móvil a las 10:00. Las sugerencias consideran solo las reuniones del canal. La reunión de producto comienza a las 10:05 y el reloj avanza durante la sesión.
 
-- **Personas (8):** Sofía Herrera (Product Designer, quien usa la app en las capturas), Tomás Fuentes (PM), Camila Rivas (UX Research), Diego Morales (Frontend), Josefina Lagos (UX Writing), Andrés Muñoz (Tech Lead), Ignacia Vera (Datos) y Benjamín Soto (QA).
-- **Fecha simulada:** lunes 19 de octubre de 2026, 09:40 (America/Santiago). Las reuniones en vivo avanzan el reloj para que los tiempos sean realistas.
-- **Documentos (9):** brief, hallazgos de entrevistas, especificación de KYC, plan de usabilidad, guía de voz y tono, roadmap Q4, checklist de accesibilidad, acta de retro y un benchmark archivado.
-- **Reuniones (5):** Weekly de producto (hoy, se conduce completa), crítica de diseño, sprint planning y dos reuniones terminadas.
-- **Tareas (16):** 4 columnas, 7 etiquetas, responsables, prioridades, fechas (incluidas vencidas), subtareas y documentos enlazados.
+Sofía Herrera (diseño) trabaja con Tomás Fuentes (producto), Camila Rivas (investigación), Diego Morales (frontend), Josefina Lagos (contenidos), Andrés Muñoz (tecnología), Ignacia Vera (datos) y Benjamín Soto (QA). Empresa, personas, documentos, reuniones, tareas y cifras son ficticios. Las seis notas usan voz sintética local. Los audios no se distribuyen.
 
-Personas, empresa y cifras son inventadas.
+## Fuente y alcance
 
-## Estructura
+Se usó el cliente compilado en `activity/` de `9fff61b`, correspondiente a [RC3](../INFORME-RC3.md). La versión 0.7.0 corresponde al [paquete raíz](../package.json). Las vistas 30 a 33 se capturaron con el cliente de `ebe4b9d`, que incorpora el calendario. Las dos elegidas fueron la 31 y la 33. El ícono y el nombre proceden de `brand/logo/kit`. La fuente editorial Outfit incluye su [licencia](edicion/assets/OFL-Outfit.txt).
 
-```
-capturas/                 las 12 vistas esenciales, cada una en 4 variantes
-  01-inicio/ … 12-tiempo-excedido/
-    escritorio-oscuro.png   1440×900 @2x → 2880×1800
-    escritorio-claro.png
-    movil-oscuro.png        390×844 @3x → 1170×2532
-    movil-claro.png
-    *-pieza.png             en las vistas con diálogo: el diálogo solo, entero y con fondo transparente
-slides/                   12 slides 16:9 (3840×2160) y bardo-caso-de-estudio.pdf
-covers/                   6 covers: 16:9 (×2), 1:1 (×2), 4:3 y 4:5, a 2×
-hoja-de-contacto.png      todo lo anterior en grilla, numerado
-_archivo/<fecha>/         material anterior, archivado sin borrar
-```
+Playwright abre el cliente real en Chrome con datos locales en localStorage, IndexedDB y el contexto de canal simulado. Cada combinación de recorrido, tema y dispositivo usa un navegador nuevo. No se conecta una cuenta real de Discord. El móvil está emulado. Esta edición muestra la interfaz web y no certifica el funcionamiento en un teléfono físico, en el cliente de Discord ni en el instalador de escritorio.
 
-Vistas: Inicio, biblioteca, lector, editor, agenda, reunión en vivo, resumen, acuerdos a tareas, tablero y detalle de tarea.
+## Regenerar desde la raíz del repositorio
 
-Slides: una vitrina de la interfaz (portada, lector, editor, reunión en vivo, reunión en curso a pantalla completa, acuerdos a tareas, tablero, detalle de tarea, móvil, claro y oscuro, marca y cierre). Usan la marca oficial (`brand/logo/kit`): fondos planos que alternan lavanda y tinta, con la app en el tema contrario para que cada pantalla contraste con su fondo.
+Se requieren Node.js, las dependencias ya instaladas de la raíz y de `activity-app` (Sharp y Playwright), Chrome y, para crear los audios de ejemplo, macOS con la voz Paulina y FFmpeg. Los scripts de esta edición están en `portfolio/edicion/`. Antes de sustituir una entrega, guarda su copia en `portfolio/_archivo/AAAA-MM-DD/`.
 
-### Recorridos de captura
-
-`capture.mjs` recorre seis flujos completos (unas 50 pantallas por variante). `material.mjs` elige las 10 esenciales.
-
-| Flujo | Qué muestra |
-| --- | --- |
-| `00-carga` | Pantalla de carga de la Activity |
-| `01-inicio` | Resumen del espacio: documentos, reuniones y tareas asignadas |
-| `02-documentos` | Biblioteca, búsqueda, archivados, acciones, lector, editor, menú «/», documento nuevo e importación de un archivo |
-| `03-reuniones` | Próximas reuniones, agenda, edición, reunión en vivo (temas, acuerdos, pausa, tiempo excedido), término, resumen, acuerdos → tareas, acta en Documentos y nueva reunión |
-| `04-tareas` | Tablero, filtros, detalle, alta rápida, mover y arrastrar, etiquetas |
-| `05-ajustes` | Ajustes personales, del espacio y del servidor |
-
-Algunas pantallas existen solo en un formato (por ejemplo, arrastrar una tarea es de escritorio y el carrusel de columnas es de móvil).
-
-## Regenerar
-
-```bash
-cd activity-app && node scripts/assemble-source.mjs && npx vite build --outDir /tmp/bardo-dist --emptyOutDir
-cd .. && node portfolio/capture.mjs --dist=/tmp/bardo-dist --out=/tmp/bardo-capturas
-node portfolio/material.mjs --from=/tmp/bardo-capturas
+```sh
+TEMPORAL="$(mktemp -d /tmp/bardo-portfolio.XXXXXX)"
+git archive 9fff61b activity | tar -xf - -C "$TEMPORAL"
+node portfolio/edicion/capturar.mjs "$TEMPORAL"
+mkdir "$TEMPORAL/calendario"
+git archive ebe4b9d activity | tar -xf - -C "$TEMPORAL/calendario"
+node portfolio/edicion/capturar.mjs "$TEMPORAL/calendario" calendario
+cp -R "$TEMPORAL/calendario/serie/." "$TEMPORAL/serie/"
+node portfolio/edicion/hoja.mjs "$TEMPORAL"
+node portfolio/edicion/portada.mjs
+node portfolio/edicion/exportar.mjs
+node portfolio/edicion/verificar.mjs
 ```
 
-`material.mjs` copia las 10 vistas a `capturas/` y genera slides, PDF, covers y hoja de contacto. Sin `--from` solo regenera las piezas a partir de `capturas/`. Antes de guardar cada pieza revisa que no haya texto cortado o fuera de su columna, bloques encimados, imágenes recortadas o deformadas, ni fuentes sin cargar; si encuentra algo, lo informa y termina con error.
+La extracción temporal deja intactos el build local y las fuentes del producto. Para repetir solo un recorrido, por ejemplo las vistas móviles de la reunión, usa `node portfolio/edicion/capturar.mjs "$TEMPORAL" reunion mobile-dark,mobile-light`. Los otros recorridos son `voz`, `docs` y `tareas`. El servidor escucha en 127.0.0.1 y usa el puerto 4196 salvo que se defina PORT.
 
-Opciones: `--only=03,04` (flujos), `--devices=desktop,mobile`, `--themes=dark,light`, `--preview` (escala 1 para revisar rápido), `--verbose`.
+Con las capturas seleccionadas ya presentes, basta con los tres últimos comandos para recomponer las piezas. Los textos y los cortes están en `contenido.mjs`. El diseño está en `laminas.css` y `portada.mjs`. Se comprueban tipografía, proporciones, desbordes, alturas, transparencia, dimensiones y bordes. Cada lámina se exporta por separado. El tablero se corta en la fila 1230, la reunión en la 1298 y los tres móviles en la 2247, dentro de franjas vacías.
 
-- `mock/data.mjs`: el dataset.
-- `mock/build-seed.mjs`: lo convierte a lo que la app lee en modo local (localStorage y contexto del canal), con el mismo conversor Markdown → HTML de la app.
-- `capture.mjs`: los recorridos y las capturas (Playwright, reloj y zona horaria fijos).
-
-Los datos se inyectan solo en el navegador de captura; el código de la app no incluye este dataset.
-
-El script usa el Google Chrome instalado (en modo headless): el headless-shell de Playwright se cierra solo a los ~30 s en este Mac. Escribe a ritmo humano (30 ms por tecla), y cada flujo corre en un navegador nuevo con datos recién sembrados.
+La edición sin calendario quedó en `_archivo/2026-12-15/antes-del-calendario/`. Los scripts históricos `capture.mjs` y `material.mjs` pertenecen a otra selección y pueden sustituir las capturas actuales si se ejecutan sobre la misma carpeta.

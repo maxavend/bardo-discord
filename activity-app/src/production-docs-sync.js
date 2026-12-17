@@ -1,3 +1,4 @@
+import {privateSpace} from './private-workspace.js';
 /**
  * Motor de sincronización de documentos (Discord ↔ D1).
  *
@@ -163,8 +164,8 @@ export function errorMessage(error) {
   const status = Number(error?.status ?? 0);
   const code = error?.data?.error;
   if (!status) return 'Sin conexión. Reintentando…';
-  if (status === 401) return 'Tu sesión de Discord expiró. Vuelve a abrir Bardo para guardar.';
-  if (status === 403) return 'No tienes permiso para guardar este documento en este canal.';
+  if (status === 401) return privateSpace() ? 'Tu sesión venció. Vuelve a entrar a Bardo.' : 'Tu sesión de Discord expiró. Vuelve a abrir Bardo para guardar.';
+  if (status === 403) return privateSpace() ? 'No tienes permiso para guardar este documento en este espacio.' : 'No tienes permiso para guardar este documento en este canal.';
   if (status === 413) return 'El documento es demasiado largo para guardarse. Divídelo en documentos más cortos.';
   if (status === 409 && code === 'import_pending') return 'El archivo aún se está procesando. Reintentaremos en unos segundos.';
   if (status === 400) return error?.data?.message || 'No se pudo guardar el documento. Revisa su contenido e inténtalo de nuevo.';
@@ -180,7 +181,7 @@ export function userFacingError(error, fallback = 'No se pudo completar la acci�
   if (!error || typeof error !== 'object' || !('status' in error)) return fallback;
   const status = Number(error.status ?? 0);
   if (!status) return NETWORK_ERROR_MESSAGE;
-  if (status === 401) return 'Tu sesión de Discord expiró. Cierra y vuelve a abrir Bardo.';
+  if (status === 401) return privateSpace() ? 'Tu sesión venció. Vuelve a entrar a Bardo.' : 'Tu sesión de Discord expiró. Cierra y vuelve a abrir Bardo.';
   if (status === 429 || status >= 500) return 'Bardo no responde en este momento. Inténtalo de nuevo en unos segundos.';
   const message = error.data?.message;
   return typeof message === 'string' && message.trim() ? message : fallback;
@@ -505,7 +506,12 @@ export function createDocsSync({
   /** Superpone las ediciones pendientes (no confirmadas) sobre los documentos del servidor. */
   function overlayPending(docs = []) {
     const byId = new Map(docs.map(doc => [doc.id, doc]));
-    const result = docs.map(doc => (pending.has(doc.id) ? {...doc, ...pending.get(doc.id).doc} : doc));
+    const result = docs.map(doc => {
+      const local = pending.get(doc.id)?.doc;
+      if (!local) return doc;
+      // Conservar la edición pendiente sin restaurar permisos de una sesión anterior.
+      return {...doc, ...local, space: doc.space, role: doc.role, ownerId: doc.ownerId, linkAccess: doc.linkAccess};
+    });
     pending.forEach((entry, id) => {
       if (!byId.has(id)) result.unshift(entry.doc);
     });
@@ -639,6 +645,9 @@ export function createDocsSync({
     }
     const newId = newRecoveredId();
     const doc = {...entry.doc, id: newId, archived: false, archivedAt: null, importStatus: 'ready', hasSource: false};
+    // Al perder la edición, una nota con permisos propios no se puede recrear
+    // con acceso para todas las personas del espacio.
+    if (privateSpace()) Object.assign(doc, {space: 'personal', role: 'owner', ownerId: null, linkAccess: 'none'});
     pending.set(newId, {doc, baseUpdatedAt: null, version: 1, failed: null, recreatedFrom: id});
     persist();
     setState(id, 'error', 'Ya no tienes acceso a ese documento. Guardamos tus cambios en un documento nuevo.');
@@ -732,6 +741,7 @@ export function createDocsSync({
           return recreateAsNew(id, entry);
         }
         if (error?.status === 404) {
+          if (privateSpace()) throw error;
           if (entry.legacy) return park(id, entry);
           // Ya no existe en el servidor: recrearlo para no perder el contenido.
           remote.delete(id);

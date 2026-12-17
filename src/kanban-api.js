@@ -9,8 +9,10 @@ import {
   isDiscordUnavailableError,
 } from './discord-permissions.js';
 import {apiError, json} from './docs-api.js';
-import {documentHasChannelAccess} from './db.js';
+import {documentHasChannelAccess, loadSpaceDocument} from './db.js';
+import {canEditPrivateSpace, privateMembers} from './private-members.js';
 import {
+  DEFAULT_KANBAN_COLUMNS,
   KANBAN_LIMITS,
   KANBAN_PRIORITIES,
   KANBAN_TAG_COLORS,
@@ -180,7 +182,11 @@ async function cardFieldsFromPayload(env, session, payload, structure, {partial}
     if (docIds === null) return {error: apiError(422, 'invalid_docs', 'No se pudieron guardar los documentos enlazados. Inténtalo de nuevo.')};
     if (docIds === false) return {error: apiError(422, 'doc_limit', `Puedes enlazar hasta ${KANBAN_LIMITS.docs} documentos.`)};
     for (const docId of docIds) {
-      if (!(await documentHasChannelAccess(env.DB, docId, session.guildId, session.channelId))) {
+      if (session.privateSpace) {
+        if (!(await loadSpaceDocument(env.DB, session.privateSpace, session.userId, docId, {onlyId: true}))) {
+          return {error: apiError(422, 'doc_not_in_space', 'Elige un documento disponible en este espacio.')};
+        }
+      } else if (!(await documentHasChannelAccess(env.DB, docId, session.guildId, session.channelId))) {
         return {error: apiError(422, 'doc_not_in_channel', 'Ese documento no está compartido en este canal. Elige otro.')};
       }
     }
@@ -195,6 +201,10 @@ async function cardFieldsFromPayload(env, session, payload, structure, {partial}
     const assigneeId = payload.assigneeId ? String(payload.assigneeId).trim() : '';
     if (!assigneeId) {
       fields.assignee = null;
+    } else if (session.privateSpace) {
+      const {members: [person]} = await privateMembers(env.DB, session, {id: assigneeId});
+      if (!person) return {error: apiError(422, 'assignee_no_access', 'Elige a una persona de este espacio.')};
+      fields.assignee = {id: person.id, name: person.globalName};
     } else {
       if (!DISCORD_ID_PATTERN.test(assigneeId)) return {error: apiError(422, 'invalid_assignee', 'Elige a un miembro del servidor.')};
       const name = String(payload.assigneeName ?? '').trim().slice(0, KANBAN_LIMITS.assigneeName) || 'Miembro';
@@ -206,7 +216,7 @@ async function cardFieldsFromPayload(env, session, payload, structure, {partial}
 
 /** Quien recibe una tarea debe poder ver el canal: el MD no puede filtrar tareas privadas. */
 async function assigneeAccessError(env, session, assignee) {
-  if (!assignee || String(assignee.id) === String(session.userId)) return null;
+  if (session.privateSpace || !assignee || String(assignee.id) === String(session.userId)) return null;
   const canView = await createDiscordPermissionChecker(env, session.guildId, assignee.id).canViewChannel(session.channelId);
   return canView ? null : apiError(422, 'assignee_no_access', 'Esa persona no puede ver este canal. Elige a alguien que sí pueda.');
 }
@@ -250,6 +260,9 @@ export async function botChannelState(env, session) {
 }
 
 async function capabilities(env, session) {
+  if (session.privateSpace) {
+    return {threadsSupported: false, canCreateThreads: false, canPostMessages: false, missingPermissions: []};
+  }
   try {
     const state = await botChannelState(env, session);
     return {
@@ -266,12 +279,51 @@ async function capabilities(env, session) {
 // ---------------------------------------------------------------------------
 // Handlers
 
+// Los enlaces de una tarea no dan permiso para ver el documento. Filtramos
+// también las respuestas de conflicto, las archivadas y los reintentos.
+async function linkedDocumentAccess(db, session, ids) {
+  const {results} = await db.prepare(`SELECT d.document_id, a.role
+    FROM private_space_documents d LEFT JOIN private_document_access a
+      ON a.space_id = d.space_id AND a.document_id = d.document_id AND a.user_id = ?
+    WHERE d.space_id = ? AND d.document_id IN (SELECT value FROM json_each(?))`)
+    .bind(session.userId, session.privateSpace.id, JSON.stringify(ids)).all();
+  return new Map(results.map(row => [row.document_id, row.role]));
+}
+
+async function cardsJson(env, session, payload, status = 200) {
+  if (session.privateSpace && session.privateSpace.id !== 'personal') {
+    const cards = payload.card ? [payload.card] : payload.cards || [...(payload.created || []), ...(payload.existing || [])];
+    const ids = [...new Set(cards.flatMap(card => card.docIds))];
+    if (ids.length) {
+      const access = await linkedDocumentAccess(env.DB, session, ids);
+      for (const card of cards) card.docIds = card.docIds.filter(id => access.get(id));
+    }
+  }
+  return json(payload, status);
+}
+
+// Un lector no crea el tablero ni siquiera al abrirlo por primera vez.
+async function boardForSession(env, session) {
+  if (session.privateSpace && !canEditPrivateSpace(session.privateSpace)) {
+    return loadKanbanBoard(env.DB, session.guildId, session.channelId);
+  }
+  return ensureKanbanBoard(env.DB, session.guildId, session.channelId, session.userId);
+}
+
 async function handleBoard(request, url, env, session) {
   if (request.method !== 'GET') return methodNotAllowed();
-  const board = await ensureKanbanBoard(env.DB, session.guildId, session.channelId, session.userId);
+  const board = await boardForSession(env, session);
   const sinceParam = url.searchParams.get('since');
   const since = sinceParam !== null && /^\d+$/.test(sinceParam) ? Number(sinceParam) : null;
   const wantsCapabilities = url.searchParams.get('capabilities') === '1';
+  if (!board) {
+    const columns = DEFAULT_KANBAN_COLUMNS.map((column, position) => ({...column, position, id: `empty-${position}`}));
+    return json({
+      board: {id: session.channelId, guildId: session.guildId, channelId: session.channelId,
+        rev: 0, columns, tags: [], projects: []},
+      cards: [], full: true, ...(wantsCapabilities ? {capabilities: await capabilities(env, session)} : {}),
+    });
+  }
 
   if (since !== null && since === board.rev && !wantsCapabilities) return json({unchanged: true, rev: board.rev});
 
@@ -280,7 +332,7 @@ async function handleBoard(request, url, env, session) {
     loadKanbanStructure(env.DB, board.id),
     listKanbanCards(env.DB, board.id, {sinceRev: full ? null : since}),
   ]);
-  return json({
+  return cardsJson(env, session, {
     board: boardPayload(board, structure),
     cards,
     full,
@@ -297,7 +349,7 @@ async function createCard(request, env, ctx, session, board, structure) {
   if (!CARD_ID_PATTERN.test(id)) return apiError(422, 'invalid_id', 'No se reconoce esa tarea. Recarga el tablero e inténtalo de nuevo.');
   const owner = await loadKanbanCardOwner(env.DB, id);
   if (owner && owner !== board.id) return apiError(409, 'exists', 'Ya existe una tarea con ese identificador en otro canal.');
-  if (owner) return json({card: await loadKanbanCard(env.DB, board.id, id)});
+  if (owner) return cardsJson(env, session, {card: await loadKanbanCard(env.DB, board.id, id)});
 
   if (await countActiveKanbanCards(env.DB, board.id) >= KANBAN_LIMITS.activeCards) {
     return apiError(422, 'board_full', `El tablero llegó al máximo de ${KANBAN_LIMITS.activeCards} tareas activas. Archiva las que ya no necesites para crear más.`);
@@ -320,7 +372,7 @@ async function createCard(request, env, ctx, session, board, structure) {
   if (created && card.assignee && session.canSendMessages) {
     ctx.waitUntil(notifyAssignment(env, {board, card, actor: actorFrom(session), columnName: columnName(structure, columnId)}));
   }
-  return json({card}, created ? 201 : 200);
+  return cardsJson(env, session, {card}, created ? 201 : 200);
 }
 
 async function createCardsBulk(request, env, ctx, session, board, structure) {
@@ -369,22 +421,30 @@ async function createCardsBulk(request, env, ctx, session, board, structure) {
     const sessionTitle = String(body.payload.sessionTitle || '').trim().slice(0, 200) || null;
     ctx.waitUntil(notifyBulkAssignment(env, {board, cards: created, actor: actorFrom(session), sessionTitle}));
   }
-  return json({created, existing}, created.length ? 201 : 200);
+  return cardsJson(env, session, {created, existing}, created.length ? 201 : 200);
 }
 
 async function patchCard(request, env, ctx, session, board, structure, card) {
   const body = await readJsonBody(request);
   if (body.error) return body.error;
   const payload = body.payload;
-  if (card.archivedAt) return apiError(410, 'archived', 'Esta tarea está archivada. Puedes restaurarla desde «Tareas archivadas».', {card});
+  if (card.archivedAt) return cardsJson(env, session, {error: 'archived', message: 'Esta tarea está archivada. Puedes restaurarla desde «Tareas archivadas».', card}, 410);
 
   const baseVersion = Number.isInteger(payload.baseVersion) ? payload.baseVersion : null;
   if (baseVersion !== null && baseVersion !== card.version) {
-    return apiError(409, 'conflict', 'Otra persona cambió esta tarea al mismo tiempo. Revisa sus cambios e inténtalo de nuevo.', {card});
+    return cardsJson(env, session, {error: 'conflict', message: 'Otra persona cambió esta tarea al mismo tiempo. Revisa sus cambios e inténtalo de nuevo.', card}, 409);
   }
   const parsed = await cardFieldsFromPayload(env, session, payload, structure, {partial: true});
   if (parsed.error) return parsed.error;
   const fields = parsed.fields;
+  // Al modificar los enlaces visibles, conservar los ocultos para esta persona.
+  if (fields.docIds && card.docIds.length && session.privateSpace && session.privateSpace.id !== 'personal') {
+    const access = await linkedDocumentAccess(env.DB, session, card.docIds);
+    fields.docIds.push(...card.docIds.filter(id => access.get(id) === null));
+    if (fields.docIds.length > KANBAN_LIMITS.docs) {
+      return apiError(422, 'doc_limit', `Puedes enlazar hasta ${KANBAN_LIMITS.docs} documentos.`);
+    }
+  }
   const assigneeChanged = 'assignee' in fields && (fields.assignee?.id || null) !== (card.assignee?.id || null);
   if (assigneeChanged) {
     const accessError = await assigneeAccessError(env, session, fields.assignee);
@@ -395,32 +455,32 @@ async function patchCard(request, env, ctx, session, board, structure, card) {
   const refreshed = await loadKanbanCard(env.DB, board.id, card.id);
   if (!written) {
     if (!refreshed) return cardNotFound();
-    if (refreshed.archivedAt) return apiError(410, 'archived', 'Esta tarea está archivada. Puedes restaurarla desde «Tareas archivadas».', {card: refreshed});
-    return apiError(409, 'conflict', 'Otra persona cambió esta tarea al mismo tiempo. Revisa sus cambios e inténtalo de nuevo.', {card: refreshed});
+    if (refreshed.archivedAt) return cardsJson(env, session, {error: 'archived', message: 'Esta tarea está archivada. Puedes restaurarla desde «Tareas archivadas».', card: refreshed}, 410);
+    return cardsJson(env, session, {error: 'conflict', message: 'Otra persona cambió esta tarea al mismo tiempo. Revisa sus cambios e inténtalo de nuevo.', card: refreshed}, 409);
   }
   if (assigneeChanged && refreshed.assignee && session.canSendMessages) {
     ctx.waitUntil(notifyAssignment(env, {board, card: refreshed, actor: actorFrom(session), columnName: columnName(structure, refreshed.columnId)}));
   }
-  return json({card: refreshed});
+  return cardsJson(env, session, {card: refreshed});
 }
 
 async function moveCard(request, env, session, board, structure, card) {
   if (request.method !== 'POST') return methodNotAllowed();
   const body = await readJsonBody(request);
   if (body.error) return body.error;
-  if (card.archivedAt) return apiError(410, 'archived', 'Esta tarea está archivada. Puedes restaurarla desde «Tareas archivadas».', {card});
+  if (card.archivedAt) return cardsJson(env, session, {error: 'archived', message: 'Esta tarea está archivada. Puedes restaurarla desde «Tareas archivadas».', card}, 410);
   const {columnId, afterId = null, beforeId = null} = body.payload;
   if (!structure.columns.some(column => column.id === columnId)) {
-    return apiError(404, 'column_not_found', 'Esa columna ya no existe.', {card});
+    return cardsJson(env, session, {error: 'column_not_found', message: 'Esa columna ya no existe.', card}, 404);
   }
   const {rank, needsRebalance} = await rankForPosition(env.DB, board.id, columnId, {afterId, beforeId, excludeCardId: card.id});
   const moved = await moveKanbanCard(env.DB, board.id, card.id, columnId, rank, session.userId);
   if (!moved) {
     const refreshed = await loadKanbanCard(env.DB, board.id, card.id);
-    return refreshed ? apiError(410, 'archived', 'Esta tarea está archivada. Puedes restaurarla desde «Tareas archivadas».', {card: refreshed}) : cardNotFound();
+    return refreshed ? cardsJson(env, session, {error: 'archived', message: 'Esta tarea está archivada. Puedes restaurarla desde «Tareas archivadas».', card: refreshed}, 410) : cardNotFound();
   }
   if (needsRebalance) await rebalanceKanbanColumn(env.DB, board.id, columnId, session.userId);
-  return json({card: await loadKanbanCard(env.DB, board.id, card.id)});
+  return cardsJson(env, session, {card: await loadKanbanCard(env.DB, board.id, card.id)});
 }
 
 async function archiveCard(request, env, session, board, card, archived) {
@@ -430,7 +490,7 @@ async function archiveCard(request, env, session, board, card, archived) {
     return apiError(422, 'board_full', `El tablero llegó al máximo de ${KANBAN_LIMITS.activeCards} tareas activas. Archiva las que ya no necesites para crear más.`);
   }
   await setKanbanCardArchived(env.DB, board.id, card.id, archived, session.userId);
-  return json({card: await loadKanbanCard(env.DB, board.id, card.id)});
+  return cardsJson(env, session, {card: await loadKanbanCard(env.DB, board.id, card.id)});
 }
 
 async function openThread(request, env, ctx, session, board, card) {
@@ -508,7 +568,8 @@ async function retryNotice(request, env, ctx, session, board, structure, card) {
 }
 
 async function handleCards(route, request, url, env, ctx, session) {
-  const board = await ensureKanbanBoard(env.DB, session.guildId, session.channelId, session.userId);
+  const board = await boardForSession(env, session);
+  if (!board) return route.id ? cardNotFound() : json({cards: []});
   const structure = await loadKanbanStructure(env.DB, board.id);
 
   if (route.bulk) return createCardsBulk(request, env, ctx, session, board, structure);
@@ -519,10 +580,10 @@ async function handleCards(route, request, url, env, ctx, session) {
     const source = url.searchParams.get('source');
     if (source) {
       if (!/^planner:[^:]{1,128}$/.test(source)) return apiError(400, 'invalid_source', 'No se encontró la reunión de origen.');
-      return json({cards: await listKanbanCardsBySource(env.DB, board.id, `${source}:`)});
+      return cardsJson(env, session, {cards: await listKanbanCardsBySource(env.DB, board.id, `${source}:`)});
     }
-    if (url.searchParams.get('archived') === '1') return json({cards: await listArchivedKanbanCards(env.DB, board.id)});
-    return json({cards: await listKanbanCards(env.DB, board.id)});
+    if (url.searchParams.get('archived') === '1') return cardsJson(env, session, {cards: await listArchivedKanbanCards(env.DB, board.id)});
+    return cardsJson(env, session, {cards: await listKanbanCards(env.DB, board.id)});
   }
 
   const card = await loadKanbanCard(env.DB, board.id, route.id);
@@ -530,7 +591,7 @@ async function handleCards(route, request, url, env, ctx, session) {
 
   switch (route.action) {
     case null:
-      if (request.method === 'GET') return json({card});
+      if (request.method === 'GET') return cardsJson(env, session, {card});
       if (request.method === 'PATCH') return patchCard(request, env, ctx, session, board, structure, card);
       return methodNotAllowed();
     case 'move': return moveCard(request, env, session, board, structure, card);
@@ -741,12 +802,23 @@ async function routeKanbanApi(request, url, env, ctx) {
   if (auth.error) return auth.error;
   const {session} = auth;
   if (!session.guildId || !session.channelId) return apiError(403, 'channel_required', 'Abre Bardo desde un canal de Discord.');
-  if (!(await canUserViewChannel(env, session.guildId, session.userId, session.channelId))) {
-    return apiError(403, 'forbidden', 'No tienes acceso a este canal en Discord.');
+  if (session.privateSpace) {
+    if (request.method === 'GET' && !['cards', 'board'].includes(route.resource)) return methodNotAllowed();
+    if (request.method !== 'GET' && !canEditPrivateSpace(session.privateSpace)) {
+      return apiError(403, 'forbidden', 'Solo puedes consultar las tareas de este espacio.');
+    }
+    if (route.action === 'thread' || route.action === 'notify') {
+      return apiError(403, 'discord_only', 'Los hilos y los avisos solo están disponibles en Discord.');
+    }
+    session.canSendMessages = false;
+  } else {
+    if (!(await canUserViewChannel(env, session.guildId, session.userId, session.channelId))) {
+      return apiError(403, 'forbidden', 'No tienes acceso a este canal en Discord.');
+    }
+    // Avisos, menciones e hilos los publica el bot: solo para quien puede escribir aquí.
+    session.canSendMessages = await createDiscordPermissionChecker(env, session.guildId, session.userId)
+      .canSendMessages(session.channelId);
   }
-  // Avisos, menciones e hilos los publica el bot: solo para quien puede escribir aquí.
-  session.canSendMessages = await createDiscordPermissionChecker(env, session.guildId, session.userId)
-    .canSendMessages(session.channelId);
 
   if (route.resource === 'board') return handleBoard(request, url, env, session);
   if (route.resource === 'cards') return handleCards(route, request, url, env, ctx, session);

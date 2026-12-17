@@ -233,9 +233,9 @@ export function KanbanBoard({
             {renderColumn(column, index)}
           </div>
         ))}
-        <div role="listitem" className="kanban-add-column-slot">
+        {onAddColumn && <div role="listitem" className="kanban-add-column-slot">
           <AddColumnButton count={columns.length} onAddColumn={onAddColumn} />
-        </div>
+        </div>}
       </div>
       <DragOverlay dropAnimation={prefersReducedMotion() ? null : undefined}>
         {activeCard ? (

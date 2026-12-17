@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {availableSlots, calendarMeeting, meetingIcs, overlappingMeetings} from '../activity-app/src/planner/calendar-model.js';
+import {availableSlots, calendarMeeting, compactMonthTitle, meetingIcs, overlappingMeetings} from '../activity-app/src/planner/calendar-model.js';
 import {handlePlannerApi} from '../src/planner-api.js';
 import {authHeaders, createEnv, createTestDb, insertSession} from './helpers/sqlite-d1.js';
+
+test('el encabezado compacto conserva el año y usa tres letras con punto', () => {
+  assert.equal(compactMonthTitle('2026-08-31'), 'Ago. 2026');
+  assert.equal(compactMonthTitle('2026-09-01'), 'Sep. 2026');
+  assert.equal(compactMonthTitle('2026-12-31'), 'Dic. 2026');
+  assert.equal(compactMonthTitle('2027-01-01'), 'Ene. 2027');
+});
 
 test('el calendario respeta el instante y la duración real, sin asignar zona a reuniones antiguas', () => {
   const item = calendarMeeting({id: 'one', scheduledAt: '2026-01-02T01:30:00Z', targetDuration: 30,

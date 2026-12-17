@@ -1,4 +1,4 @@
-// Pantallas previas a un canal en la web: entrar con Discord y elegir dónde
+// Pantallas previas de la web: iniciar sesión y elegir dónde
 // trabajar. Usan el mismo lenguaje visual que el arranque de Bardo.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {ArrowLeft, ArrowUpRight, RotateCw as ArrowRotateRight, ChevronRight, Mic, Plus, Server} from '@keyline-icons/react';
@@ -33,12 +33,12 @@ function SignIn({message}) {
       <section className="web-gate-card" aria-labelledby="web-gate-title">
         <span className="workspace-mark web-gate-mark" aria-hidden="true" />
         <h1 id="web-gate-title">Entra a Bardo</h1>
-        <p>Abre tus espacios privados o entra a los canales de Discord donde usas Bardo.</p>
+        <p>{'Abre tus espacios privados o entra a los canales de Discord donde usas Bardo.'}</p>
         {message && <p className="web-gate-alert" role="alert">{message}</p>}
         <Button size="lg" className="web-gate-primary" nativeButton={false} render={<a href={signInUrl()} />}>
           <DiscordMark /> Continuar con Discord
         </Button>
-        <p className="web-gate-note">Bardo no crea una cuenta aparte: solo pide tu nombre y avatar de Discord, y verás lo mismo que puedes ver allí.</p>
+        <p className="web-gate-note">Bardo solo pide tu nombre y avatar de Discord.</p>
       </section>
     </main>
   );
@@ -242,7 +242,7 @@ function ChannelPicker({user, message}) {
   );
 }
 
-function GateError({message, onRetry, canPickChannel}) {
+function GateError({message, onRetry, canPickChannel, privateWorkspace}) {
   return (
     <main className="web-gate web-gate--center">
       <section className="web-gate-card" role="alert">
@@ -250,6 +250,7 @@ function GateError({message, onRetry, canPickChannel}) {
         <h1>No pudimos abrir Bardo</h1>
         <p>{message}</p>
         <Button size="lg" className="web-gate-primary" onClick={onRetry}>Intentar de nuevo</Button>
+        {privateWorkspace && <a href={privateSpacesHref()} className="web-home-back">Ver espacios privados</a>}
         {canPickChannel && <a href={channelPickerHref()} className="web-home-back">Elegir otro canal</a>}
       </section>
     </main>
@@ -260,7 +261,7 @@ export function WebGate({gate, onRetry}) {
   const [welcomeDone, setWelcomeDone] = useState(false);
   if (gate.gate === 'signin') return isDesktopApp() ? <DesktopSignIn message={gate.message} onSignedIn={onRetry} /> : <SignIn message={gate.message} />;
   if (gate.gate === 'welcome' && !welcomeDone) return <DesktopWelcome user={gate.user} onDone={() => setWelcomeDone(true)} />;
-  if (gate.gate === 'private') return <PrivateSpaces user={gate.user} />;
+  if (gate.gate === 'private') return <PrivateSpaces user={gate.user} message={gate.message} />;
   if (gate.gate === 'picker' || gate.gate === 'welcome') return <ChannelPicker user={gate.user} message={gate.message} />;
-  return <GateError message={gate.message} onRetry={onRetry} canPickChannel={gate.canPickChannel} />;
+  return <GateError message={gate.message} onRetry={onRetry} canPickChannel={gate.canPickChannel} privateWorkspace={gate.privateWorkspace} />;
 }

@@ -10,7 +10,7 @@ const SESSION_FILE = 'session.bin';
 // Renueva el acceso un poco antes de que caduque.
 const ACCESS_MARGIN_MS = 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20 * 1000;
-const PRIVATE_SPACES_PATH = /^private-spaces(?:\/[\w-]{1,80}(?:\/(?:members|invites|documents)(?:\/[\w-]{1,80})?)?)?$/;
+export const PRIVATE_SPACES_PATH = /^private-spaces(?:\/[\w-]{1,80}(?:\/(?:members|invites|documents|session)(?:\/[\w-]{1,80})?)?)?$/;
 const APP_API_PATHS = new Set(['me', 'channels', 'channel-content', 'channel-session']);
 
 export class OfflineError extends Error {
@@ -153,7 +153,7 @@ export class SessionManager extends EventEmitter {
     if (query?.guild_id) url.searchParams.set('guild_id', String(query.guild_id));
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const token = await this.getAccessToken({force: attempt > 0});
-      if (!token) return {status: 401, body: {error: 'auth_required', message: 'Tu sesión terminó. Vuelve a iniciar sesión con Discord.'}};
+      if (!token) return {status: 401, body: {error: 'auth_required', message: 'Tu sesión terminó. Vuelve a iniciar sesión en Bardo.'}};
       const response = await request(`${url.pathname}${url.search}`, {
         method,
         headers: {

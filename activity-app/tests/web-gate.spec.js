@@ -1274,6 +1274,28 @@ test('abre Personal y crea un espacio privado aunque la cuenta no tenga servidor
   await expectNoHorizontalOverflow(page);
 });
 
+test('actualiza los permisos privados al volver y deja de mostrar un documento revocado', async ({page}) => {
+  await withAccount(page, []);
+  let role = 'editor';
+  await page.route(url => url.pathname.startsWith('/api/web/private-spaces'), route => {
+    if (!role) return json(route, 404, {message: 'Este espacio ya no está disponible.'});
+    if (route.request().url().endsWith('/documents/d1')) {
+      return json(route, 200, {document: {id: 'd1', title: 'Informe', markdown: 'Contenido privado'}});
+    }
+    return json(route, 200, {space: {id: 'estudio', name: 'Estudio', role}});
+  });
+  await page.goto('/?private=estudio&doc=d1');
+  await expect(page.getByLabel('Contenido en Markdown')).toHaveValue('Contenido privado');
+  role = 'viewer';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', {name: 'Guardar documento'})).toHaveCount(0);
+  await expect(page.getByText('Contenido privado')).toBeVisible();
+  role = null;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Este espacio ya no está disponible.')).toBeVisible();
+  await expect(page.getByText('Contenido privado')).toHaveCount(0);
+});
+
 test('la recuperación de audio espera a la pestaña anterior y conserva los fragmentos en orden', async ({page}) => {
   await withAccount(page);
   await page.goto('/?pick=1');
@@ -1332,4 +1354,112 @@ test('la recuperación de audio espera a la pestaña anterior y conserva los fra
   } finally {
     await previous.close();
   }
+});
+
+test('permisos privados conserva aportes al perder acceso y recupera la edición al volver', async ({page}) => {
+  await withAccount(page, []);
+  let allowed = true;
+  await page.route(url => url.pathname.startsWith('/api/web/private-spaces'), route => {
+    if (route.request().url().endsWith('/documents/d1')) {
+      if (!allowed) return json(route, 404, {message: 'Sin acceso al documento'});
+      return json(route, 200, {document: {id: 'd1', title: 'Plan', markdown: 'Original privado', updatedAt: 'v1', role: 'editor'}});
+    }
+    return json(route, 200, {space: {id: 'equipo', name: 'Estudio', role: 'viewer'}});
+  });
+  await page.goto('/?private=equipo&doc=d1');
+  const field = page.getByLabel('Contenido en Markdown');
+  await field.fill('Original privado · mi contribución');
+  await page.reload();
+  await expect(field).toHaveValue('Original privado · mi contribución');
+  allowed = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Sin acceso al documento')).toBeVisible();
+  await expect(field).toHaveCount(0);
+  await expect(page.getByLabel('Texto añadido en este dispositivo')).toHaveValue(' · mi contribución');
+  await expectNoHorizontalOverflow(page);
+  allowed = true;
+  await page.getByRole('button', {name: 'Reintentar'}).click();
+  await expect(field).toHaveValue('Original privado · mi contribución');
+  await page.route('**/private-spaces/equipo/documents/d1', route => route.fulfill({status: 401, body: ''}));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('link', {name: 'Volver a entrar'})).toBeVisible();
+  await expect(field).toHaveCount(0);
+  await expect(page.getByLabel('Texto añadido en este dispositivo')).toHaveCount(0);
+});
+
+test('permisos privados evita aplicar un borrador a una versión ajena', async ({page}) => {
+  await withAccount(page, []);
+  let version = 'v1';
+  await page.route(url => url.pathname.startsWith('/api/web/private-spaces'), route => {
+    const document = {id: 'd1', title: 'Plan', markdown: version, updatedAt: version, role: 'editor'};
+    if (route.request().url().endsWith('/documents/d1')) return json(route, 200, {document});
+    return json(route, 200, {space: {id: 'equipo', name: 'Estudio', role: 'editor'}});
+  });
+  await page.goto('/?private=equipo&doc=d1');
+  const field = page.getByLabel('Contenido en Markdown');
+  await field.fill('v1 aporte local');
+  version = 'v2';
+  await page.reload();
+  await expect(field).toHaveCount(0);
+  await expect(page.getByLabel('Texto añadido en este dispositivo')).toHaveValue(' aporte local');
+  await page.getByRole('button', {name: 'Descartar borrador'}).click();
+  await page.getByRole('alertdialog').getByRole('button', {name: 'Descartar borrador'}).click();
+  await expect(field).toHaveValue('v2');
+});
+
+test('permisos privados permite archivar, restaurar, limitar un documento y transferir', async ({page}) => {
+  await withAccount(page, []);
+  const space = {id: 'equipo', name: 'Estudio', role: 'owner', archivedAt: null};
+  const members = [{name: 'Ana', userId: '22', role: 'editor'}];
+  let permissions = [];
+  await page.route(url => url.pathname.startsWith('/api/web/private-spaces'), route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'PATCH') {
+      const {action, permission, userId} = request.postDataJSON();
+      if (permission) permissions = [permission];
+      else if (action === 'transfer' && userId === '22') space.role = 'editor';
+      else space.archivedAt = action === 'archive' ? '2026-12-14' : null;
+      return json(route, 200, {ok: true});
+    }
+    const document = {id: 'd1', title: 'Plan', markdown: 'Plan actual', updatedAt: '2026-12-14', role: space.role};
+    if (path.endsWith('/documents/d1')) return json(route, 200, {document, permissions});
+    if (path.endsWith('/documents')) return json(route, 200, {documents: [document]});
+    return json(route, 200, {space, members, invites: []});
+  });
+  await page.goto('/?private=equipo');
+  const confirm = async name => {
+    await page.getByRole('button', {name, exact: true}).click();
+    await page.getByRole('alertdialog').getByRole('button', {name, exact: true}).click();
+  };
+  await confirm('Archivar espacio');
+  await expect(page.getByRole('link', {name: 'Nuevo documento'})).toHaveCount(0);
+  await page.getByRole('button', {name: 'Restaurar espacio'}).click();
+  await expect(page.getByRole('link', {name: 'Nuevo documento'})).toBeVisible();
+  await page.getByRole('link', {name: /Plan/}).click();
+  const select = page.getByLabel('Acceso al documento de Ana');
+  await select.selectOption('none');
+  await expect(select).toHaveValue('none');
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole('link', {name: 'Estudio', exact: true}).click();
+  await expectNoHorizontalOverflow(page);
+  await confirm('Transferir propiedad');
+  await expect(page.getByRole('button', {name: 'Salir del espacio'})).toBeVisible();
+  await expect(page.getByText('Personas y permisos')).toHaveCount(0);
+  await expect(page.getByRole('link', {name: /Plan/})).toContainText('Puede editar');
+  await expectNoHorizontalOverflow(page);
+});
+
+test('permisos privados previsualiza el espacio sin consumir la invitación', async ({page}) => {
+  await withAccount(page, []);
+  const token = 'a'.repeat(64);
+  const bodies = [];
+  await page.route('**/api/web/private-spaces/invite', route => {
+    bodies.push(route.request().postDataJSON());
+    return json(route, 200, {invitation: {name: 'Equipo invitado', role: 'viewer', expiresAt: '2026-12-20'}});
+  });
+  await page.goto('/?private=1#invite=' + token);
+  await expect(page.getByText('Equipo invitado')).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Aceptar invitación'})).toBeVisible();
+  expect(bodies.every(body => body.previewToken === token && !body.token)).toBeTruthy();
 });

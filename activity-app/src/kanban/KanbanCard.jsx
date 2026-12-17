@@ -1,3 +1,4 @@
+import {workspaceReadOnly} from '../private-workspace.js';
 import {memo} from 'react';
 import {useSortable} from '@dnd-kit/sortable';
 import {CSS} from '@dnd-kit/utilities';
@@ -116,7 +117,7 @@ function KanbanCardImpl({card, columns, tagsById, projectsById, today, doneId, o
     transform,
     transition,
     isDragging,
-  } = useSortable({id: card.id, data: {type: 'card', columnId: card.columnId}, disabled: dragDisabled});
+  } = useSortable({id: card.id, data: {type: 'card', columnId: card.columnId}, disabled: dragDisabled || workspaceReadOnly()});
 
   const style = {transform: CSS.Translate.toString(transform), transition};
 
@@ -145,7 +146,7 @@ function KanbanCardImpl({card, columns, tagsById, projectsById, today, doneId, o
       <div className="pointer-events-none flex flex-col gap-1.5">
         <KanbanCardBody card={card} tagsById={tagsById} projectsById={projectsById} today={today} doneId={doneId} />
       </div>
-      <div className="absolute right-1.5 top-1.5 flex items-center">
+      {!workspaceReadOnly() && <div className="absolute right-1.5 top-1.5 flex items-center">
         <button
           type="button"
           ref={setActivatorNodeRef}
@@ -158,7 +159,7 @@ function KanbanCardImpl({card, columns, tagsById, projectsById, today, doneId, o
           <GripVertical className="size-3.5" aria-hidden="true" />
         </button>
         <KanbanCardMenu card={card} columns={columns} onMove={onMove} onArchive={onArchive} onOpenThread={onOpenThread} />
-      </div>
+      </div>}
     </li>
   );
 }

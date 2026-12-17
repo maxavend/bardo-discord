@@ -1,3 +1,4 @@
+import {privateSpace, personalWorkspace} from '../private-workspace.js';
 import {useCallback, useEffect, useState} from 'react';
 import {CircleCheck, Info as CircleInfo, CircleX as CircleXmark} from '@keyline-icons/react';
 import {Button} from '@/components/ui/button';
@@ -138,7 +139,7 @@ function PersonalTab({snapshot, remote, onPatch, saving}) {
           </ToggleGroup>
         </Row>
       </Section>
-      {(!remote || snapshot) && <Section title="Avisos">
+      {!privateSpace() && (!remote || snapshot) && <Section title="Avisos">
         <Row
           label="Mensaje directo cuando te asignan una tarea"
           hint={remote ? null : 'Disponible en Discord.'}
@@ -228,10 +229,10 @@ function SpaceNameRow({canEdit, snapshot, remote, onPatch, saving}) {
           className="h-9"
         />
         {/* Mismo alto que el input de al lado (h-9). */}
-        <Button type="submit" disabled={!canEdit || !dirty || busy}>Guardar</Button>
+        <Button type="submit" disabled={!canEdit || !dirty || busy || Boolean(privateSpace() && !personalWorkspace() && !draft.trim())}>Guardar</Button>
       </div>
       <span className="text-xs text-muted-foreground">
-        Si lo dejas vacío, se usa {workspace.channelName ? 'el nombre del canal' : '«Bardo»'}.
+        {privateSpace() ? (personalWorkspace() ? 'Déjalo vacío para volver a «Personal».' : 'Todas las personas del espacio verán este nombre.') : <>Si lo dejas vacío, se usa {workspace.channelName ? 'el nombre del canal' : '«Bardo»'}.</>}
       </span>
     </form>
   );
@@ -243,19 +244,19 @@ function SpaceTab({snapshot, remote, onPatch, saving}) {
   const serverZone = snapshot?.server?.timeZone || snapshot?.defaults?.timeZone;
   return (
     <div className="flex flex-col gap-6">
-      {remote && !canEdit && <LockedNotice>Solo quien gestiona este canal puede cambiarlos.</LockedNotice>}
-      <Section title="Este canal" description={remote ? 'Lo ve todo el canal.' : 'Solo en este dispositivo.'}>
+      {remote && !canEdit && <LockedNotice>Solo quien administra el espacio puede cambiar estos ajustes.</LockedNotice>}
+      <Section title={privateSpace() ? 'Este espacio' : 'Este canal'} description={privateSpace() ? null : remote ? 'Lo ve todo el canal.' : 'Solo en este dispositivo.'}>
         <SpaceNameRow canEdit={canEdit} snapshot={snapshot} remote={remote} onPatch={onPatch} saving={saving} />
         <Row
           label="Zona horaria"
           htmlFor="settings-space-tz"
-          hint={remote ? SOURCE_TEXT[effective?.sources?.timeZone] : 'La de este dispositivo'}
+          hint={privateSpace() ? null : remote ? SOURCE_TEXT[effective?.sources?.timeZone] : 'La de este dispositivo'}
         >
           {remote ? (
             <TimeZonePicker
               id="settings-space-tz"
               value={snapshot?.space?.timeZone || null}
-              inheritLabel={`Igual que el servidor (${describeTimeZone(serverZone)})`}
+              inheritLabel={privateSpace() ? `Predeterminada (${describeTimeZone(serverZone)})` : `Igual que el servidor (${describeTimeZone(serverZone)})`}
               disabled={!canEdit || saving}
               onChange={timeZone => onPatch('space', {timeZone})}
             />
@@ -264,12 +265,12 @@ function SpaceTab({snapshot, remote, onPatch, saving}) {
           )}
         </Row>
       </Section>
-      {remote && effective && (
+      {!privateSpace() && remote && effective && (
         <Section title="Avisos de Tareas">
           <NoticeSwitches level="space" values={snapshot.space} effective={effective} sources={effective.sources} canEdit={canEdit} saving={saving} onPatch={onPatch} />
         </Section>
       )}
-      {remote && (
+      {!privateSpace() && remote && (
         <Section title="Bardo en este canal">
           <BotChecks bot={snapshot?.bot} />
         </Section>
@@ -368,7 +369,7 @@ export function SettingsDialog({open, initialTab = 'personal', onClose, onOpenCh
             <TabsList className="w-full">
               <TabsTrigger value="personal" className="text-xs">Personal</TabsTrigger>
               <TabsTrigger value="space" className="text-xs">Espacio</TabsTrigger>
-              <TabsTrigger value="server" className="text-xs">Servidor</TabsTrigger>
+              {!privateSpace() && <TabsTrigger value="server" className="text-xs">Servidor</TabsTrigger>}
             </TabsList>
             {remote && state.loading && !snapshot && <p className="text-sm text-muted-foreground" role="status">Cargando ajustes…</p>}
             {remote && state.saving && <p className="text-sm text-muted-foreground" role="status">Guardando el ajuste…</p>}
@@ -380,7 +381,7 @@ export function SettingsDialog({open, initialTab = 'personal', onClose, onOpenCh
             )}
             <TabsContent value="personal"><PersonalTab {...props} /></TabsContent>
             <TabsContent value="space">{(!remote || snapshot) && <SpaceTab {...props} />}</TabsContent>
-            <TabsContent value="server">{(!remote || snapshot) && <ServerTab {...props} />}</TabsContent>
+            {!privateSpace() && <TabsContent value="server">{(!remote || snapshot) && <ServerTab {...props} />}</TabsContent>}
           </Tabs>
         </OverlayScrollArea>
       </DialogContent>

@@ -37,7 +37,7 @@
   --blur-large: 8px;  /* success check open */
 
 
-  --resize-dur: 300ms;
+  --resize-dur: var(--duration-fast);
   --resize-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --panel-open-dur: 400ms;
   --panel-close-dur: 350ms;
@@ -87,10 +87,7 @@
 
 /* Card resize · transitions-dev */
 .t-resize {
-  transition:
-    width  var(--resize-dur) var(--resize-ease),
-    height var(--resize-dur) var(--resize-ease);
-  will-change: width, height;
+  transition: height var(--resize-dur) var(--resize-ease);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -101,23 +98,18 @@
 .t-panel-slide {
   transform: translateY(var(--panel-translate-y));
   opacity: 0;
-  filter: blur(var(--panel-blur));
   pointer-events: none;
   transition:
     transform var(--panel-close-dur) var(--panel-ease),
-    opacity   var(--panel-close-dur) var(--panel-ease),
-    filter    var(--panel-close-dur) var(--panel-ease);
-  will-change: transform, opacity, filter;
+    opacity   var(--panel-close-dur) var(--panel-ease);
 }
 .t-panel-slide[data-open="true"] {
   transform: translateY(0);
   opacity: 1;
-  filter: blur(0);
   pointer-events: auto;
   transition:
     transform var(--panel-open-dur) var(--panel-ease),
-    opacity   var(--panel-open-dur) var(--panel-ease),
-    filter    var(--panel-open-dur) var(--panel-ease);
+    opacity   var(--panel-open-dur) var(--panel-ease);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -262,7 +254,7 @@
 }
 
 /* Texts reveal · transitions-dev */
-/* Lines start translated down + blurred + invisible; .is-shown
+/* Lines start translated down + invisible; .is-shown
    on the parent flips them to their resting state. The second
    line's transition-delay holds it back by --stagger-stagger
    so the eye lands on the headline first. */
@@ -270,19 +262,15 @@
   display: block;
   opacity: 0;
   transform: translateY(var(--stagger-distance));
-  filter: blur(var(--stagger-blur));
   transition:
     opacity   var(--stagger-dur) var(--stagger-ease),
-    transform var(--stagger-dur) var(--stagger-ease),
-    filter    var(--stagger-dur) var(--stagger-ease);
-  will-change: transform, opacity, filter;
+    transform var(--stagger-dur) var(--stagger-ease);
 }
 .t-stagger-line--2 { transition-delay: var(--stagger-stagger); }
 
 .t-stagger.is-shown .t-stagger-line {
   opacity: 1;
   transform: translateY(0);
-  filter: blur(0);
 }
 /* Exit decouples from the stagger: same fade for every line,
    no Y return, no blur — so the disappearance reads as a
@@ -290,11 +278,9 @@
 .t-stagger.is-hiding .t-stagger-line {
   opacity: 0;
   transform: translateY(0);
-  filter: blur(0);
   transition:
     opacity 200ms ease,
-    transform 0s linear,
-    filter 0s linear;
+    transform 0s linear;
   transition-delay: 0s;
 }
 
@@ -363,15 +349,12 @@
   --check-blur-from: var(--blur-small);
   --text-soft-dur: var(--duration-quick);
   --text-soft-resize-dur: var(--duration-fast);
-  --stagger-dur: var(--duration-very-slow);
+  --stagger-dur: var(--duration-fast);
   --stagger-stagger: var(--duration-stagger);
 }
 
 html { scroll-behavior: smooth; }
-[data-motion-item].t-stagger-line { display: var(--motion-display, block); transition-delay: calc(var(--motion-index, 0) * var(--stagger-stagger)); }
 .t-stagger-line--3 { transition-delay: calc(var(--stagger-stagger) * 2); }
-.motion-settled, .motion-settled .t-stagger-line { will-change: auto; }
-.t-resize:not([data-resizing]) { will-change: auto; }
 
 a { transition: color var(--duration-quick) var(--ease-out), text-decoration-color var(--duration-quick) var(--ease-out); }
 [data-slot="button"] {
@@ -388,65 +371,28 @@ a { transition: color var(--duration-quick) var(--ease-out), text-decoration-col
 .t-tabs .t-tab { height: calc(100% - 1px); padding: 4px 20px; }
 .t-tabs:not([data-segment-ready]) .t-tabs-pill { opacity: 0; }
 .t-tabs[data-segment-ready] .t-tab { background: transparent; }
-/* Product stories stay in normal flow; the copy leads on narrow screens. */
-.site-hero { min-height: calc(70svh - 4.5rem); padding-block: 64px; }
-/* Comfortaa carries the rounded lettering into the marketing headlines. */
-.site-hero h1 { font-weight: 600; letter-spacing: -0.035em; line-height: 1.12; }
-.site-home h2, .space-feature-copy h3, .legal h1, .legal h2 { font-weight: 600; }
-.site-home > section:nth-child(n+3) { position: relative; }
-.site-home > section:nth-child(n+3)::before {
-  content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-  width: min(calc(100% - 32px), 1312px); height: 1px;
-  background: color-mix(in oklab, var(--foreground) 10%, transparent);
-  pointer-events: none;
-}
-@keyframes hero-entry {
-  from { opacity: 0; transform: translateY(12px); filter: blur(3px); }
-  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+.legal h1, .legal h2 { font-weight: 600; }
+@keyframes motion-enter {
+  from { opacity: 0; transform: translateY(var(--distance-medium)); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-entry-reveal] [data-motion-item], [data-entry-reveal] > figure {
-    animation: hero-entry 600ms var(--ease-smooth-out) both;
+  /* Native cross-document transitions keep browser history and anchor navigation intact. */
+  @view-transition { navigation: auto; }
+  ::view-transition-group(root) { animation-duration: var(--duration-fast); }
+  ::view-transition-old(root), ::view-transition-new(root) {
+    animation-duration: var(--duration-quick);
+    animation-timing-function: var(--ease-smooth-out);
   }
-  [data-entry-reveal] [data-motion-item]:nth-child(2) { animation-delay: 60ms; }
-  [data-entry-reveal] [data-motion-item]:nth-child(3) { animation-delay: 120ms; }
-  [data-entry-reveal] > figure { animation-delay: 120ms; }
+  [data-entry-reveal] [data-motion-item], [data-entry-reveal] > figure, .motion-enter {
+    animation: motion-enter var(--duration-slow) var(--ease-smooth-out) backwards;
+  }
+  [data-entry-reveal] [data-motion-item]:nth-child(2) { animation-delay: var(--duration-stagger); }
+  [data-entry-reveal] [data-motion-item]:nth-child(3) { animation-delay: var(--duration-micro); }
+  [data-entry-reveal] > figure { animation-delay: var(--duration-micro); }
+  html:has(:focus-visible) { scroll-behavior: auto; }
 }
 .heading-stop { color: var(--punto); }
-.site-home > .site-availability { padding-bottom: 48px; }
-.site-home > .site-close { padding-top: 48px; padding-bottom: 96px; }
-.spaces-section {
-  --spaces-background: color-mix(in oklab, var(--paper-2) 94%, var(--primary));
-  --spaces-fade: clamp(64px, 10vw, 128px);
-  background: linear-gradient(to bottom, var(--paper), var(--spaces-background) var(--spaces-fade), var(--spaces-background) calc(100% - var(--spaces-fade)), var(--paper));
-}
-.dark .spaces-section { --spaces-background: oklch(0.19 0.032 300); }
-@media (min-width: 64rem) { .site-hero { padding-block: clamp(32px, 5svh, 72px); } }
-.space-product-shot { overflow: hidden; border-radius: 12px; box-shadow: 0 12px 28px -20px color-mix(in oklab, var(--night) 45%, transparent); }
-.spaces-intro { display: grid; gap: 16px; margin-bottom: 64px; }
-.spaces-intro p { margin: 0; }
-.spaces-features { display: grid; gap: 88px; }
-.space-feature { display: grid; gap: 32px; align-items: center; min-width: 0; scroll-margin-top: 32px; }
-.space-feature-copy { display: grid; gap: 24px; min-width: 0; }
-.space-feature-copy h3 { max-width: 24ch; font-size: clamp(1.5rem, 1.2vw + 1rem, 2rem); line-height: 1.2; }
-.space-feature-copy ul { font-size: 1rem; line-height: 1.6; border-color: color-mix(in oklab, var(--rule-strong) 60%, transparent); }
-.space-feature-copy li { padding-block: 18px; border-color: color-mix(in oklab, var(--rule-strong) 60%, transparent); }
-.space-feature-image { min-width: 0; }
-@media (min-width: 64rem) {
-  .spaces-intro { grid-template-columns: 1fr 1fr; align-items: end; gap: 64px; margin-bottom: 80px; }
-  .spaces-features { gap: 128px; }
-  .space-feature { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 64px; }
-  .space-feature-image { grid-column: 1; grid-row: 1; }
-  .space-feature-copy { grid-column: 2; grid-row: 1; }
-  .space-feature:nth-child(even) { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
-  .space-feature:nth-child(even) .space-feature-copy { grid-column: 1; }
-  .space-feature:nth-child(even) .space-feature-image { grid-column: 2; }
-}
-@media (max-width: 39.999rem) {
-  .space-feature-image { width: min(100%, 22rem); justify-self: center; }
-}
-
-.agreement-stage { --panel-close-dur: var(--duration-quick); --panel-translate-y: var(--distance-base); }
+.agreement-stage { --panel-open-dur: var(--duration-fast); --panel-close-dur: var(--duration-quick); --panel-translate-y: var(--distance-base); }
 .agreement-row { transition: border-color var(--duration-quick) var(--ease-out), background-color var(--duration-quick) var(--ease-out), opacity var(--duration-quick) var(--ease-out); }
 .agreement-row:has([aria-checked="true"]) { background: color-mix(in oklab, var(--primary) 2%, var(--card)); }
 .agreement-stage [aria-busy="true"] { pointer-events: none; }
@@ -475,8 +421,6 @@ a { transition: color var(--duration-quick) var(--ease-out), text-decoration-col
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  [data-motion-group] .t-stagger-line { opacity: 1; transform: none; filter: none; }
-  [data-motion-reveal] { opacity: 1; transform: none; filter: none; pointer-events: auto; }
   .footer-signature-mark, .footer-signature-dot { opacity: 1; transform: none; }
   .footer-signature-pulse { visibility: hidden; }
   [data-slot="button"] { transform: none !important; }
@@ -490,79 +434,53 @@ a { transition: color var(--duration-quick) var(--ease-out), text-decoration-col
   .t-text-soft > span { transition: none !important; }
 }
 
-/* Skeleton loader and reveal · transitions-dev */
-:root { --pulse-dur: 1000ms; --pulse-count: 1; --pulse-min: 0.5; --reveal-dur: 400ms; --reveal-blur: 2px; --reveal-ease: ease-in-out; }
-/* The wrap stacks two layers on the same coordinates. The
-   skeleton owns the cold pulse + the fade-out side of the
-   reveal; the content owns the fade-in side. They share the
-   same duration / ease so the swap reads as one motion. */
-.t-skel { position: relative; }
-.t-skel-skeleton,
-.t-skel-content {
+/* The picture covers its placeholder even without scripts. Reserve space before loading. */
+.shot-loader {
+  position: relative;
+  aspect-ratio: var(--shot-aspect);
+  overflow: hidden;
+  border-radius: inherit;
+}
+@media (width < 40rem) { .shot-loader { aspect-ratio: var(--shot-mobile-aspect); } }
+.shot-loader picture { position: relative; }
+.shot-skeleton {
   position: absolute;
   inset: 0;
+  display: grid;
+  grid-template-rows: 7% 10% 4% 1fr;
+  gap: 6%;
+  padding: 6%;
+  background: var(--card);
+  pointer-events: none;
 }
-
-.t-skel-skeleton {
-  z-index: 1;
-  opacity: 1;
-  filter: blur(0);
-  transition:
-    opacity var(--reveal-dur) var(--reveal-ease),
-    filter  var(--reveal-dur) var(--reveal-ease);
+.shot-skeleton > div {
+  background: color-mix(in oklab, var(--foreground) 10%, var(--card));
+  border-radius: var(--radius);
 }
-.t-skel-content {
-  z-index: 2;
-  opacity: 0;
-  filter: blur(var(--reveal-blur));
-  transition:
-    opacity var(--reveal-dur) var(--reveal-ease),
-    filter  var(--reveal-dur) var(--reveal-ease);
+.shot-skeleton-title { width: 52%; }
+.shot-skeleton-line { width: 76%; }
+.shot-loader[data-state="loading"] picture { opacity: 0; }
+.shot-loader[data-state="loaded"] .shot-skeleton { visibility: hidden; opacity: 0; }
+.shot-loader[data-state="error"] :is(picture,.shot-skeleton) { visibility: hidden; }
+.shot-loader [data-shot-error]:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 1.5rem;
+  background: var(--card);
+  color: var(--secondary-foreground);
+  text-align: center;
 }
-.t-skel.is-revealed .t-skel-skeleton {
-  opacity: 0;
-  filter: blur(var(--reveal-blur));
-}
-.t-skel.is-revealed .t-skel-content {
-  opacity: 1;
-  filter: blur(0);
-}
-/* Snap-back when replaying: kill transitions so the reverse
-   (revealed → skeleton) is instant. Drop `.is-resetting`
-   after a forced reflow and the next reveal animates again. */
-.t-skel.is-resetting .t-skel-skeleton,
-.t-skel.is-resetting .t-skel-content {
-  transition: none !important;
-}
-
-/* Pulse: place the animation on the bar/avatar children, not
-   on the skeleton itself, so the skeleton's opacity / filter
-   stay free for the cross-fade transition above. */
-.t-skel-skeleton.is-pulsing > * {
-  animation: t-skel-pulse var(--pulse-dur) ease-in-out var(--pulse-count);
-}
-@keyframes t-skel-pulse {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: var(--pulse-min); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .t-skel-skeleton, .t-skel-content {
-    transition: none !important;
+@keyframes shot-pulse { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: no-preference) {
+  .shot-loader[data-pulse][data-state="loading"] .shot-skeleton {
+    animation: shot-pulse 1000ms var(--ease-in-out) infinite;
   }
-  .t-skel-skeleton.is-pulsing > * { animation: none !important; }
+  .shot-loader[data-state="loaded"] picture {
+    transition: opacity var(--duration-fast) var(--ease-smooth-out);
+  }
+  .shot-loader[data-state="loaded"] .shot-skeleton {
+    transition: opacity var(--duration-quick) var(--ease-smooth-out), visibility 0s var(--duration-quick);
+  }
 }
-.shot-loader { position: relative; aspect-ratio: var(--shot-aspect); overflow: hidden; border-radius: inherit; }
-.shot-loader:not(.t-skel) > .t-skel-skeleton { display: none; }
-.shot-loader:not(.t-skel) > .t-skel-content { position: relative; opacity: 1; filter: none; }
-.shot-skeleton { padding: 6%; display: grid; grid-template-rows: 7% 10% 4% 1fr; gap: 6%; background: var(--card); pointer-events: none; }
-.shot-skeleton > div { background: color-mix(in oklab, var(--foreground) 9%, var(--card)); border-radius: 6px; }
-.shot-skeleton-title { width: 66%; }
-.shot-skeleton-line { width: 82%; }
-.shot-loader [data-shot-error]:not([hidden]) { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; background: var(--card); color: var(--muted-foreground); text-align: center; }
-.shot-loader[data-state="error"] picture { visibility: hidden; }
-.spaces-showcase { --panel-translate-y: 16px; --panel-blur: 2px; --panel-open-dur: 550ms; }
-@media (width < 40rem) { .shot-loader { aspect-ratio: var(--shot-mobile-aspect); } }
-.spaces-intro > p[data-motion-reveal] { transition-delay: 60ms; }
-.space-feature-copy li[data-motion-reveal]:nth-child(2) { transition-delay: 40ms; }
-.space-feature-copy li[data-motion-reveal]:nth-child(3) { transition-delay: 80ms; }

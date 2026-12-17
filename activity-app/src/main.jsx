@@ -1,3 +1,4 @@
+import {privateSpace} from './private-workspace.js';
 import React, {lazy, Suspense, useState, useEffect, useCallback, useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {applyDiscordTheme, collectDiscordThemeDiagnostics} from './discord-theme.js';
@@ -106,7 +107,7 @@ function ActivityErrorShell({message, onRetry, retryLabel = 'Intentar de nuevo',
         <button className="boot-retry-button" type="button" disabled={retrying} onClick={retry}>
           {retrying ? 'Reintentando…' : retryLabel}
         </button>
-        {pickerHref && <a href={pickerHref}>Elegir otro canal</a>}
+        {pickerHref && <a href={pickerHref}>{privateSpace() ? 'Ver espacios privados' : 'Elegir otro canal'}</a>}
       </section>
     </main>
   );
@@ -330,7 +331,19 @@ function ActivityRoot() {
         const response = await fetch('/api/discord/channel-context', {
           method: 'HEAD', cache: 'no-store', signal: controller.signal,
         });
-        if (active) reportChannelAccessFailure(response.status);
+        if (!active) return;
+        reportChannelAccessFailure(response.status);
+        const space = privateSpace();
+        if (space && response.ok) {
+          const role = response.headers.get('X-Bardo-Space-Role');
+          const archived = response.headers.get('X-Bardo-Space-Archived');
+          if ((role && role !== space.role) || (archived !== null && (archived === '1') !== Boolean(space.archivedAt))) {
+            // Guardar el último cambio antes de retirar los controles de edición.
+            if (window.__bardoBeforeNavigate?.() !== false) setAccessFailure('changed');
+          } else {
+            window.dispatchEvent(new Event('bardo-private-access-check'));
+          }
+        }
       } catch {
         // Without a response we cannot distinguish disconnection from denial.
       } finally {
@@ -359,11 +372,12 @@ function ActivityRoot() {
 
   if (accessFailure) {
     const expired = accessFailure === 401;
+    const changed = accessFailure === 'changed';
     return <ActivityErrorShell
-      message={expired ? 'Tu sesión venció. Vuelve a entrar a Bardo.' : 'Ya no tienes acceso a este canal de Discord.'}
+      message={changed ? 'Tus permisos en este espacio cambiaron. Vuelve a abrirlo para continuar.' : expired ? 'Tu sesión venció. Vuelve a entrar a Bardo.' : privateSpace() ? 'Ya no tienes acceso a este espacio.' : 'Ya no tienes acceso a este canal de Discord.'}
       onRetry={() => window.location.reload()}
-      retryLabel={expired ? 'Volver a entrar' : 'Reintentar'}
-      pickerHref={!expired && window.__BARDO_WEB__ ? (isDesktopApp() ? '/?pick=1' : '/') : null}
+      retryLabel={changed ? 'Volver a abrir' : expired ? 'Volver a entrar' : 'Reintentar'}
+      pickerHref={!expired && window.__BARDO_WEB__ ? (privateSpace() ? '/?private=1' : isDesktopApp() ? '/?pick=1' : '/') : null}
     />;
   }
 

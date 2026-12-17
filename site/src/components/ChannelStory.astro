@@ -1,0 +1,42 @@
+---
+import {LiveMeetingDemo} from '@/components/demo/LiveMeetingDemo';
+import {AgreementsDemo} from '@/components/demo/AgreementsDemo';
+import {Shot} from '@/components/Shot';
+import {container} from '@/lib/site';
+import {ArrowDown} from 'lucide-react';
+---
+<section id="reuniones" class="channel-story" aria-labelledby="meetings-title">
+  <div class={container}>
+    <div data-motion-reveal class="story-row">
+      <div>
+        <h2 id="meetings-title">Encuentra una hora para el equipo<span class="heading-stop">.</span></h2>
+        <p>En el calendario del canal puedes ver el mes, la semana o un solo día. Si dos reuniones se cruzan, Bardo te avisa y propone horarios libres según la agenda del canal.</p>
+        <a href="#demo">Probar la reunión <ArrowDown size={18} aria-hidden="true" /></a>
+      </div>
+      <Shot name="calendario" alt="Calendario semanal de Producto. El lunes hay una reunión a las 10:05 y una revisión de textos a las 12:00." />
+    </div>
+    <div id="demo" class="demo-story">
+      <h2 data-motion-reveal>De la reunión al tablero<span class="heading-stop">.</span></h2>
+      <p>Prueba las dos demos con el equipo ficticio de Lumen. Nada de lo que hagas aquí se publica en Discord.</p>
+      <div class="demo-pair">
+        <article data-motion-reveal>
+          <h3>Guía la conversación.</h3>
+          <p>Pausa el reloj o avanza al siguiente tema. Cada punto tiene una persona a cargo.</p>
+          <LiveMeetingDemo client:visible={{rootMargin: '600px'}} />
+        </article>
+        <article data-motion-reveal>
+          <h3>Convierte acuerdos en tareas.</h3>
+          <p>Elige qué acuerdos pasan al tablero. Cada tarjeta conserva a su responsable.</p>
+          <AgreementsDemo client:visible={{rootMargin: '600px'}} />
+        </article>
+      </div>
+    </div>
+    <div data-motion-reveal class="story-row story-board" id="tareas">
+      <div>
+        <h2>Un tablero para cada canal<span class="heading-stop">.</span></h2>
+        <p>Filtra por proyecto para ver qué está en curso y qué necesita revisión. Abre una tarjeta para consultar las subtareas, los documentos y la reunión donde surgió el acuerdo.</p>
+      </div>
+      <Shot name="tablero" alt="Tablero de tareas filtrado por Piloto móvil con cuatro columnas, de Por hacer a Hecho." />
+    </div>
+  </div>
+</section>

@@ -1,3 +1,4 @@
+import {privateSpace} from './private-workspace.js';
 /**
  * Espacios de documentos: los del canal (siguen sus reglas en Discord) y los
  * personales (de una persona, en cualquier servidor, con enlace opcional).
@@ -17,7 +18,12 @@ export const isPersonalDoc = doc => docSpace(doc) === 'personal';
  * llegan los creados en este dispositivo antes de que el servidor responda.
  */
 export function docRole(doc) {
-  if (!isPersonalDoc(doc)) return 'channel';
+  if (!isPersonalDoc(doc)) {
+    const space = privateSpace();
+    if (!space) return 'channel';
+    if (space.archivedAt) return 'viewer';
+    return doc?.role || space.role;
+  }
   return ['owner', 'editor', 'viewer'].includes(doc?.role) ? doc.role : 'owner';
 }
 
@@ -39,7 +45,7 @@ export const linkAccessOf = doc => (['read', 'edit'].includes(doc?.linkAccess) ?
 
 /** Texto breve para la fila: de dónde es y qué puedes hacer. */
 export function docSpaceNote(doc) {
-  if (!isPersonalDoc(doc)) return '';
+  if (!isPersonalDoc(doc)) return docRole(doc) === 'viewer' ? 'Solo lectura' : '';
   const role = docRole(doc);
   if (role === 'viewer') return 'Compartido contigo · Solo lectura';
   if (role === 'editor') return 'Compartido contigo';

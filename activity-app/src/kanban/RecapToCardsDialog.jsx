@@ -1,3 +1,4 @@
+import {isMemberId, privateSpace} from '../private-workspace.js';
 // Acuerdos de una reunión → tareas del tablero, MD al responsable o descarte.
 // Se puede repetir: cada acuerdo tiene un origen estable y nunca se duplica.
 import {useEffect, useState} from 'react';
@@ -39,13 +40,13 @@ export function agreementSourceRef(sessionId, agreement) {
 export function resolveOwner(owner, members = getAllDiscordEntities().members, ownerId = null) {
   const name = String(owner || '').trim().replace(/^@/, '').toLowerCase();
   if (!name) return null;
-  if (ownerId && /^\d+$/.test(String(ownerId))) {
+  if (ownerId && isMemberId(ownerId)) {
     const byId = members.find(member => String(member.id) === String(ownerId));
     return {id: String(ownerId), name: byId?.globalName || byId?.username || String(owner).replace(/^@/, '')};
   }
   const production = isProductionActivity();
   const match = members.find(member => !String(member.id || '').startsWith('custom-')
-    && (!production || /^\d+$/.test(String(member.id || '')))
+    && (!production || isMemberId(member.id || ''))
     && [member.globalName, member.username, member.tag?.replace(/^@/, '')].some(value => String(value || '').toLowerCase() === name));
   return match ? {id: String(match.id), name: match.globalName || match.username} : null;
 }
@@ -218,7 +219,7 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
         <OverlayScrollArea className={KANBAN_DIALOG_SCROLL_CLASS} contentClassName="grid grid-cols-[minmax(0,1fr)] gap-5 p-7">
         <DialogHeader>
           <DialogTitle>Revisar acuerdos</DialogTitle>
-          <DialogDescription>Elige si cada acuerdo pasa a Tareas, se envía por MD a su responsable o se descarta.</DialogDescription>
+          <DialogDescription>{privateSpace() ? 'Elige qué acuerdos convertir en tareas y cuáles descartar.' : 'Elige si cada acuerdo pasa a Tareas, se envía por MD a su responsable o se descarta.'}</DialogDescription>
         </DialogHeader>
 
         {state.done ? (
@@ -262,7 +263,7 @@ export function RecapToCardsDialog({open, onClose, plannerState, sessionState, o
                           spacing={0}
                           aria-label={`Qué hacer con «${row.agreement.content.slice(0, 60)}»`}
                         >
-                          {Object.entries(ACTION_LABELS).map(([value, label]) => (
+                          {Object.entries(ACTION_LABELS).filter(([key]) => key !== 'dm' || !privateSpace()).map(([value, label]) => (
                             <ToggleGroupItem key={value} value={value} className="h-7 px-2.5 text-xs">{label}</ToggleGroupItem>
                           ))}
                         </ToggleGroup>

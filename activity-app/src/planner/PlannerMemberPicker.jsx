@@ -1,3 +1,4 @@
+import {isMemberId, privateSpace} from '../private-workspace.js';
 import { useState, useRef, useEffect } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
@@ -476,7 +477,7 @@ export function PlannerMemberPicker({
             {!hideRoles && roles.length > 0 && members.length > 0 && <CommandSeparator />}
 
             {members.length > 0 && (
-              <CommandGroup heading={hasCompleteDirectory() ? 'Personas del canal e invitados' : 'Personas del servidor e invitados'}>
+              <CommandGroup heading={privateSpace() ? 'Personas del espacio e invitados' : hasCompleteDirectory() ? 'Personas del canal e invitados' : 'Personas del servidor e invitados'}>
                 {members.map((member) => {
                   const isSelected = selectedSet.has(member.tag);
                   return (
@@ -693,7 +694,7 @@ export function SearchableParticipantMenu({
         {!hideRoles && roles.length > 0 && members.length > 0 && <CommandSeparator />}
 
         {members.length > 0 && (
-          <CommandGroup heading={`${hasCompleteDirectory() ? 'Personas del canal' : 'Personas del servidor'}${allowGuests ? ' e invitados' : ''}`}>
+          <CommandGroup heading={`${privateSpace() ? 'Personas del espacio' : hasCompleteDirectory() ? 'Personas del canal' : 'Personas del servidor'}${allowGuests ? ' e invitados' : ''}`}>
             {members.map((member) => {
               const isSelected =
                 selectedKeys.has(member.tag) ||
@@ -826,7 +827,7 @@ export function MemberIdPicker({
           singleSelect
           hideRoles
           allowGuests={false}
-          memberFilter={(member) => !production || /^\d+$/.test(String(member.id || ''))}
+          memberFilter={(member) => !production || isMemberId(member.id || '')}
           selectedKeys={value?.name ? new Set([value.name]) : new Set()}
           onSelectMember={(member) => pick({id: String(member.id), name: member.globalName || member.username || 'Miembro'})}
           onSelectionChange={() => {}}

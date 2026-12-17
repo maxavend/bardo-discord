@@ -1,3 +1,4 @@
+import {privateSpace} from '../private-workspace.js';
 import {useMemo, useState} from 'react';
 import {Calendar, CircleAlert, Download, Globe} from '@keyline-icons/react';
 import {OptionSelect} from '@/components/option-select.jsx';
@@ -225,9 +226,9 @@ export function CalendarMeetingDialog({draft, date: selectedDate, zone, history,
               </Alert>}
               <Accordion value={expanded && validDay && validDuration ? ['slots'] : []} onValueChange={values => setShowSlots(values.includes('slots'))}>
                 <AccordionItem value="slots" disabled={saving || !validDay || !validDuration}>
-                  <AccordionTrigger className="items-center gap-2 py-3">Buscar horario libre en el canal</AccordionTrigger>
+                  <AccordionTrigger className="items-center gap-2 py-3">Buscar horario libre en el {privateSpace() ? 'espacio' : 'canal'}</AccordionTrigger>
                   <AccordionContent>
-                    <FieldDescription>De 09:00 a 18:00, según las reuniones del canal con zona confirmada.</FieldDescription>
+                    <FieldDescription>De 09:00 a 18:00, según las reuniones del {privateSpace() ? 'espacio' : 'canal'} con zona confirmada.</FieldDescription>
                     {slots.length ? <MeetingOptions aria-label="Horarios libres" variant="solid" size="sm"
                       className="grid w-full grid-cols-[repeat(auto-fit,minmax(4.25rem,1fr))]" disabled={saving}
                       value={slots.includes(time) ? time : null} onChange={chooseSlot}>

@@ -1,0 +1,8 @@
+set -eo pipefail
+EXE=$1
+dest="$2"
+for v in 0 1; do
+ if [ $v = 1 ]; then s=1080x1920; name=Bardo-iOS-vertical; else s=1920x1080; name=Bardo-iOS; fi
+ ./$EXE $v | ffmpeg -hide_banner -loglevel error -f rawvideo -s "$s" -r 30 -pix_fmt rgba -i - -i song.m4a -filter_threads 2 -vf 'scale=out_color_matrix=bt709:flags=lanczos,format=yuv420p' -color_primaries bt709 -colorspace bt709 -color_trc bt709 -c:v libx264 -threads 3 -crf 16 -preset veryfast -movflags +faststart -metadata title="Bardo para iPhone" -af 'volume=3dB,afade=t=out:st=25.25:d=0.75' -c:a aac -b:a 192k -t 26 -y "$dest/$name.mp4"
+ ffmpeg -loglevel error -ss 9.25 -i "$dest/$name.mp4" -frames:v 1 -q:v 2 -y "$dest/$name.jpg"
+done

@@ -127,14 +127,14 @@ export function ArchivedCardsDialog({open, loadArchived, onRestore, onClose, rem
         ) : state.error ? (
           <p className="text-sm text-destructive" role="alert">{state.error}</p>
         ) : state.cards.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No hay tareas archivadas en este canal.</p>
+          <p className="text-sm text-muted-foreground">No hay tareas archivadas.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {state.cards.map(card => (
               <li key={card.id} className="flex items-center gap-2 rounded-xl border border-border/60 px-3 py-2">
                 <span className="text-xs tabular-nums text-muted-foreground">#{card.number}</span>
                 <span className="min-w-0 flex-1 truncate text-sm">{card.title}</span>
-                <Button
+                {onRestore && <Button
                   variant="secondary"
                   size="sm"
                   className="h-7 gap-1 px-2.5 text-xs"
@@ -144,7 +144,7 @@ export function ArchivedCardsDialog({open, loadArchived, onRestore, onClose, rem
                   }}
                 >
                   <RotateCcw className="size-3.5" aria-hidden="true" /> Restaurar
-                </Button>
+                </Button>}
               </li>
             ))}
           </ul>

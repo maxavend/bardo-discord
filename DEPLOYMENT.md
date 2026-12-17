@@ -2,6 +2,24 @@
 
 Los registros describen el estado en su fecha. La versión vigente y las verificaciones más recientes aparecen primero.
 
+## Producción del 17 de diciembre de 2026 · Acceso exclusivo con Discord
+
+Se publicó `5c85d8cd-2afc-40f7-b1ee-8f22d3a8e568` con `--keep-vars`, sin cambios en D1. Discord redirigió a discord.com (302). Las dos rutas de Google devolvieron 404 y los espacios privados sin sesión devolvieron 401. La integración quedó archivada localmente en `.wrangler/checkpoints/google-oauth-20261217`.
+
+## Producción del 17 de diciembre de 2026 · Web y API
+
+Se desplegó `bardo-discord` con `--keep-vars` desde la copia local, versión `dc2d6d8c-937f-4913-8974-8f0ba3a25cb0`. La anterior era `6d38fef4-df21-451e-8b57-7a6a1596eb98`. D1 ya tenía la migración 0025. Se aplicaron 0026 y 0027 y se verificó que no quedaban pendientes. Punto de recuperación previo de D1 `000006d1-00000000-00005144-98f10c766cfe9f49a0c0bb4fa54e7280`.
+
+La web respondió 200, Discord redirigió al proveedor y la API de espacios rechazó el acceso anónimo con 401. Al publicar, la sesión indicaba `googleEnabled: false`. Faltaban las credenciales de Google y una prueba con una cuenta real. El despliegue no incluyó el sitio informativo ni instaladores.
+
+## Producción del 15 de diciembre de 2026 · Landing
+
+Se publicó únicamente [bardo-site](https://bardo.maxavend.com/) desde `site/` con el perfil `maxavend-domain` y `--keep-vars`. La versión `70b0bf31-3d86-4e02-9a19-075412dbba35` recibe el 100 % del tráfico. La anterior es `07f7cb4d-0721-4b6d-8556-c1a554c66f24`. Bardo Web, Activity, API y D1 siguen sin cambios en este despliegue.
+
+La compilación incluye cambios locales sobre `ebe4b9d` pendientes de confirmar en Git. El respaldo queda en `.wrangler/checkpoints/bardo-site-2026-12-15/`. Antes de volver a publicar desde otra copia, comprobar que incorpora estos cambios.
+
+Pasaron TypeScript, las 16 pruebas de seguridad y capturas y la comprobación de las demos en Chrome a 390 y 1440 px. Coincidieron los 60 archivos verificados del sitio actual, incluidas las 24 capturas. Se verificaron HTTPS, cabeceras, páginas legales y la respuesta 410 de la lista de espera retirada. Queda pendiente revisar los avisos de `npm audit` en las cadenas de dependencias de Astro y Wrangler.
+
 ## Producción del 14 de diciembre de 2026 · RC3
 
 Se publicó desde la copia local sobre `6430261`, incluidos cambios aún sin confirmar en Git. El cliente coincide byte por byte con la [RC3 probada](./INFORME-RC3.md). Antes del próximo despliegue automático, comprobar que la revisión de GitHub incluya estos cambios para evitar que una compilación anterior sustituya esta versión.

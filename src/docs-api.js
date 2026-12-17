@@ -1,6 +1,6 @@
 import { requireDocsSession } from './discord-auth.js';
 import {decodeHistoryCursor, encodeHistoryCursor} from './history-cursor.js';
-import { documentRoleForSession, roleCanWrite, sessionCanAccessDocument } from './document-access.js';
+import { documentAccessForSession, documentRoleForSession, roleCanWrite, sessionCanAccessDocument } from './document-access.js';
 import { BARDO_OPEN_PREFIX, normalizeDocumentId } from './document-id.js';
 import { buildDocumentPayload, EDIT_DOC_TARGET_PREFIX } from './components.js';
 import { extractDocumentTitle, paginateMarkdown } from './pagination.js';
@@ -16,14 +16,16 @@ import {
   hasAnyDocumentGuildAccess,
   insertDocumentStatement,
   insertPersonalDocumentStatement,
+  insertSpaceDocumentStatement,
   isUniqueConstraintError,
   listDocumentChannelAccess,
   countDocumentScope,
-  listDocumentsForChannel,
+  listDocumentScope,
   listPersonalDocuments,
   loadDocument,
   loadPersonalDocument,
   movePersonalDocumentToChannel,
+  movePersonalDocumentToSpace,
   PERSONAL_LINK_ACCESS,
   recordPersonalDocumentVisit,
   setPersonalDocumentLinkAccess,
@@ -41,6 +43,8 @@ import {
   isDiscordUnavailableError,
 } from './discord-permissions.js';
 import { createExportToken, exportLinksConfigured, normalizeExportFormat } from './export-token.js';
+import { canEditPrivateSpace } from './private-members.js';
+import { identifySpace } from './private-access.js';
 import { loadKanbanCardScope } from './kanban-db.js';
 
 const DOCS_API_PREFIX = '/api/docs';
@@ -73,7 +77,7 @@ export function serialize(document, access = null) {
   return {
     id: document.id,
     space: personal ? 'personal' : 'channel',
-    role: access?.role || (personal ? null : 'channel'),
+    role: access?.role || document.role || (personal ? null : 'channel'),
     linkAccess: personal ? personal.linkAccess : null,
     ownerId: personal ? personal.ownerId : null,
     title: document.title || 'Sin título',
@@ -95,7 +99,7 @@ export function serialize(document, access = null) {
 }
 
 function sessionDisplayName(session) {
-  return String(session?.username || '').trim() || 'Usuario de Discord';
+  return String(session?.username || '').trim() || 'Usuario de Bardo';
 }
 
 function launchDocumentId(request) {
@@ -207,24 +211,30 @@ function roleFromPersonal(personal, session) {
  * un documento personal (los del canal siguen las reglas de siempre).
  */
 async function requireDocumentAccess(env, documentId, session, { write = false, owner = false } = {}) {
-  const role = await documentRoleForSession(env, session, documentId);
-  if (!role) return { error: apiError(403, 'forbidden', 'Este documento no está compartido en este canal de Discord.') };
+  const {role, personal} = await documentAccessForSession(env, session, documentId) || {};
+  if (!role) return { error: apiError(403, 'forbidden', session.privateSpace
+    ? 'No tienes acceso a este documento.' : 'Este documento no está compartido en este canal de Discord.') };
   if (write && !roleCanWrite(role)) {
     return { error: apiError(403, 'read_only', 'Puedes leer este documento, pero no editarlo.') };
   }
   if (owner && role !== 'owner' && role !== 'channel') {
-    return { error: apiError(403, 'owner_only', 'Solo quien creó este documento personal puede hacer esto.') };
+    return { error: apiError(403, 'owner_only', 'Solo quien administra el espacio o es dueño del documento personal puede hacer esto.') };
   }
   const document = await loadDocument(env.DB, documentId);
   if (!document) return { error: apiError(404, 'not_found', 'Este documento ya no existe o fue eliminado.') };
-  const personal = role === 'channel' ? null : await loadPersonalDocument(env.DB, documentId);
-  return { document, role, personal };
+  const spaceId = personal ? 'personal' : session.privateSpace?.id;
+  const scope = spaceId ? {spaceId, userId: session.userId} : null;
+  return { document, role, personal, scope };
 }
 
-const serializeAccess = access => serialize(access.document, access.personal ? { role: access.role, personal: access.personal } : null);
+const serializeAccess = access => serialize(access.document, access);
+
+const canAddToSpace = space => space && space.id !== 'personal' && canEditPrivateSpace(space);
+const deniedSpaceWrite = () => apiError(403, 'forbidden', 'No tienes permiso para hacer este cambio en el espacio.');
 
 async function sessionCanViewCurrentChannel(env, session) {
   if (!session?.channelId) return false;
+  if (session.privateSpace) return true;
   return createDiscordPermissionChecker(env, session.guildId, session.userId)
     .canViewChannel(session.channelId);
 }
@@ -241,6 +251,10 @@ async function documentOpenableBySession(env, session, documentId, { write = fal
   if (!documentId) return false;
   const personal = await loadPersonalDocument(env.DB, documentId);
   if (!personal) {
+    if (session.privateSpace) {
+      const role = await documentRoleForSession(env, session, documentId);
+      return Boolean(role) && (!write || roleCanWrite(role));
+    }
     const channels = await listDocumentChannelAccess(env.DB, documentId, session.guildId);
     return channels.includes(session.channelId);
   }
@@ -260,7 +274,7 @@ async function documentOpenableBySession(env, session, documentId, { write = fal
  * server, or that no longer exists, is not reported as denied.
  */
 async function deniedLaunchKind(env, session, requested) {
-  if (!requested || requested.startsWith(LAUNCH_TARGET_PREFIX)) return null;
+  if (!requested || requested === 'home' || requested === 'docs' || requested.startsWith(LAUNCH_TARGET_PREFIX)) return null;
   if (requested.startsWith(PLANNER_SESSION_TARGET_PREFIX)) {
     const owner = await loadPlannerSessionOwner(env.DB, requested.slice(PLANNER_SESSION_TARGET_PREFIX.length));
     return owner?.guildId === session.guildId && owner.channelId !== session.channelId ? 'meeting' : null;
@@ -278,6 +292,7 @@ async function deniedLaunchKind(env, session, requested) {
     if (personal.ownerId === String(session.userId)) return null;
     return personal.archived || personal.linkAccess === 'none' ? 'doc' : null;
   }
+  if (session.privateSpace) return await sessionCanAccessDocument(env, session, documentId) ? null : 'doc';
   const channels = await listDocumentChannelAccess(env.DB, documentId, session.guildId);
   return channels.length && !channels.includes(session.channelId) ? 'doc' : null;
 }
@@ -295,7 +310,7 @@ async function resolveLaunchContext(request, env, session) {
   // it must not fall back to an older intent and open something else instead.
   if (launchDenied) return { contextDocumentId: null, launchTarget: 'home', launchDenied };
   const none = { contextDocumentId: null, launchTarget: null };
-  const intent = await loadRecentDocsLaunchIntent(env.DB, session.userId, session.guildId);
+  const intent = session.privateSpace ? null : await loadRecentDocsLaunchIntent(env.DB, session.userId, session.guildId);
   // /bardo deliberately resets the destination, including a stale custom_id
   // retained by a reused Discord Activity instance. A later document click
   // replaces this same per-user intent before launching.
@@ -309,7 +324,7 @@ async function resolveLaunchContext(request, env, session) {
     if (await documentOpenableBySession(env, session, documentId, { write: true })) {
       // The click also stored this target as a one-shot intent; consume it so
       // a later launch from the app launcher doesn't reopen the editor.
-      await deleteDocsLaunchIntent(env.DB, session.userId, session.guildId, `${LAUNCH_TARGET_PREFIX}${requested}`);
+      if (!session.privateSpace) await deleteDocsLaunchIntent(env.DB, session.userId, session.guildId, `${LAUNCH_TARGET_PREFIX}${requested}`);
       return { contextDocumentId: documentId, launchTarget: requested };
     }
     if (await documentOpenableBySession(env, session, documentId)) return { contextDocumentId: documentId, launchTarget: null };
@@ -366,9 +381,13 @@ async function handleSource(route, request, env, session) {
  * while the import is pending: a late or repeated normalization answers 409
  * with the current document instead of overwriting later edits.
  */
-export async function normalizeDocumentImport(env, session, document, payload) {
+export async function normalizeDocumentImport(env, session, document, payload, access = null) {
+  if (!access && session.privateSpace) {
+    access = await requireDocumentAccess(env, document.id, session, {write: true});
+    if (access.error) return access.error;
+  }
   if (document.importStatus !== 'pending') {
-    return apiError(409, 'already_normalized', 'Este documento ya fue importado.', { document: serialize(document) });
+    return apiError(409, 'already_normalized', 'Este documento ya fue importado.', { document: serialize(document, access) });
   }
 
   const markdown = typeof payload?.markdown === 'string' ? payload.markdown.trim() : '';
@@ -382,15 +401,20 @@ export async function normalizeDocumentImport(env, session, document, payload) {
   if (!pages.length) return apiError(400, 'content_required', 'El documento importado está vacío.');
 
   const written = await cacheNormalizedDocument(env.DB, document.id, markdown, pages, {
+    scope: access?.scope,
     updatedAt: nextUpdatedAt(document.updatedAt),
     updatedBy: session.userId,
     updatedByName: sessionDisplayName(session),
   });
+  if (!written && access?.scope) {
+    access = await requireDocumentAccess(env, document.id, session, {write: true});
+    if (access.error) return access.error;
+  }
   const current = await loadDocument(env.DB, document.id);
   if (!written) {
-    return apiError(409, 'already_normalized', 'Este documento ya fue importado.', { document: serialize(current) });
+    return apiError(409, 'already_normalized', 'Este documento ya fue importado.', { document: serialize(current, access) });
   }
-  return json({ok:true, document:serialize(current)});
+  return json({ok:true, document:serialize(current, access)});
 }
 
 async function handleNormalize(route, request, env, session) {
@@ -400,11 +424,12 @@ async function handleNormalize(route, request, env, session) {
 
   const body = await readJson(request);
   if (body.error) return body.error;
-  return normalizeDocumentImport(env, session, access.document, body.payload);
+  return normalizeDocumentImport(env, session, access.document, body.payload, access);
 }
 
 async function handleMessage(route, request, env, session) {
   if (request.method !== 'POST') return methodNotAllowed();
+  if (session.privateSpace) return apiError(403, 'private_space', 'Este espacio es privado. Comparte el enlace del documento.');
   if (!session.channelId) return apiError(403, 'channel_required', 'Abre Bardo desde un canal de Discord.');
 
   const botToken = String(env.DISCORD_TOKEN || '').trim();
@@ -475,7 +500,7 @@ async function handleExportLink(route, request, url, env, session) {
     return apiError(400, 'invalid_format', 'Elige un formato de descarga válido: Markdown, Word o PDF.');
   }
   if (!exportLinksConfigured(env)) {
-    return apiError(503, 'export_unavailable', 'Las descargas no están configuradas en Bardo. Avisa a quien administra el bot.');
+    return apiError(503, 'export_unavailable', 'Las descargas no están configuradas en Bardo. Avisa a quien administra Bardo.');
   }
 
   const { token, expiresAt } = await createExportToken(env, {
@@ -516,7 +541,7 @@ async function handleList(request, url, env, session) {
     : await resolveLaunchContext(request, env, session);
   const listOptions = {archived, summary, after, query, limit: paged ? limit + 1 : limit};
   const [channelDocuments, personalDocuments, counts] = await Promise.all([
-    canViewChannel ? listDocumentsForChannel(env.DB, session.guildId, session.channelId, listOptions) : [],
+    canViewChannel ? listDocumentScope(env.DB, {...session, space: 'channel'}, listOptions) : [],
     space !== 'channel' ? listPersonalDocuments(env.DB, session.userId, listOptions) : [],
     paged && space !== 'all' && !after && params.get('counts') === '1' ? countDocumentScope(env.DB, {...session, space}) : null,
   ]);
@@ -535,11 +560,8 @@ async function handleList(request, url, env, session) {
   }
 
   if (contextDocumentId && !documents.some(document => document.id === contextDocumentId)) {
-    const contextDocument = await loadDocument(env.DB, contextDocumentId);
-    if (contextDocument && !contextDocument.archivedAt) {
-      const personal = await loadPersonalDocument(env.DB, contextDocumentId);
-      documents.unshift(serialize(contextDocument, personal ? { role: roleFromPersonal(personal, session), personal } : null));
-    }
+    const context = await requireDocumentAccess(env, contextDocumentId, session);
+    if (context.document && !context.document.archivedAt) documents.unshift(serializeAccess(context));
   }
 
   return json({
@@ -574,16 +596,17 @@ async function handleCreate(request, env, session) {
   if (normalized.error) return apiError(normalized.status || 400, normalized.error, normalized.message);
 
   // Un documento personal es de quien lo crea y no necesita canal.
-  const isPersonal = payload?.space === 'personal';
+  const space = session.privateSpace;
+  const isPersonal = space?.id === 'personal' || payload?.space === 'personal';
+  if (!isPersonal && space && !canAddToSpace(space)) return deniedSpaceWrite();
   if (!isPersonal && (!session.channelId || !(await sessionCanViewCurrentChannel(env, session)))) {
     return apiError(403, 'channel_required', 'Necesitas acceso a este canal de Discord para crear documentos.');
   }
 
   const existsResponse = async () => {
     // Only reveal the existing document when the caller may read it.
-    const visible = await sessionCanAccessDocument(env, session, requestedId);
-    const existing = visible ? await loadDocument(env.DB, requestedId) : null;
-    return apiError(409, 'exists', 'Ya existe un documento con ese identificador.', existing ? { document: serialize(existing) } : {});
+    const existing = await requireDocumentAccess(env, requestedId, session);
+    return apiError(409, 'exists', 'Ya existe un documento con ese identificador.', existing.document ? { document: serializeAccess(existing) } : {});
   };
 
   if (requestedId && await documentExists(env.DB, requestedId)) return existsResponse();
@@ -606,6 +629,7 @@ async function handleCreate(request, env, session) {
       }),
       ...(isPersonal
         ? [insertPersonalDocumentStatement(env.DB, documentId, String(session.userId), now)]
+        : space ? [insertSpaceDocumentStatement(env.DB, documentId, space.id, session.userId)]
         : [
           grantDocumentGuildAccessStatement(env.DB, documentId, session.guildId, session.userId),
           grantDocumentChannelAccessStatement(env.DB, documentId, session.guildId, session.channelId, session.userId),
@@ -613,17 +637,18 @@ async function handleCreate(request, env, session) {
     ]);
   } catch (error) {
     if (requestedId && isUniqueConstraintError(error)) return existsResponse();
+    if (!isPersonal && space && !canAddToSpace(await identifySpace(env.DB, space.id, session.userId))) return deniedSpaceWrite();
     throw error;
   }
 
   const created = await loadDocument(env.DB, documentId);
   const personal = isPersonal ? { ownerId: String(session.userId), linkAccess: 'none' } : null;
-  return json({ document: serialize(created, personal ? { role: 'owner', personal } : null) }, 201);
+  return json({ document: serialize(created, {role: personal ? 'owner' : space?.role, personal}) }, 201);
 }
 
 async function handleUpdate(route, request, env, session, access) {
   const existing = access.document;
-  const serializeCurrent = document => serialize(document, access.personal ? { role: access.role, personal: access.personal } : null);
+  const serializeCurrent = document => serialize(document, access);
   const body = await readJson(request);
   if (body.error) return body.error;
   const payload = body.payload;
@@ -649,7 +674,12 @@ async function handleUpdate(route, request, env, session, access) {
     updatedAt: nextUpdatedAt(existing.updatedAt),
     updatedBy: session.userId,
     updatedByName: sessionDisplayName(session),
-  }, { baseUpdatedAt: baseUpdatedAt || existing.updatedAt });
+  }, { baseUpdatedAt: baseUpdatedAt || existing.updatedAt, scope: access.scope });
+
+  if (!written && access.scope) {
+    const latest = await requireDocumentAccess(env, route.id, session, {write: true});
+    if (latest.error) return latest.error;
+  }
 
   const current = await loadDocument(env.DB, route.id);
   if (!written) {
@@ -676,7 +706,7 @@ async function handlePermanentDelete(route, env, session, access) {
     return apiError(403, 'forbidden', 'Solo quien creó el documento o quien modera el canal puede eliminarlo definitivamente.');
   }
 
-  const deleted = await deleteDocumentPermanently(env.DB, route.id);
+  const deleted = await deleteDocumentPermanently(env.DB, route.id, access.scope);
   if (!deleted) return apiError(409, 'not_archived', 'Alguien restauró este documento, así que no se eliminó.');
   return json({ ok: true, deleted: true, id: route.id });
 }
@@ -710,6 +740,12 @@ async function handleMove(route, request, env, session) {
   if (!session.channelId || !(await sessionCanViewCurrentChannel(env, session))) {
     return apiError(403, 'channel_required', 'Necesitas acceso a este canal de Discord para llevar documentos aquí.');
   }
+  if (session.privateSpace) {
+    if (!canAddToSpace(session.privateSpace)) return deniedSpaceWrite();
+    const moved = await movePersonalDocumentToSpace(env.DB, route.id, session.userId, session.privateSpace.id);
+    if (!moved) return deniedSpaceWrite();
+    return json({document: serialize(access.document, {role: session.privateSpace.role})});
+  }
   const moved = await movePersonalDocumentToChannel(env.DB, route.id, String(session.userId), session.guildId, session.channelId);
   if (!moved) return apiError(409, 'not_personal', 'Este documento ya no es personal.');
   return json({ document: serialize(await loadDocument(env.DB, route.id)) });
@@ -727,7 +763,7 @@ async function routeDocsApi(request, url, env) {
   // never assigned any document and every authenticated session points at the
   // same guild, that guild is the only safe legacy owner. This restores the
   // existing library once, without making documents globally readable.
-  await adoptLegacyLibraryIfSafe(env, session);
+  if (!session.privateSpace) await adoptLegacyLibraryIfSafe(env, session);
 
   if (!route.collection && route.action === 'source') return handleSource(route, request, env, session);
   if (!route.collection && route.action === 'normalize') return handleNormalize(route, request, env, session);
@@ -746,11 +782,14 @@ async function routeDocsApi(request, url, env) {
   const access = await requireDocumentAccess(request.method === 'GET' ? {...env, DISCORD_PERMISSION_CACHE_TTL_MS: 0} : env, route.id, session, { write: writing || managing, owner: managing });
   if (access.error) return access.error;
   const existing = access.document;
-  const serializeWithAccess = document => serialize(document, access.personal ? { role: access.role, personal: access.personal } : null);
+  if (session.privateSpace && !route.action && request.method === 'HEAD') {
+    return new Response(null, {headers: {'Cache-Control': 'private, no-store', 'X-Bardo-Doc-Role': access.role}});
+  }
+  const serializeWithAccess = document => serialize(document, access);
 
   if (route.action === 'restore') {
     if (request.method !== 'POST') return methodNotAllowed();
-    await restoreDocument(env.DB, route.id);
+    if (!await restoreDocument(env.DB, route.id, access.scope)) return deniedSpaceWrite();
     // Restoring bumps updated_at; return the row so clients refresh their
     // baseUpdatedAt and the next PATCH is not a false conflict.
     const restored = await loadDocument(env.DB, route.id);
@@ -764,7 +803,7 @@ async function routeDocsApi(request, url, env) {
 
   if (request.method === 'GET') {
     // Quien abre un documento personal ajeno lo vuelve a encontrar en su lista.
-    if (access.role === 'viewer' || access.role === 'editor') {
+    if (access.personal && access.role !== 'owner') {
       await recordPersonalDocumentVisit(env.DB, route.id, session.userId);
     }
     return json(serializeAccess(access));
@@ -775,13 +814,15 @@ async function routeDocsApi(request, url, env) {
   }
 
   if (request.method === 'DELETE') {
-    await archiveDocument(
+    const written = await archiveDocument(
       env.DB,
       route.id,
       nextUpdatedAt(existing.updatedAt),
       session.userId,
       sessionDisplayName(session),
+      access.scope,
     );
+    if (!written) return deniedSpaceWrite();
     const archived = await loadDocument(env.DB, route.id);
     return json({ ok: true, archived: true, id: route.id, document: archived ? serializeWithAccess(archived) : null });
   }

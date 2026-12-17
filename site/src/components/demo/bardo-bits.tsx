@@ -1,6 +1,6 @@
 // Small pieces of the Activity, rebuilt without its runtime (Discord SDK,
 // directory, stores): same markup and classes as planner/PlannerMemberPicker.jsx
-// and kanban/kanban-ui.jsx, fed with the landing’s fictional multiverse data.
+// and kanban/kanban-ui.jsx, fed with the landing’s fictional team data.
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -18,7 +18,7 @@ const AVATAR_SIZES = {
 };
 
 export function MemberAvatar({ member, size = 'sm', className }: { member: Member; size?: keyof typeof AVATAR_SIZES; className?: string }) {
-  const tint = { backgroundColor: `color-mix(in oklab, var(--member-${member.color}) 19%, transparent)`, color: `var(--member-${member.color})` };
+  const tint = { backgroundColor: `color-mix(in oklab, var(--member-${member.color}) 19%, transparent)`, color: `color-mix(in oklab, var(--foreground) 84%, var(--member-${member.color}))` };
   const { box, text } = AVATAR_SIZES[size];
   return (
     <Avatar className={cn(box, 'shrink-0 after:hidden', className)} style={tint}>

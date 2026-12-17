@@ -1,0 +1,119 @@
+[
+  {
+    "id": "13-piloto",
+    "es": "Tablero de Bardo filtrado por el proyecto Piloto móvil",
+    "en": "Bardo board filtered to the mobile pilot project",
+    "width": 2880,
+    "height": 1230,
+    "claro": "13-piloto-claro.webp",
+    "oscuro": "13-piloto-oscuro.webp"
+  },
+  {
+    "id": "15-tarea",
+    "es": "Detalle del prototipo con cuatro de seis subtareas completas y dos documentos vinculados",
+    "en": "Prototype task with four of six subtasks complete and two linked documents",
+    "width": 1154,
+    "height": 2200,
+    "claro": "15-tarea-claro.webp",
+    "oscuro": "15-tarea-oscuro.webp"
+  },
+  {
+    "id": "01-notas",
+    "es": "Biblioteca con seis notas y el reproductor de Escaneo de cédula",
+    "en": "Six voice notes with the ID scan recording open in the player",
+    "width": 2880,
+    "height": 1300,
+    "claro": "01-notas-claro.webp",
+    "oscuro": "01-notas-oscuro.webp"
+  },
+  {
+    "id": "02-recorte",
+    "es": "Selección en la forma de onda para guardar un extracto sobre el reintento del escaneo",
+    "en": "A selected waveform segment ready to save as a new voice note",
+    "width": 2472,
+    "height": 1334,
+    "claro": "02-recorte-claro.webp",
+    "oscuro": "02-recorte-oscuro.webp"
+  },
+  {
+    "id": "10-insertar",
+    "es": "Selector de notas abierto desde el editor con la opción Insertar en documento",
+    "en": "Voice note picker with the option to insert the recording into a document",
+    "width": 1538,
+    "height": 1240,
+    "claro": "10-insertar-claro.webp",
+    "oscuro": "10-insertar-oscuro.webp"
+  },
+  {
+    "id": "08-editor",
+    "es": "Documento de investigación con dos reproductores entre los bloques de texto",
+    "en": "Research document with two audio players between text blocks",
+    "width": 2880,
+    "height": 1800,
+    "claro": "08-editor-claro.webp",
+    "oscuro": "08-editor-oscuro.webp"
+  },
+  {
+    "id": "31-calendario",
+    "es": "Calendario del canal del 19 al 25 de octubre con la reunión de producto del lunes a las 10:05",
+    "en": "Channel calendar for October 19–25 with Monday’s product meeting at 10:05 a.m.",
+    "width": 2880,
+    "height": 1800,
+    "claro": "31-calendario-claro.webp",
+    "oscuro": "31-calendario-oscuro.webp"
+  },
+  {
+    "id": "33-horario",
+    "es": "Formulario con un aviso de cruce y seis horarios alternativos a partir de las 13:00",
+    "en": "Scheduling form with a conflict warning and six suggested times starting at 1 p.m.",
+    "width": 930,
+    "height": 1424,
+    "claro": "33-horario-claro.webp",
+    "oscuro": "33-horario-oscuro.webp"
+  },
+  {
+    "id": "16-en-vivo-primer-tema",
+    "es": "Reunión en curso con el tema activo y los controles de tiempo",
+    "en": "Live meeting with the current topic and time controls",
+    "width": 2880,
+    "height": 1298,
+    "claro": "16-en-vivo-primer-tema-claro.webp",
+    "oscuro": "16-en-vivo-primer-tema-oscuro.webp"
+  },
+  {
+    "id": "26-acuerdos-a-tareas",
+    "es": "Revisión de cuatro acuerdos con sus responsables y opciones de seguimiento",
+    "en": "Four decisions with owners and follow-up options",
+    "width": 1026,
+    "height": 1232,
+    "claro": "26-acuerdos-a-tareas-claro.webp",
+    "oscuro": "26-acuerdos-a-tareas-oscuro.webp"
+  },
+  {
+    "id": "04-inicio",
+    "es": "Inicio con un borrador pendiente",
+    "en": "Home with a draft to resume",
+    "width": 1170,
+    "height": 2247,
+    "claro": "04-inicio-claro.webp",
+    "oscuro": "04-inicio-oscuro.webp"
+  },
+  {
+    "id": "06-personal",
+    "es": "Documentos privados de Sofía",
+    "en": "Sofía’s private documents",
+    "width": 1170,
+    "height": 2247,
+    "claro": "06-personal-claro.webp",
+    "oscuro": "06-personal-oscuro.webp"
+  },
+  {
+    "id": "24-resumen",
+    "es": "Resumen con los cuatro acuerdos",
+    "en": "Meeting recap with all four decisions",
+    "width": 1170,
+    "height": 2247,
+    "claro": "24-resumen-claro.webp",
+    "oscuro": "24-resumen-oscuro.webp"
+  }
+]

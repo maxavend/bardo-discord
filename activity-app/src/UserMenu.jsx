@@ -99,6 +99,7 @@ export function UserMenu({onOpenSettings}) {
   const [logoutError, setLogoutError] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const web = isWebApp();
+  const space = globalThis.window?.__BARDO_PRIVATE_SPACE__;
   const logout = async () => {
     setLoggingOut(true);
     try { await signOutOfWeb(); }
@@ -130,9 +131,13 @@ export function UserMenu({onOpenSettings}) {
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuLabel>Ajustes</DropdownMenuLabel>
-            <SettingsItem Icon={Person} title="Tus preferencias" description="Al abrir Bardo y tus avisos" onSelect={() => onOpenSettings('personal')} />
+            <SettingsItem Icon={Person} title="Tus preferencias" description={space ? 'Opciones al abrir Bardo' : 'Al abrir Bardo y tus avisos'} onSelect={() => onOpenSettings('personal')} />
+            {space ? <DropdownMenuItem onSelect={() => window.location.assign(`/?private=${space.id}`)}>
+              <Hashtag aria-hidden="true" />{space.id === 'personal' ? 'Espacio personal' : space.role === 'owner' ? 'Personas y permisos' : 'Detalles del espacio'}
+            </DropdownMenuItem> : <>
             <SettingsItem Icon={Hashtag} title="Este canal" description={channelName ? `Nombre y avisos de #${channelName}` : 'Nombre y avisos del espacio'} onSelect={() => onOpenSettings('space')} />
             <SettingsItem Icon={Server} title="Todo el servidor" description="Valores para los canales sin ajuste propio" onSelect={() => onOpenSettings('server')} />
+            </>}
           </DropdownMenuGroup>
         </>}
         <DropdownMenuSeparator />
@@ -155,7 +160,7 @@ export function UserMenu({onOpenSettings}) {
         {web && <>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={goToChannelPicker}>
-            <ArrowRightArrowLeft aria-hidden="true" className="text-muted-foreground" />Mis servidores
+            <ArrowRightArrowLeft aria-hidden="true" className="text-muted-foreground" />{space ? 'Espacios privados' : 'Mis servidores'}
           </DropdownMenuItem>
           {/* Las conexiones de IA se gestionan en la web, donde está su sesión. */}
           {!isDesktopApp() && <DropdownMenuItem onSelect={() => setConnectionsOpen(true)}>

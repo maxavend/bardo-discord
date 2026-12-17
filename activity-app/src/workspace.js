@@ -1,3 +1,4 @@
+import {privateSpace} from './private-workspace.js';
 // Nombre del espacio de trabajo del canal: el que alguien eligió, o el del
 // canal de Discord, o "Bardo" cuando no hay canal (modo local).
 import {useEffect, useState} from 'react';
@@ -20,7 +21,7 @@ function readLocalName() {
 export function workspaceInfo() {
   const context = (typeof window !== 'undefined' && window.__bardoChannelContext) || {};
   const remote = isPlannerRemoteEnabled();
-  const customName = (remote ? context.workspaceName : readLocalName()) || null;
+  const customName = (remote ? context.workspaceName || privateSpace()?.name : readLocalName()) || null;
   const channelName = context.channelName || context.channel?.name || null;
   const guildName = context.guildName || context.guild?.name || null;
   const guildId = context.guildId || null;

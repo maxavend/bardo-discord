@@ -2,6 +2,13 @@ import {civilMeetingTime, resolveMeetingTime} from '../../../src/meeting-time.js
 import {getPlannedSchedule} from './time-engine.js';
 import {plannerRequest} from './planner-sync.js';
 
+// Tres letras también en septiembre, independientemente del formato corto de Intl.
+const shortMonths = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+export function compactMonthTitle(date) {
+  return `${shortMonths[Number(date.slice(5, 7)) - 1]}. ${date.slice(0, 4)}`;
+}
+
 export async function fetchCalendarRange(from, until, signal) {
   const params = new URLSearchParams({from, until});
   const meetings = new Map();

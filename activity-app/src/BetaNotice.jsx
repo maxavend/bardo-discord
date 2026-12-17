@@ -1,3 +1,4 @@
+import {privateSpace} from './private-workspace.js';
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover';
 
 /** El aviso de beta: qué significa y dónde avisar si algo falla. */
@@ -5,7 +6,7 @@ export function BetaNote({className}) {
   return (
     <p className={['beta-note', className].filter(Boolean).join(' ')}>
       <span className="beta-badge">Beta</span>
-      Bardo está en beta. Si algo no funciona, cuéntanos en el chat del canal.
+      Bardo está en beta.{privateSpace() ? ' Algunas funciones pueden cambiar.' : ' Si algo no funciona, cuéntanos en el chat del canal.'}
     </p>
   );
 }

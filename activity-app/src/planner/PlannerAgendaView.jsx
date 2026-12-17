@@ -483,7 +483,7 @@ export function PlannerAgendaView({
       {blocks.length === 0 ? (
         <Card className="p-8 text-center flex flex-col items-center gap-2 rounded-2xl bg-card border-border">
           <p className="text-sm font-semibold text-foreground">Esta reunión todavía no tiene bloques</p>
-          <p className="text-xs text-muted-foreground">Agrega al menos un bloque para poder iniciarla.</p>
+          {onAddBlock && <p className="text-xs text-muted-foreground">Agrega al menos un bloque para poder iniciarla.</p>}
           {(onAddBlock || onAddFirstBlock) && (
             <Button
               variant="default"
@@ -1264,7 +1264,7 @@ export function PlannerAgendaView({
                   </div>
                 )}
 
-                {!isEditing && (
+                {onOpenCapture && !isEditing && (
                   <div className="flex flex-wrap items-center justify-between pt-2.5 mt-1 border-t border-border/40 text-xs text-muted-foreground gap-2">
                     <button
                       type="button"

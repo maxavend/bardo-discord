@@ -34,6 +34,9 @@ const { title, description } = Astro.props;
   </head>
   <body class="overflow-x-clip">
     <slot />
-    <script>import '@/lib/theme';</script>
+    <script>
+      import '@/lib/theme';
+      import '@/lib/scroll-motion';
+    </script>
   </body>
 </html>

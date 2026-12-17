@@ -1,3 +1,4 @@
+import {privateSpace, workspaceReadOnly} from '../private-workspace.js';
 import {ModuleReveal} from '../loading/ModuleEntry.jsx';
 import {resolveMeetingTime} from '../../../src/meeting-time.js';
 import {currentTimeZone} from '../settings/settings-client.js';
@@ -219,7 +220,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     plannerStateRef.current = next;
     setPlannerState(next);
     savePlannerState(next);
-    if (sync) syncEngineRef.current?.schedulePlannerSave(next);
+    if (sync && !workspaceReadOnly()) syncEngineRef.current?.schedulePlannerSave(next);
     return next;
   }, []);
 
@@ -261,7 +262,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     sessionStateRef.current = state;
     setSessionState(state);
     saveLiveSessionState(state);
-    if (push) pushLive(state);
+    if (push && !workspaceReadOnly()) pushLive(state);
   }, [pushLive]);
 
   // ── Sync engine (Discord production only) ────────────────────────────────
@@ -274,22 +275,23 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
       onError: (error) => console.error('Bardo Planner: error de sincronización', error),
     });
     syncEngineRef.current = engine;
-    engine.resumePending();
+    if (!workspaceReadOnly()) engine.resumePending();
 
     const handleHidden = () => {
+      if (workspaceReadOnly()) return;
       if (document.visibilityState === 'hidden') {
         for (const id of [plannerStateRef.current?.id].filter(Boolean)) {
           if (engine.hasPendingPlanner(id)) engine.flushPlanner(id);
         }
       }
     };
-    const handlePageHide = () => engine.flushAllKeepalive();
+    const handlePageHide = () => { if (!workspaceReadOnly()) engine.flushAllKeepalive(); };
     document.addEventListener('visibilitychange', handleHidden);
     window.addEventListener('pagehide', handlePageHide);
     return () => {
       document.removeEventListener('visibilitychange', handleHidden);
       window.removeEventListener('pagehide', handlePageHide);
-      engine.dispose({flush: !window.__bardoChannelAccessFailure});
+      engine.dispose({flush: !workspaceReadOnly() && !window.__bardoChannelAccessFailure});
       if (syncEngineRef.current === engine) syncEngineRef.current = null;
     };
   }, [verified]);
@@ -918,7 +920,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
       const release = await claimRecordingLock(recordingScope);
       if (!release) {
         capture.close();
-        toast('Ya hay otra pestaña grabando o recuperando audio para este canal.');
+        toast('Ya hay otra pestaña grabando o recuperando audio para este espacio.');
         return;
       }
       if (controller !== recordingControllerRef.current || currentSession.sessionId !== sessionStateRef.current.sessionId) {
@@ -1159,7 +1161,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   const handleCopyAnnouncement = useCallback(async () => {
     const copied = await copyTextToClipboard(generateDiscordAnnouncement(plannerStateRef.current));
     toast(copied
-      ? 'Anuncio copiado. Pégalo en el canal de Discord.'
+      ? privateSpace() ? 'Anuncio copiado.' : 'Anuncio copiado. Pégalo en el canal de Discord.'
       : 'No se pudo copiar el anuncio. Inténtalo de nuevo.');
   }, []);
 
@@ -1357,7 +1359,8 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     if (!verified || handledInitialTabRef.current === initialTab) return;
     handledInitialTabRef.current = initialTab;
     if (initialTab === 'new') {
-      void handleCleanSession();
+      if (workspaceReadOnly()) handleTabChange('home');
+      else void handleCleanSession();
     } else if (initialTab === 'demo' && shouldLoadDemoFixture()) {
       handleLoadDemo();
       handleTabChange('agenda');
@@ -1578,7 +1581,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
   // but still in edit mode (no live controls).
   // Only announce a meeting that exists in the list: the blank placeholder
   // agenda (no meetings yet) must not say "empieza en 16 min".
-  const showUpcomingBanner = !isLive &&
+  const showUpcomingBanner = !workspaceReadOnly() && !isLive &&
     openMeetingIsSaved &&
     !isEditing &&
     sessionState.status === SESSION_STATUS.IDLE &&
@@ -1588,7 +1591,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
     <PlannerUpcomingBanner
       plannerState={plannerState}
       now={nowTimestamp}
-      onStartSession={handleStartSession}
+      onStartSession={workspaceReadOnly() ? undefined : handleStartSession}
       onDismiss={() => setDismissedUpcomingBanner(true)}
       showStartAction={activeTab !== 'agenda'}
       inLibrary={activeTab === 'home'}
@@ -1657,9 +1660,9 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
           hasPendingEdit={id => syncEngineRef.current?.hasPendingPlanner(id)}
           selectedEventId={selectedEventId}
           onSelectEvent={openListedEvent}
-          onDeleteSession={handleDeleteSessionPrompt}
-          onRestoreSession={handleRestoreSession}
-          onPermanentDeleteSession={(ev) => handleDeleteSessionPrompt(ev, 'permanent-delete')}
+          onDeleteSession={workspaceReadOnly() ? undefined : handleDeleteSessionPrompt}
+          onRestoreSession={workspaceReadOnly() ? undefined : handleRestoreSession}
+          onPermanentDeleteSession={workspaceReadOnly() ? undefined : (ev) => handleDeleteSessionPrompt(ev, 'permanent-delete')}
           onStartSession={() => {
             handleStartSession();
             handleTabChange('agenda');
@@ -1671,7 +1674,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
           onViewAgenda={() => openListedEvent(plannerState)}
           onViewMinutes={() => handleTabChange('minutes')}
           onViewRecap={() => handleTabChange('recap')}
-          onNewCleanSession={handleCleanSession}
+          onNewCleanSession={workspaceReadOnly() ? undefined : handleCleanSession}
         />
       )}
 
@@ -1682,16 +1685,16 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
           activeTab={activeTab}
           onTabChange={handleTabChange}
           isEditing={isEditing}
-          onToggleEditMode={handleToggleEditMode}
+          onToggleEditMode={workspaceReadOnly() ? undefined : handleToggleEditMode}
           onUpdateHeaderField={handleUpdateHeaderField}
           onCopyAnnouncement={handleCopyAnnouncement}
           onShareMeeting={onShareDocToChannel ? handleShareMeeting : undefined}
           onShareMeetingLink={handleShareMeetingLink}
-          onSaveAgendaDoc={onSaveDocToLibrary ? handleSaveAgendaDoc : undefined}
-          onNewCleanSession={handleCleanSession}
-          onDeleteSession={handleDeleteSessionPrompt}
-          onStartSession={handleStartSession}
-          onResumeSession={handleResumeSession}
+          onSaveAgendaDoc={!workspaceReadOnly() && onSaveDocToLibrary ? handleSaveAgendaDoc : undefined}
+          onNewCleanSession={workspaceReadOnly() ? undefined : handleCleanSession}
+          onDeleteSession={workspaceReadOnly() ? undefined : handleDeleteSessionPrompt}
+          onStartSession={workspaceReadOnly() ? undefined : handleStartSession}
+          onResumeSession={workspaceReadOnly() ? undefined : handleResumeSession}
           onInterruptSession={handleOpenInterrupt}
           onGoHome={() => handleTabChange('home')}
         />
@@ -1711,8 +1714,8 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
           onPrimaryAction={handleLivePrimary}
           isTransitioning={isTransitioning}
           onUpdateBlock={handleUpdateBlock}
-          onAddBlock={handleAddBlock}
-          onAddFirstBlock={handleAddFirstBlock}
+          onAddBlock={workspaceReadOnly() ? undefined : handleAddBlock}
+          onAddFirstBlock={workspaceReadOnly() ? undefined : handleAddFirstBlock}
           onAddBreak={handleAddBreak}
           onDeleteBlock={handleDeleteBlock}
           onMoveBlock={handleMoveBlock}
@@ -1720,7 +1723,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
           onUpdateSubpoint={handleUpdateSubpoint}
           onDeleteSubpoint={handleDeleteSubpoint}
           onMoveSubpoint={handleMoveSubpoint}
-          dockSlot={isLive && !isEditing ? (
+          dockSlot={!workspaceReadOnly() && isLive && !isEditing ? (
             <SessionDock
               plannerState={plannerState}
               sessionState={sessionState}
@@ -1730,7 +1733,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
               recordingContext={recordingContext}
               isTransitioning={isTransitioning}
               onPauseSession={handlePauseSession}
-              onResumeSession={handleResumeSession}
+              onResumeSession={workspaceReadOnly() ? undefined : handleResumeSession}
               onPrimaryAction={handleLivePrimary}
               onSkipPoint={handleSkipPoint}
               onSkipBlock={handleSkipBlock}
@@ -1746,8 +1749,8 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
               onRequestFinish={() => handleRequestFinish('finish')}
             />
           ) : null}
-          onToggleSubpointStatus={handleToggleSubpointStatus}
-          onOpenCapture={(kind, blockId) => handleOpenDecisionCapture(blockId)}
+          onToggleSubpointStatus={workspaceReadOnly() ? undefined : handleToggleSubpointStatus}
+          onOpenCapture={workspaceReadOnly() ? undefined : (kind, blockId) => handleOpenDecisionCapture(blockId)}
           onDeleteDecision={handleDeleteDecision}
         />
       )}
@@ -1756,13 +1759,13 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
         <SessionRecapView
           plannerState={plannerState}
           sessionState={sessionState}
-          onResumeSession={handleResumeSession}
-          onReopenSession={handleReopenSession}
-          onNewSession={handleCleanSession}
+          onResumeSession={workspaceReadOnly() ? undefined : handleResumeSession}
+          onReopenSession={workspaceReadOnly() ? undefined : handleReopenSession}
+          onNewSession={workspaceReadOnly() ? undefined : handleCleanSession}
           onRenameRecording={handleRenameRecording}
           onDeleteRecording={handleDeleteRecording}
-          onSaveDocToLibrary={onSaveDocToLibrary}
-          onTriageAgreements={handleTriageAgreements}
+          onSaveDocToLibrary={workspaceReadOnly() ? undefined : onSaveDocToLibrary}
+          onTriageAgreements={workspaceReadOnly() ? undefined : handleTriageAgreements}
         />
       )}
       </ModuleReveal>
@@ -1819,7 +1822,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
             </AlertDialogTitle>
             <AlertDialogDescription>
               {deleteSessionModal.action === 'permanent-delete'
-                ? `«${deleteSessionModal.session?.title || 'Esta reunión'}» se eliminará para todo el canal, con su agenda y sus acuerdos. No se puede deshacer.`
+                ? `«${deleteSessionModal.session?.title || 'Esta reunión'}» se eliminará para todo el ${privateSpace() ? 'espacio' : 'canal'}, con su agenda y sus acuerdos. No se puede deshacer.`
                 : `«${deleteSessionModal.session?.title || 'Esta reunión'}» pasará a «Archivadas», donde podrás restaurarla.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1842,7 +1845,7 @@ export function PlannerModule({initialTab = 'home', navigation, onSwitchTab, onS
       {/* FAB móvil persistente y sin glow al inicio/edición/reanudación */}
       {/* Never leave a state without a visible way back: while editing the
           FAB shows "Listo" even if the meeting is live (the dock is hidden). */}
-      {activeTab === 'agenda' && (!isLive || isEditing) && (() => {
+      {!workspaceReadOnly() && activeTab === 'agenda' && (!isLive || isEditing) && (() => {
         const hasBlocks = (plannerState.blocks || []).length > 0;
         let fabLabel = hasBlocks ? 'Iniciar reunión' : 'Agrega al menos un bloque';
         let fabIcon = <Play width={13} height={13} />;

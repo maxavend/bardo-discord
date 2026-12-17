@@ -4,6 +4,20 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {channelSeed} from './lumen-fixture.mjs';
+
+test('each capture starts with the same meetings, without accumulating duplicates', () => {
+  const sessions = theme => channelSeed(theme).globals.__bardoChannelSessions;
+  const first = sessions('light');
+  const ids = first.map(item => item.id);
+  assert.ok(ids.length > 0);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const theme of ['dark', 'light', 'dark']) {
+    const next = sessions(theme);
+    assert.notEqual(next, first);
+    assert.deepEqual(next.map(item => item.id), ids);
+  }
+});
 
 const verifier = readFileSync(new URL('./verify-captures.mjs', import.meta.url), 'utf8');
 
@@ -26,7 +40,7 @@ function fixture(t) {
   const sha = git(['rev-parse', 'HEAD']);
   const manifest = {source: {ref: 'HEAD', sha, activityTree: git(['rev-parse', 'HEAD:activity'])}, captures: {}};
   let image;
-  for (const scene of ['03-lector', '05-agenda', '07-resumen', '09-tablero']) {
+  for (const scene of ['inicio', 'personal', 'invitacion', 'documento', 'calendario', 'tablero']) {
     manifest.captures[scene] = {};
     for (const theme of ['light', 'dark']) {
       manifest.captures[scene][theme] = {};
@@ -52,10 +66,10 @@ test('current verifies a fresh source and pinned verifies its exact historical c
   const {run} = fixture(t);
   const current = run();
   assert.equal(current.status, 0, current.stderr);
-  assert.match(current.stdout, /16 captures verified/);
+  assert.match(current.stdout, /24 captures verified/);
   const pinned = run('pinned');
   assert.equal(pinned.status, 0, pinned.stderr);
-  assert.match(pinned.stdout, /16 historical captures verified/);
+  assert.match(pinned.stdout, /24 historical captures verified/);
   assert.match(pinned.stdout, /screenshots were not refreshed/);
 });
 
@@ -70,7 +84,7 @@ test('current still rejects a moved source while pinned explicitly preserves ver
   assert.equal(pinned.status, 0, pinned.stderr);
 });
 
-test('pinned rejects a modified image even when all 16 paths still exist', t => {
+test('pinned rejects a modified image even when all 24 paths still exist', t => {
   const {image, write, run} = fixture(t);
   write(image, 'changed capture bytes');
   const result = run('pinned');

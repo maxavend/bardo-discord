@@ -33,12 +33,14 @@ function shortTitle(title) {
  * Abre el diálogo de compartir. Devuelve 'sent', 'copied', 'cancelled',
  * 'unavailable' (fuera de Discord) o 'error'.
  */
-export async function shareBardoLink(kind, {id, title}, {sdk = globalThis.window?.__BARDO_DISCORD_SDK__} = {}) {
+export async function shareBardoLink(kind, {id, title, space}, {sdk = globalThis.window?.__BARDO_DISCORD_SDK__} = {}) {
   const target = SHARE_TARGETS[kind]?.(id);
   if (!target || !id) return 'error';
   // En la web no existe el diálogo de Discord: se copia la dirección directa.
   if (isWebApp()) {
-    const url = webChannelUrl(window.__BARDO_GUILD_ID__, window.__BARDO_CHANNEL_ID__, target);
+    const url = kind === 'doc' && space === 'personal'
+      ? webChannelUrl('personal', 'personal', target)
+      : webChannelUrl(window.__BARDO_GUILD_ID__, window.__BARDO_CHANNEL_ID__, target);
     try {
       return await copyTextToClipboard(url) === false ? 'error' : 'copied';
     } catch {

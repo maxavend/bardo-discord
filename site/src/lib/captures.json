@@ -1,112 +1,164 @@
 {
   "source": {
     "ref": "HEAD",
-    "sha": "c0d1d6fcdea019918fa977eb079a520bb2e9c106",
-    "activityTree": "07bb8e9c1fd9c8692df2d8c96b3d9f114d7ea16a",
-    "capturedAt": "2026-12-14T18:59:16.680Z",
-    "fixture": "site/scripts/gamer-fixture.mjs",
-    "fixtureVersion": "gamer-v1"
+    "sha": "ebe4b9d534529d52d28fd60cf3213f555d25d309",
+    "activityTree": "8fb7142921c6e28ab5313529295224d47b312b81",
+    "capturedAt": "2026-12-15T18:15:18.725Z",
+    "fixture": "site/scripts/lumen-fixture.mjs",
+    "fixtureVersion": "lumen-v1"
   },
   "captures": {
-    "03-lector": {
+    "inicio": {
       "light": {
         "desktop": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/03-lector/desktop-light.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/inicio/desktop-light.webp",
           "width": 2880,
           "height": 1800
         },
         "mobile": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/03-lector/mobile-light.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/inicio/mobile-light.webp",
           "width": 1170,
           "height": 2532
         }
       },
       "dark": {
         "desktop": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/03-lector/desktop-dark.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/inicio/desktop-dark.webp",
           "width": 2880,
           "height": 1800
         },
         "mobile": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/03-lector/mobile-dark.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/inicio/mobile-dark.webp",
           "width": 1170,
           "height": 2532
         }
       }
     },
-    "05-agenda": {
+    "personal": {
       "light": {
         "desktop": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/05-agenda/desktop-light.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/personal/desktop-light.webp",
           "width": 2880,
           "height": 1800
         },
         "mobile": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/05-agenda/mobile-light.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/personal/mobile-light.webp",
           "width": 1170,
           "height": 2532
         }
       },
       "dark": {
         "desktop": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/05-agenda/desktop-dark.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/personal/desktop-dark.webp",
           "width": 2880,
           "height": 1800
         },
         "mobile": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/05-agenda/mobile-dark.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/personal/mobile-dark.webp",
           "width": 1170,
           "height": 2532
         }
       }
     },
-    "07-resumen": {
+    "invitacion": {
       "light": {
         "desktop": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/07-resumen/desktop-light.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/invitacion/desktop-light.webp",
           "width": 2880,
           "height": 1800
         },
         "mobile": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/07-resumen/mobile-light.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/invitacion/mobile-light.webp",
           "width": 1170,
           "height": 2532
         }
       },
       "dark": {
         "desktop": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/07-resumen/desktop-dark.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/invitacion/desktop-dark.webp",
           "width": 2880,
           "height": 1800
         },
         "mobile": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/07-resumen/mobile-dark.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/invitacion/mobile-dark.webp",
           "width": 1170,
           "height": 2532
         }
       }
     },
-    "09-tablero": {
+    "documento": {
       "light": {
         "desktop": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/09-tablero/desktop-light.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/documento/desktop-light.webp",
           "width": 2880,
           "height": 1800
         },
         "mobile": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/09-tablero/mobile-light.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/documento/mobile-light.webp",
           "width": 1170,
           "height": 2532
         }
       },
       "dark": {
         "desktop": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/09-tablero/desktop-dark.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/documento/desktop-dark.webp",
           "width": 2880,
           "height": 1800
         },
         "mobile": {
-          "src": "/capturas/c0d1d6fcdea0/gamer-v1/09-tablero/mobile-dark.webp",
+          "src": "/capturas/ebe4b9d53452/lumen-v1/documento/mobile-dark.webp",
+          "width": 1170,
+          "height": 2532
+        }
+      }
+    },
+    "calendario": {
+      "light": {
+        "desktop": {
+          "src": "/capturas/ebe4b9d53452/lumen-v1/calendario/desktop-light.webp",
+          "width": 2880,
+          "height": 1800
+        },
+        "mobile": {
+          "src": "/capturas/ebe4b9d53452/lumen-v1/calendario/mobile-light.webp",
+          "width": 1170,
+          "height": 2532
+        }
+      },
+      "dark": {
+        "desktop": {
+          "src": "/capturas/ebe4b9d53452/lumen-v1/calendario/desktop-dark.webp",
+          "width": 2880,
+          "height": 1800
+        },
+        "mobile": {
+          "src": "/capturas/ebe4b9d53452/lumen-v1/calendario/mobile-dark.webp",
+          "width": 1170,
+          "height": 2532
+        }
+      }
+    },
+    "tablero": {
+      "light": {
+        "desktop": {
+          "src": "/capturas/ebe4b9d53452/lumen-v1/tablero/desktop-light.webp",
+          "width": 2880,
+          "height": 1800
+        },
+        "mobile": {
+          "src": "/capturas/ebe4b9d53452/lumen-v1/tablero/mobile-light.webp",
+          "width": 1170,
+          "height": 2532
+        }
+      },
+      "dark": {
+        "desktop": {
+          "src": "/capturas/ebe4b9d53452/lumen-v1/tablero/desktop-dark.webp",
+          "width": 2880,
+          "height": 1800
+        },
+        "mobile": {
+          "src": "/capturas/ebe4b9d53452/lumen-v1/tablero/mobile-dark.webp",
           "width": 1170,
           "height": 2532
         }

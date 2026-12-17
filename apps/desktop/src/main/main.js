@@ -55,7 +55,7 @@ function start() {
       defaultId: 0,
       cancelId: 1,
       message: '¿Cerrar sesión en este equipo?',
-      detail: 'Para volver a entrar solo necesitas tu cuenta de Discord. Tus documentos, reuniones y tareas siguen en Bardo.',
+      detail: 'Para volver a entrar, usa la misma cuenta. Tus documentos, reuniones y tareas siguen en Bardo.',
     });
     if (response !== 0) return;
     await sessionManager.signOut();

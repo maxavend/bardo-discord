@@ -1,3 +1,4 @@
+import {privateSpace, workspaceReadOnly} from '../private-workspace.js';
 import 'temporal-polyfill/global';
 import {toast} from '@/lib/toast';
 import {resolveMeetingTime} from '../../../src/meeting-time.js';
@@ -20,7 +21,7 @@ import {MeetingOptions} from './MeetingOptions.jsx';
 import {currentTimeZone, describeTimeZone, deviceTimeZone} from '../settings/settings-client.js';
 import {formatMeetingDateLong} from './planner-store.js';
 import {todayLocalIso} from './date-utils.js';
-import {availableSlots, clockText} from './calendar-model.js';
+import {availableSlots, clockText, compactMonthTitle} from './calendar-model.js';
 import {eventStatusLabel, facilitatorsText, formatMeetingDuration} from './copy-tokens.js';
 import {useCalendarMeetings} from './use-calendar-meetings.js';
 import {CalendarMeetingDialog} from './CalendarMeetingDialog.jsx';
@@ -80,8 +81,9 @@ function useCalendarMotion({view, date, zone, period, ready, mobileMonth}) {
 }
 
 function compactTitle(view, date, lanes) {
+  if (view === 'month') return compactMonthTitle(date);
   const short = (day, year = true) => new Intl.DateTimeFormat('es-CL', {
-    timeZone: 'UTC', day: view === 'month' ? undefined : 'numeric',
+    timeZone: 'UTC', day: 'numeric',
     month: 'short', year: year ? 'numeric' : undefined,
   }).format(new Date(day + 'T12:00Z')).replaceAll(' de ', ' ');
   if (view !== 'week' || !lanes) return short(date);
@@ -130,7 +132,7 @@ function CalendarToolbar({narrow, model, commands, view, date, changeView}) {
 function MeetingButton({item, edit, segment, startDrag, compact = false}) {
   const timed = segment?.variant === 'column';
   const host = item.row.host || item.row.hostName;
-  const movable = item.status === 'scheduled' && Boolean(startDrag);
+  const movable = !workspaceReadOnly() && item.status === 'scheduled' && Boolean(startDrag);
   const label = `${formatMeetingDateLong(item.date)} · ${item.title} · ${item.label} · ${eventStatusLabel(item.status)}`;
   const style = timed ? {
     top: segment.top * 100 + '%', height: segment.height * 100 + '%',
@@ -183,8 +185,8 @@ function MonthGrid({view, date, select, byId, edit, drag, pending}) {
               <span>{day.dayNumberText}</span>
               {items.length > 0 && <i aria-hidden="true">{items.slice(0, 3).map(item => <b key={item.id} />)}</i>}
             </button>
-            <Button variant="ghost" size="icon-sm" className="mc-add" type="button" tabIndex={-1} aria-label={`Programar el ${formatMeetingDateLong(day.dateIso)}`}
-              onClick={() => edit({date: day.dateIso})}><Plus aria-hidden="true" /></Button>
+            {!workspaceReadOnly() && <Button variant="ghost" size="icon-sm" className="mc-add" type="button" tabIndex={-1} aria-label={`Programar el ${formatMeetingDateLong(day.dateIso)}`}
+              onClick={() => edit({date: day.dateIso})}><Plus aria-hidden="true" /></Button>}
             {items.slice(0, 2).map(item => <MeetingButton key={item.id} item={item} edit={edit} compact startDrag={drag.start} />)}
             {items.length > 2 && <Button variant="link" size="xs" className="mc-more relative justify-start" onClick={() => select(day.dateIso)}>+{items.length - 2} más</Button>}
           </div>
@@ -208,11 +210,11 @@ function DayAgenda({date, selected, zone, edit, today}) {
       {selected.length > 0 ? <div className="mc-agenda-items">
         {selected.map(item => <MeetingButton key={item.id} item={item} edit={edit} />)}
       </div> : <Empty className="p-3 sm:p-4"><EmptyDescription>Sin reuniones para este día.</EmptyDescription></Empty>}
-      <Button variant="secondary" onClick={() => edit({date})}><Plus data-icon="inline-start" aria-hidden="true" />Programar reunión</Button>
-      {slots.length > 0 && <>
+      {!workspaceReadOnly() && <Button variant="secondary" onClick={() => edit({date})}><Plus data-icon="inline-start" aria-hidden="true" />Programar reunión</Button>}
+      {!workspaceReadOnly() && slots.length > 0 && <>
         <Separator />
         <div className="mc-suggestions">
-          <h4><Clock size={16} aria-hidden="true" />Horas libres en el canal</h4>
+          <h4><Clock size={16} aria-hidden="true" />Horas libres en el {privateSpace() ? 'espacio' : 'canal'}</h4>
           <p>Para reuniones de una hora</p>
           <div>
             {slots.slice(0, 3).map(slot => <Button key={slot} variant="outline"
@@ -283,7 +285,7 @@ function TimeGrid({view, date, byId, edit, showDay, select, drag}) {
               <div key={lane.key} className="mc-lane" data-selected={lane.dateIso === date} {...drag.target(lane.dateIso, true)}>
                 {Array.from({length: view.axis.slotCount}, (_, i) => {
                   const time = clockText(i * 30);
-                  return <button key={i} type="button" className="mc-slot" tabIndex={i === 20 ? 0 : -1}
+                  return <button key={i} type="button" className="mc-slot" disabled={workspaceReadOnly()} tabIndex={i === 20 ? 0 : -1}
                     aria-label={`Programar el ${day} a las ${time}`} data-time={time}
                     onKeyDown={event => moveSlot(event, i, column)}
                     onClick={() => edit({date: lane.dateIso, startTime: time})} />;
@@ -378,7 +380,7 @@ export default function PlannerCalendar({navigation, setNavigation, draft, edit,
   const zoneDate = new Date(date + 'T12:00Z');
   const zones = [...new Set([currentTimeZone(), deviceTimeZone()])];
   return (
-    <section ref={panel} className="meetings-panel mc-panel" data-view={view} aria-label="Calendario del canal" onDragEnd={event => {
+    <section ref={panel} className="meetings-panel mc-panel" data-view={view} aria-label={privateSpace() ? 'Calendario del espacio' : 'Calendario del canal'} onDragEnd={event => {
       dragging.current = null;
       event.currentTarget.querySelectorAll('[data-dragging]').forEach(node => { delete node.dataset.dragging; });
     }}>

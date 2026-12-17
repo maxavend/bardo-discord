@@ -27,7 +27,7 @@ function versionInfo(env) {
 /** Persona detrás del token, solo si es de una app de Bardo con bardo:app. */
 async function appPrincipal(request, env) {
   const grant = await authenticateMcpRequest(request, env);
-  if (!grant) return {error: webError(401, 'auth_required', 'Tu sesión terminó. Vuelve a iniciar sesión con Discord.')};
+  if (!grant) return {error: webError(401, 'auth_required', 'Tu sesión terminó. Vuelve a iniciar sesión en Bardo.')};
   const scopes = grant.scope.split(' ');
   if (!grant.firstParty || !scopes.includes(SCOPE_APP)) {
     return {error: webError(403, 'not_first_party', 'Este acceso es solo para las apps de Bardo.')};

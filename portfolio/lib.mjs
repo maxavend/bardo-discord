@@ -45,7 +45,7 @@ export const VIEWPORTS = {
 };
 
 /** Contexto con los datos sembrados, reloj fijo y zona horaria de Santiago. */
-export async function seededContext(browser, {device = 'desktop', theme = 'dark', scale, now = NOW_ISO, clock = true} = {}) {
+export async function seededContext(browser, {device = 'desktop', theme = 'dark', scale, now = NOW_ISO, clock = true, seed} = {}) {
   const preset = VIEWPORTS[device];
   const context = await browser.newContext({
     ...preset,
@@ -67,7 +67,7 @@ export async function seededContext(browser, {device = 'desktop', theme = 'dark'
       }
     } catch {}
     for (const [key, value] of Object.entries(seed.globals)) window[key] = JSON.parse(JSON.stringify(value));
-  }, buildSeed({theme}));
+  }, seed ? {...seed, storage: {...seed.storage, 'bardo-theme-preference': theme}} : buildSeed({theme}));
   return context;
 }
 

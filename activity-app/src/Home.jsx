@@ -1,3 +1,4 @@
+import {privateSpace, personalWorkspace, workspaceAccessLabel, workspaceReadOnly} from './private-workspace.js';
 import {memo, useEffect, useState} from 'react';
 import {LoadingSkeleton} from './loading/LoadingSkeleton.jsx';
 import {Button, buttonVariants} from '@/components/ui/button';
@@ -130,12 +131,12 @@ function EmptyTasks({openCount, hasCards, onNewTask}) {
         </EmptyMedia>
         <EmptyTitle>{openCount ? 'No tienes tareas asignadas' : hasCards ? 'Todas las tareas están completadas' : 'Todavía no hay tareas'}</EmptyTitle>
         {openCount > 0 && <EmptyDescription>
-          {openCount === 1 ? 'Hay 1 tarea abierta' : `Hay ${openCount} tareas abiertas`} en el canal.
+          {openCount === 1 ? 'Hay 1 tarea abierta' : `Hay ${openCount} tareas abiertas`} en {privateSpace() ? 'el espacio' : 'el canal'}.
         </EmptyDescription>}
       </EmptyHeader>
-      <Button variant="secondary" className="pointer-coarse:min-h-11" onClick={onNewTask}>
+      {!workspaceReadOnly() && <Button variant="secondary" className="pointer-coarse:min-h-11" onClick={onNewTask}>
         <Plus data-icon="inline-start" aria-hidden="true" /> Crear tarea
-      </Button>
+      </Button>}
     </Empty>
   );
 }
@@ -169,7 +170,7 @@ const HomeTasks = memo(function HomeTasks({today, onNewTask}) {
       />
       {loadError && <div className="home-notice">
         <p role="status">{loadError.status === 401 ? 'Tu sesión venció. Vuelve a entrar para ver tus tareas.'
-          : loadError.status === 403 ? 'Ya no tienes acceso a las tareas de este canal.'
+          : loadError.status === 403 ? 'Ya no tienes acceso a estas tareas.'
           : loaded ? 'No pudimos actualizar las tareas. Estás viendo la última copia de este dispositivo.'
           : 'No pudimos cargar las tareas. Revisa tu conexión e inténtalo de nuevo.'}</p>
         {loadError.status === 401
@@ -206,14 +207,14 @@ const HomeDocs = memo(function HomeDocs({docs, onOpenDoc, unavailable}) {
     <section className="home-tile" aria-labelledby="home-docs">
       <SectionHeading id="home-docs" Icon={FileTextDuotone} title="Documentos recientes" action={
         <div className="home-section-links">
-          <HomeLink href="#docs" label="Documentos del canal">Del canal</HomeLink>
+          {!personalWorkspace() && <HomeLink href="#docs" label={privateSpace() ? 'Documentos del espacio' : 'Documentos del canal'}>{privateSpace() ? 'Del espacio' : 'Del canal'}</HomeLink>}
           <HomeLink href="#docs-personal">Personal{personalCount ? ` (${personalCount})` : ''}</HomeLink>
         </div>
       } />
       {recent.length ? <ul className="home-list" aria-labelledby="home-docs">
         {recent.map(doc => {
           const SpaceIcon = isSharedWithMe(doc) ? Persons : isPersonalDoc(doc) ? Lock : null;
-          const note = isPersonalDoc(doc) ? docSpaceNote(doc) : 'Canal';
+          const note = isPersonalDoc(doc) ? docSpaceNote(doc) : privateSpace() ? docSpaceNote(doc) || 'Del espacio' : 'Canal';
           return (
             <ListItem key={doc.id} contentClassName="home-item" href={`#doc-${encodeURIComponent(doc.id)}`} onClick={event => {
               if (plainClick(event)) { event.preventDefault(); onOpenDoc(doc.id); }
@@ -260,9 +261,9 @@ function HomeMeetings({meetings, now, focus, unavailable}) {
       {!focus && !upcoming.length && !past.length && !unavailable && (
         <Empty className="flex-row flex-wrap justify-between gap-x-3 gap-y-2 rounded-none border-0 p-0 text-start sm:p-0">
           <EmptyDescription className="text-base">Todavía no hay reuniones.</EmptyDescription>
-          <a href="#planner-new" className={cn(buttonVariants({variant: 'secondary'}), 'pointer-coarse:min-h-11')}>
+          {!workspaceReadOnly() && <a href="#planner-new" className={cn(buttonVariants({variant: 'secondary'}), 'pointer-coarse:min-h-11')}>
             <Plus data-icon="inline-start" aria-hidden="true" /> Nueva reunión
-          </a>
+          </a>}
         </Empty>
       )}
     </section>
@@ -314,9 +315,9 @@ function HomeCreate({onNewDoc, onNewTask}) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
-          <DropdownMenuItem data-route-href="#new" onSelect={() => onNewDoc('channel')}>
-            <FileText aria-hidden="true" /> Documento del canal
-          </DropdownMenuItem>
+          {!personalWorkspace() && <DropdownMenuItem data-route-href="#new" onSelect={() => onNewDoc('channel')}>
+            <FileText aria-hidden="true" /> {privateSpace() ? 'Documento del espacio' : 'Documento del canal'}
+          </DropdownMenuItem>}
           <DropdownMenuItem data-route-href="#new" onSelect={() => onNewDoc('personal')}>
             <Lock aria-hidden="true" /> Documento personal
           </DropdownMenuItem>
@@ -347,9 +348,9 @@ export function Home({docs, draft, continueDoc = null, onNewDoc, onNewTask, onOp
   const {channelName: channel, guildName: guild} = useWorkspace();
   const isDiscord = Boolean(window.__BARDO_PRODUCTION__);
   // El header ya muestra el nombre del espacio: aquí va de dónde viene.
-  const placeLabel = channel
+  const placeLabel = workspaceAccessLabel() || (channel
     ? `#${channel} en ${guild || 'Discord'}`
-    : guild ? `Un canal de ${guild}` : 'Este canal de Discord';
+    : guild ? `Un canal de ${guild}` : 'Este canal de Discord');
   const errors = Object.entries(status).filter(([, value]) => value === 'error').map(([key]) => ({docs: 'Documentos', planner: 'Reuniones', context: 'los datos del canal'}[key])).filter(Boolean);
   const focus = focusMeeting(meetings, now);
   const resume = continueDoc && !continueDoc.archived ? continueDoc : null;
@@ -364,7 +365,7 @@ export function Home({docs, draft, continueDoc = null, onNewDoc, onNewTask, onOp
             {isDiscord && <p className="home-context">{placeLabel}</p>}
           </div>
 
-          <HomeCreate onNewDoc={onNewDoc} onNewTask={onNewTask} />
+          {!workspaceReadOnly() && <HomeCreate onNewDoc={onNewDoc} onNewTask={onNewTask} />}
         </header>
 
         {errors.length > 0 && <div className="home-notice" role="status">

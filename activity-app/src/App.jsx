@@ -1,3 +1,4 @@
+import {privateSpace, personalWorkspace, workspaceReadOnly} from './private-workspace.js';
 import {parseRoute} from './app-route.js';
 import {ReaderOutline} from './reader/ReaderOutline.jsx';
 import {loadEditor, loadKanban, loadPlanner, listenForRouteIntent} from './route-modules.js';
@@ -296,6 +297,7 @@ function documentFileStem(doc) {
 const EXPORT_FORMAT_LABELS = {md: 'el archivo de texto', docx: 'el archivo Word', pdf: 'el PDF'};
 
 function channelLabel() {
+  if (privateSpace()) return window.__bardoChannelContext?.workspaceName || privateSpace().name;
   const name = window.__bardoChannelContext?.channelName;
   return name ? `#${name}` : 'este canal';
 }
@@ -432,6 +434,7 @@ function DocActionMenu({doc, onAction, triggerLabel = 'Más acciones', context =
   const isProduction = Boolean(window.__BARDO_PRODUCTION__);
   const personal = isPersonalDoc(doc);
   const ownsPersonal = personal && docRole(doc) === 'owner';
+  const copyToPersonal = privateSpace() || (personal && !ownsPersonal);
   const canEdit = canEditDoc(doc);
   const canManage = canManageDoc(doc);
   return (
@@ -465,28 +468,34 @@ function DocActionMenu({doc, onAction, triggerLabel = 'Más acciones', context =
             )}
             <DropdownMenuItem onClick={() => onAction('duplicate', doc)}>
               <Copy width={15} height={15} className="text-muted-foreground" />
-              <span>{personal && !ownsPersonal ? 'Guardar una copia personal' : 'Duplicar'}</span>
+              <span>{copyToPersonal ? 'Guardar una copia personal' : 'Duplicar'}</span>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => onAction('copy', doc)}>
               <FileText width={15} height={15} className="text-muted-foreground" />
               <span>Copiar texto</span>
             </DropdownMenuItem>
-            {!inReader && !personal && (
+            {!inReader && !personal && !privateSpace() && (
               <DropdownMenuItem onClick={() => onAction('publish', doc)}>
                 <PaperPlane width={15} height={15} className="text-muted-foreground" />
                 <span>Compartir en el canal</span>
               </DropdownMenuItem>
             )}
-            {!doc.archived && (!inReader || !personal) && (
+            {!doc.archived && (!inReader || (!personal && !privateSpace())) && (
               <DropdownMenuItem onClick={() => onAction('share-link', doc)}>
                 <Link width={15} height={15} className="text-muted-foreground" />
                 <span>{ownsPersonal ? 'Compartir…' : 'Compartir enlace'}</span>
               </DropdownMenuItem>
             )}
-            {ownsPersonal && !doc.archived && isProduction && (
+            {privateSpace() && !personal && docRole(doc) === 'owner' && (
+              <DropdownMenuItem onClick={() => window.location.assign(`/?private=${encodeURIComponent(privateSpace().id)}&doc=${encodeURIComponent(doc.id)}`)}>
+                <Persons width={15} height={15} className="text-muted-foreground" />
+                <span>Gestionar permisos</span>
+              </DropdownMenuItem>
+            )}
+            {ownsPersonal && !doc.archived && isProduction && !personalWorkspace() && !workspaceReadOnly() && (
               <DropdownMenuItem onClick={() => onAction('move-to-channel', doc)}>
                 <FolderArrowRight width={15} height={15} className="text-muted-foreground" />
-                <span>Llevar a este canal</span>
+                <span>{privateSpace() ? 'Llevar a este espacio' : 'Llevar a este canal'}</span>
               </DropdownMenuItem>
             )}
 
@@ -618,7 +627,7 @@ function EmptyState({query, onClearSearch, onNewDoc, onUpload, uploading = false
                 ? 'Tu espacio personal está vacío'
                 : 'Todavía no hay documentos'}
         </EmptyTitle>
-        {(query || !isArchived) && (
+        {(query || (!isArchived && (personal || !workspaceReadOnly()))) && (
           <EmptyDescription>
             {query
               ? (!isArchived && archivedCount > 0
@@ -642,7 +651,7 @@ function EmptyState({query, onClearSearch, onNewDoc, onUpload, uploading = false
               </Button>
             )}
           </div>
-        ) : !isArchived ? (
+        ) : !isArchived && (personal || !workspaceReadOnly()) ? (
           <div className="flex flex-wrap items-center justify-center gap-2">
             <Button variant="secondary" size="sm" data-route-href="#new" onClick={onNewDoc}>
               <Plus width={16} height={16} /> Nuevo documento
@@ -723,9 +732,9 @@ function PersistentHeader({route, doc, onBack, onEdit, onAction, onNavigateModul
         <div key="document-actions" className="header-slot-enter flex items-center gap-1">
           {!isImportBlocked(doc) && (
             <>
-              {isPersonalDoc(doc) ? (
+              {isPersonalDoc(doc) || privateSpace() ? (
                 !doc.archived && (
-                  <IconButton label={docRole(doc) === 'owner' ? 'Compartir' : 'Compartir enlace'} onClick={() => onAction('share-link', doc)}>
+                  <IconButton label={isPersonalDoc(doc) && docRole(doc) === 'owner' ? 'Compartir' : 'Compartir enlace'} onClick={() => onAction('share-link', doc)}>
                     <Link width={16} height={16} />
                   </IconButton>
                 )
@@ -865,14 +874,14 @@ function Library({
       <div className="library-inner">
         <header className="docs-page-header">
           <h1 id="docs-title">Documentos</h1>
-          <div className="docs-page-actions">
+          {(isPersonalSpace || !workspaceReadOnly()) && <div className="docs-page-actions">
             <Button variant="secondary" size="lg" disabled={uploading} onClick={() => fileInputRef.current?.click()}>
               <Upload data-icon="inline-start" aria-hidden="true" /> {uploading ? 'Subiendo archivo…' : 'Subir archivo'}
             </Button>
             <Button size="lg" data-route-href="#new" onClick={onNew} aria-label="Nuevo documento">
               <Plus data-icon="inline-start" aria-hidden="true" /> <span>Nuevo<span className="hidden sm:inline"> documento</span></span>
             </Button>
-          </div>
+          </div>}
         </header>
         <input
           ref={fileInputRef}
@@ -890,7 +899,7 @@ function Library({
         {/* Dos espacios: los del canal y los tuyos. Es navegación (cada uno tiene
             su dirección), así que son enlaces con aria-current. */}
         <div className="docs-library-tools">
-          <nav className="docs-spaces" aria-label="Espacio de documentos">
+          {!personalWorkspace() && <nav className="docs-spaces" aria-label="Espacio de documentos">
             <SegmentIndicator />
             {Object.values(SPACES).map(item => (
               <a
@@ -905,11 +914,11 @@ function Library({
                 }}
               >
                 {item.id === 'personal' ? <Lock width={14} height={14} aria-hidden="true" /> : <Persons width={14} height={14} aria-hidden="true" />}
-                <span>{item.label}</span>
+                <span>{privateSpace() && item.id === 'channel' ? 'Este espacio' : item.label}</span>
                 {Number.isFinite(spaceCounts[item.id]) && <span className="docs-space-count">{spaceCounts[item.id]}</span>}
               </a>
             ))}
-          </nav>
+          </nav>}
           <SearchField
             className="docs-search"
             label="Buscar documentos"
@@ -921,7 +930,7 @@ function Library({
           />
         </div>
         {isPersonalSpace && !isArchivedTab && activeCount > 0 && (
-          <p className="docs-space-hint">Solo tú los ves, desde cualquier servidor. Comparte su enlace cuando quieras.</p>
+          <p className="docs-space-hint">Los documentos personales solo se comparten si habilitas su enlace.</p>
         )}
 
         {parkedChanges.length > 0 && !isArchivedTab && !isPersonalSpace && (
@@ -1039,9 +1048,9 @@ function ImportFailedState({doc, onRemove, onDownloadOriginal}) {
             <ArrowDownToLine width={15} height={15} /> Descargar original
           </Button>
         )}
-        <Button variant="destructive" size="sm" onClick={onRemove}>
+        {canManageDoc(doc) && <Button variant="destructive" size="sm" onClick={onRemove}>
           <TrashBin width={15} height={15} /> Eliminar
-        </Button>
+        </Button>}
       </div>
     </div>
   );
@@ -1077,6 +1086,9 @@ function Reader({
               <span>Este documento está archivado.</span>
               {canManageDoc(doc) && <Button variant="secondary" size="sm" onClick={onRestore}>Restaurar</Button>}
             </div>
+          )}
+          {!isPersonalDoc(doc) && !canEditDoc(doc) && !doc.archived && (
+            <p className="text-sm text-muted-foreground">Solo lectura</p>
           )}
           {isSharedWithMe(doc) && !doc.archived && (
             <div className="doc-inline-notice" role="note">
@@ -1124,8 +1136,8 @@ function DeleteAlertDialog({isOpen, doc, action = 'archive', onConfirm, onCancel
           </AlertDialogTitle>
           <AlertDialogDescription>
             {isArchive
-              ? `«${doc?.title || 'Sin título'}» dejará de aparecer en Activos para todo el canal. Podrás restaurarlo desde Archivados.`
-              : `«${doc?.title || 'Sin título'}» se eliminará para todo el canal. Esta acción no se puede deshacer.`}
+              ? `«${doc?.title || 'Sin título'}» dejará de aparecer en Activos${isPersonalDoc(doc) ? '' : privateSpace() ? ' para todo el espacio' : ' para todo el canal'}. Podrás restaurarlo desde Archivados.`
+              : `«${doc?.title || 'Sin título'}» se eliminará${isPersonalDoc(doc) ? '' : privateSpace() ? ' para todo el espacio' : ' para todo el canal'}. Esta acción no se puede deshacer.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -1240,14 +1252,14 @@ function LaunchNoticeDialog({notice, onRestore, onClose}) {
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>
             {denied
-              ? 'Bardo solo te muestra lo que puedes ver en Discord. Pídele a quien te envió el enlace que te dé acceso.'
+              ? privateSpace() ? 'Pídele a quien compartió el enlace que revise tus permisos.' : 'Bardo solo te muestra lo que puedes ver en Discord. Pídele a quien te envió el enlace que te dé acceso.'
               : archived
                 ? `«${notice?.title || 'Sin título'}» está en Archivados.`
-                : 'Puede que lo hayan eliminado o que no esté compartido en este canal.'}
+                : 'Puede que lo hayan eliminado o que no esté disponible en este espacio.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          {archived ? (
+          {archived && canManageDoc(notice.doc) ? (
             <>
               <AlertDialogCancel onClick={onClose}>Cerrar</AlertDialogCancel>
               <AlertDialogAction onClick={onRestore}>Restaurar</AlertDialogAction>
@@ -1382,7 +1394,7 @@ function App() {
   const [detailRetry, setDetailRetry] = useState(0);
   const [detailStatus, setDetailStatus] = useState(null);
   // Espacio del documento nuevo en curso: se guarda con el borrador.
-  const [newDocSpace, setNewDocSpace] = useState(() => docSpace(readDraft()));
+  const [newDocSpace, setNewDocSpace] = useState(() => personalWorkspace() ? 'personal' : docSpace(readDraft()));
   const newDocSpaceRef = useRef(newDocSpace);
   newDocSpaceRef.current = newDocSpace;
   // Tarjeta de un documento archivado o eliminado (ver production-bridge).
@@ -1445,8 +1457,8 @@ function App() {
   const visibility = documentVisibility();
   const restrictions = useSyncExternalStore(visibility.subscribe, visibility.getSnapshot);
   const docs = useMemo(() => store.docs.filter(doc => visibility.accepts(doc)), [store.docs, visibility, restrictions]);
-  const visibleDraft = draft && !restrictions.spaces.has(docSpace(draft)) ? draft : null;
-  const librarySpace = route.type === 'library' ? route.space || 'channel' : 'channel';
+  const visibleDraft = draft && (isPersonalDoc(draft) || !workspaceReadOnly()) && !restrictions.spaces.has(docSpace(draft)) ? draft : null;
+  const librarySpace = personalWorkspace() ? 'personal' : route.type === 'library' ? route.space || 'channel' : 'channel';
   const activeDocs = useMemo(() => docs.filter(doc => !doc.archived), [docs]);
   // Reuniones y tareas son del canal: solo enlazan documentos del canal.
   const channelActiveDocs = useMemo(() => docsInSpace(activeDocs, 'channel'), [activeDocs]);
@@ -1507,11 +1519,45 @@ function App() {
     }).catch(error => {
       if (!active) return;
       const cached = storeRef.current.docs.find(d => d.id === detailId);
-      const offline = (error.status === 0 || error.status >= 500) && cached && visibility.accepts(cached);
+      const offline = !privateSpace() && (error.status === 0 || error.status >= 500) && cached && visibility.accepts(cached);
       setDetailStatus({id: detailId, state: offline ? 'ready' : 'error'});
     });
     return () => { active = false; };
   }, [commitStore, verifyDetail, detailId, detailRetry, visibility]);
+  // El permiso de una nota puede cambiar aunque el del espacio siga igual.
+  // Revalidar sin sustituir el texto que esté editando la persona.
+  const openRole = currentDoc && docRole(currentDoc);
+  useEffect(() => {
+    if (!privateSpace() || !verifyDetail || !openRole) return;
+    const controller = new AbortController();
+    async function checkDocument() {
+      try {
+        const response = await fetch(`/api/docs/${encodeURIComponent(detailId)}`, {
+          method: 'HEAD', cache: 'no-store',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+        });
+        if (controller.signal.aborted) return;
+        if ([403, 404].includes(response.status)) {
+          window.__bardoBeforeNavigate?.();
+          visibility.denyId(detailId);
+          return;
+        }
+        const role = response.headers.get('X-Bardo-Doc-Role');
+        if (!response.ok || !['owner', 'editor', 'viewer'].includes(role) || role === openRole) return;
+        if (window.__bardoBeforeNavigate?.() === false) return;
+        commitStore(prev => ({...prev, docs: prev.docs.map(doc => doc.id === detailId ? {...doc, role} : doc)}));
+        showToast(role === 'viewer' ? 'Ahora solo puedes leer este documento.' : 'Tus permisos del documento cambiaron.');
+      } catch {
+        // Un corte de red no implica perder el acceso.
+      }
+    }
+    window.addEventListener('bardo-private-access-check', checkDocument);
+    return () => {
+      controller.abort();
+      window.removeEventListener('bardo-private-access-check', checkDocument);
+    };
+  }, [verifyDetail, detailId, openRole, visibility, commitStore, showToast]);
+
   // Se abrió la tarjeta de un documento que ya no está entre los activos.
   useEffect(() => {
     const missingId = window.__BARDO_LAUNCH_MISSING_DOC__;
@@ -1603,6 +1649,8 @@ function App() {
             ...current,
             id: copyId,
             title: copyTitle,
+            // Un conflicto nunca debe ampliar los permisos del documento original.
+            ...(privateSpace() && {space: 'personal', role: 'owner', ownerId: null, linkAccess: 'none'}),
             serverUpdatedAt: null,
             origin: 'Copia en conflicto',
             archived: false,
@@ -1618,7 +1666,7 @@ function App() {
         conflictCopiesRef.current.set(event.id, copyId);
         bumpRevision([event.id]);
         const editing = routeRef.current.type === 'edit' && routeRef.current.id === event.id;
-        showToast(`Otra persona editó este documento al mismo tiempo. Guardamos tu versión como «${copyTitle}».`);
+        showToast(`Otra persona editó este documento al mismo tiempo. Guardamos tu versión como «${copyTitle}»${privateSpace() ? ' en Personal' : ''}.`);
         if (editing) go(`#edit-${copyId}`, {skipTransition: true});
         return;
       }
@@ -1631,6 +1679,7 @@ function App() {
             touched = true;
             return {
               ...d,
+              ...(privateSpace() && saved.role && {role: saved.role}),
               updatedAt: saved.updatedAt || d.updatedAt,
               serverUpdatedAt: saved.updatedAt || d.serverUpdatedAt || null,
               updatedByName: saved.updatedByName || d.updatedByName,
@@ -1683,7 +1732,7 @@ function App() {
           };
           return {...prev, docs: [recreated, ...prev.docs.filter(d => d.id !== event.oldId)]};
         });
-        showToast('Ya no tienes acceso a ese documento. Guardamos tus cambios en un documento nuevo.');
+        showToast(privateSpace() ? 'El permiso de edición cambió. Guardamos tus cambios en Personal.' : 'Ya no tienes acceso a ese documento. Guardamos tus cambios en un documento nuevo.');
         const viewing = routeRef.current.id === event.oldId;
         if (viewing) go(`#${routeRef.current.type === 'edit' ? 'edit' : 'doc'}-${event.newId}`, {skipTransition: true});
         return;
@@ -1881,14 +1930,15 @@ function App() {
   const duplicateDoc = useCallback(id => {
     const source = storeRef.current.docs.find(doc => doc.id === id);
     if (!source) return;
+    const personal = isPersonalDoc(source) || privateSpace();
     const copy = {
       ...source,
       id: newLocalId(),
       title: `${source.title || 'Sin título'} (copia)`,
       // Una copia de algo compartido contigo es tuya: queda en tu espacio personal.
-      space: docSpace(source),
-      role: isPersonalDoc(source) ? 'owner' : null,
-      linkAccess: isPersonalDoc(source) ? 'none' : null,
+      space: personal ? 'personal' : 'channel',
+      role: personal ? 'owner' : null,
+      linkAccess: personal ? 'none' : null,
       ownerId: null,
       createdByName: currentEditorName() || source.createdByName,
       updatedByName: currentEditorName() || source.updatedByName,
@@ -1905,7 +1955,7 @@ function App() {
       updatedAt: new Date().toISOString(),
     };
     commitStore(prev => ({...prev, docs: [copy, ...prev.docs]}));
-    showToast(isSharedWithMe(source) ? 'Copia guardada en Personal' : 'Documento duplicado');
+    showToast(personal ? 'Copia guardada en Personal' : 'Documento duplicado');
     go(`#doc-${copy.id}`);
   }, [commitStore, go, showToast]);
 
@@ -1928,7 +1978,7 @@ function App() {
         body: markdownToHtml(imported.markdown, imported.title),
         origin: 'Subido a Bardo',
         sourceName: imported.sourceName,
-        space: routeRef.current.type === 'library' ? routeRef.current.space || 'channel' : 'channel',
+        space: personalWorkspace() ? 'personal' : routeRef.current.type === 'library' ? routeRef.current.space || 'channel' : 'channel',
         createdAt: now,
         updatedAt: now,
         createdByName: currentEditorName(),
@@ -2034,7 +2084,8 @@ function App() {
    * salvo que el usuario elija seguir su borrador.
    */
   const startNewDoc = useCallback((space = 'channel') => {
-    const target = space === 'personal' ? 'personal' : 'channel';
+    const target = space === 'personal' || personalWorkspace() ? 'personal' : 'channel';
+    if (target === 'channel' && workspaceReadOnly()) return;
     const existing = readDraft();
     if (existing) {
       setModal({type: 'new-doc-choice', draft: existing, space: target});
@@ -2057,13 +2108,13 @@ function App() {
 
   const continueDraft = useCallback(() => {
     setModal(null);
-    setNewDocSpace(docSpace(readDraft()));
+    setNewDocSpace(personalWorkspace() ? 'personal' : docSpace(readDraft()));
     go('#new');
   }, [go]);
 
   const discardDraftAndStart = useCallback((title, space = 'channel') => {
     setModal(null);
-    setNewDocSpace(space);
+    setNewDocSpace(personalWorkspace() ? 'personal' : space);
     try {
       if (title) {
         localStorage.setItem(draftKey(), JSON.stringify({title, description: '', body: '<p><br></p>', updatedAt: new Date().toISOString()}));
@@ -2157,6 +2208,10 @@ function App() {
     const id = docData?.id || newLocalId();
     const existing = storeRef.current.docs.find(doc => doc.id === id) || null;
     const editorName = currentEditorName();
+    if (existing && !canEditDoc(existing)) {
+      showToast('No tienes permiso para cambiar este documento.');
+      return;
+    }
     const generated = buildMinutesDoc({...docData, id}, {existing, editorName});
     const decision = mode === 'auto'
       ? planMinutesSave({existing, generatedBody: generated.body, lastGeneratedHash: readMinutesHash(id)})
@@ -2168,6 +2223,7 @@ function App() {
     const doc = decision === 'copy'
       ? buildMinutesCopy({...docData, id}, {id: newLocalId(), editorName})
       : generated;
+    if (personalWorkspace()) doc.space = 'personal';
     commitStore(prev => ({...prev, docs: [doc, ...(prev.docs || []).filter(d => d.id !== doc.id)]}));
     rememberMinutesHash(doc.id, minutesContentHash(doc.body));
     setModal(null);
@@ -2275,7 +2331,7 @@ function App() {
       }));
       return loaded;
     } catch (error) {
-      if (local && visibility.accepts(local) && historyPage?.state === 'error' && !error.status) return local;
+      if (!privateSpace() && local && visibility.accepts(local) && historyPage?.state === 'error' && !error.status) return local;
       showToast('No se pudo abrir el documento. Inténtalo de nuevo.');
       return null;
     }
@@ -2308,7 +2364,7 @@ function App() {
     if (action === 'share-link') {
       // Un personal propio primero decide quién puede abrir el enlace.
       if (isPersonalDoc(doc) && docRole(doc) === 'owner') setModal({type: 'personal-share', docId: doc.id});
-      else await shareBardoLinkWithFeedback('doc', {id: doc.id, title: doc.title});
+      else await shareBardoLinkWithFeedback('doc', {id: doc.id, title: doc.title, space: doc.space});
     }
     if (action === 'move-to-channel') setModal({type: 'move-to-channel', docId: doc.id});
     if (action === 'text-preview') setModal({type: 'text-preview', docId: doc.id});
@@ -2348,11 +2404,14 @@ function App() {
   const editorDocId = route.type === 'edit' ? currentDoc?.id : null;
   const editorRevision = editorDocId ? (revisions[editorDocId] || 0) : 0;
   useEffect(() => {
+    if (route.type === 'new' && workspaceReadOnly() && newDocSpace !== 'personal') {
+      go('#docs', {replace: true, skipTransition: true});
+    }
     if (route.type === 'edit' && currentDoc && !canEditDoc(currentDoc)) {
       go(`#doc-${encodeURIComponent(currentDoc.id)}`, {replace: true, skipTransition: true});
     }
-  }, [route.type, currentDoc, go]);
-  const showEditor = route.type === 'new' || (route.type === 'edit' && currentDoc && canEditDoc(currentDoc));
+  }, [route.type, currentDoc, go, newDocSpace]);
+  const showEditor = (route.type === 'new' && (!workspaceReadOnly() || newDocSpace === 'personal')) || (route.type === 'edit' && currentDoc && canEditDoc(currentDoc));
   const editorReadOnlyMessage = route.type === 'edit' && currentDoc?.importStatus === 'failed'
     ? 'No pudimos leer este archivo, así que no se puede editar. Ábrelo para descargar el original o eliminarlo.'
     : '';
@@ -2411,7 +2470,7 @@ function App() {
           <Suspense fallback={<ModuleSkeleton variant="board" label="Cargando tareas…" />}>
             <KanbanModule
               cardId={route.cardId}
-              docs={channelActiveDocs}
+              docs={personalWorkspace() ? activeDocs.filter(doc => docRole(doc) === 'owner') : channelActiveDocs}
               go={go}
               quickAddRequest={kanbanQuickAdd}
               onOpenDoc={(docId, returnHash) => {
@@ -2451,7 +2510,7 @@ function App() {
                 else go(`#planner-${tab}`, options);
               }}
               onSaveDocToLibrary={(docData) => saveMinutesDoc(docData)}
-              onShareDocToChannel={shareMeetingDoc}
+              onShareDocToChannel={privateSpace() ? undefined : shareMeetingDoc}
             />
           </Suspense>
         </ModuleEntry>
@@ -2490,7 +2549,7 @@ function App() {
           skipTransition={skipNextRouteAnimation.current}
           onChecklistChange={(body, op) => toggleChecklistInReader(currentDoc.id, body, op)}
           onSaveCopy={() => duplicateDoc(currentDoc.id)}
-          showSharePrompt={sharePromptDocId === currentDoc.id && Boolean(window.__bardoPublishDocument)}
+          showSharePrompt={!privateSpace() && sharePromptDocId === currentDoc.id && Boolean(window.__bardoPublishDocument)}
           onShare={() => publishDoc(currentDoc.id)}
           onDismissShare={() => setSharePromptDocId(null)}
           onRestore={() => restoreDoc(currentDoc.id)}
@@ -2581,7 +2640,7 @@ function App() {
             <p role="status" className="text-base text-muted-foreground mb-4">
               {detailStatus?.id === missingDetailId && detailStatus?.state === 'error'
                 ? 'No se pudo cargar el documento.'
-                : 'Este documento ya no existe o no está compartido en este canal.'}
+                : privateSpace() ? 'Este documento ya no existe o no está disponible en este espacio.' : 'Este documento ya no existe o no está compartido en este canal.'}
             </p>
           )}
           {detailId && verifyDetail && detailStatus?.id === detailId && !waitingForDocument && (
@@ -2646,7 +2705,7 @@ function App() {
       <PersonalShareDialog
         doc={modal?.type === 'personal-share' ? docsById.get(modal.docId) : null}
         onChangeAccess={setDocLinkAccess}
-        onShareLink={doc => shareBardoLinkWithFeedback('doc', {id: doc.id, title: doc.title})}
+        onShareLink={doc => shareBardoLinkWithFeedback('doc', {id: doc.id, title: doc.title, space: doc.space})}
         canShareLink={Boolean(window.__BARDO_WEB__ || window.__BARDO_DISCORD_SDK__?.commands?.shareLink)}
         onClose={() => setModal(null)}
       />
